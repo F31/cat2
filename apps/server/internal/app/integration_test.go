@@ -524,6 +524,7 @@ func TestIntegrationVerifyRealname(t *testing.T) {
 func TestIntegrationContentFlow(t *testing.T) {
 	h := newTestApp(t)
 	phone := randPhone()
+	_, admTok := loginAdmin(t, h)
 	_, env := h.do(http.MethodPost, "/api/mp/v1/auth/wechat", "", map[string]string{
 		"code": "wx-" + phone, "phone_code": phone,
 	})
@@ -561,8 +562,11 @@ func TestIntegrationContentFlow(t *testing.T) {
 	if status != http.StatusOK || env.Code != 0 {
 		t.Fatalf("提交失败: %d %+v", status, env)
 	}
+	// 项目含图片，机检异步：管理员审核通过后展示。
+	_, env = h.do(http.MethodPost, fmt.Sprintf("/api/admin/v1/contents/%d/review", item.ID), admTok,
+		map[string]any{"approve": true})
 	if err := json.Unmarshal(env.Data, &item); err != nil || item.Status != 1 {
-		t.Fatalf("提交后应展示中(status=1): %+v", item)
+		t.Fatalf("审核通过后应展示中(status=1): %+v", item)
 	}
 
 	// 游客查看详情：会员字段被过滤并给 Reason
@@ -901,9 +905,13 @@ func TestIntegrationAdminOpsAudited(t *testing.T) {
 		"cert_type": 1, "real_name": "张三", "id_card_no": "110101199003070019", "agreed": true,
 	})
 	_, env := h.do(http.MethodPost, "/api/mp/v1/contents", ownerTok, map[string]any{
-		"kind": "project", "title": "待下架项目",
+		"kind": "meeting", "title": "待下架项目",
 		"tagset": map[string]any{"region": "310000", "industry": []string{"A01"}},
-		"fields": map[string]any{"amount_wan": 100, "intro": "简介", "core_strength": "优势", "contact_phone": "13800000000"},
+		"fields": map[string]any{
+			"theme": "待下架会议", "host": "测试主办", "start_at": time.Now().Add(24 * time.Hour).Format(time.RFC3339),
+			"end_at":   time.Now().Add(26 * time.Hour).Format(time.RFC3339),
+			"location": "上海市", "signup_method": "平台报名", "intro": "简介",
+		},
 	})
 	var item struct {
 		ID int64 `json:"id,string"`
