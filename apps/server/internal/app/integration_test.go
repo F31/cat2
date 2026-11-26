@@ -2620,8 +2620,15 @@ func TestIntegrationRealnameLocksCard(t *testing.T) {
 	relayAll(t, h) // 投递 verify.CertificationApproved
 
 	status, env = h.do(http.MethodPut, "/api/mp/v1/cards/me", tok, map[string]any{"name": "新名"})
-	if status != http.StatusForbidden || env.Code != 60003 {
-		t.Fatalf("实名后改 name 应 060003/403: %d %+v", status, env)
+	if status != http.StatusOK || env.Code != 0 {
+		t.Fatalf("实名后改名应允许并触发重认证: %d %+v", status, env)
+	}
+	var renamed struct {
+		RealnameRequired bool `json:"realname_required"`
+	}
+	_ = json.Unmarshal(env.Data, &renamed)
+	if !renamed.RealnameRequired {
+		t.Fatalf("改名后应要求重新实名: %+v", renamed)
 	}
 }
 
@@ -2647,8 +2654,15 @@ func TestIntegrationProfileLocked(t *testing.T) {
 		t.Fatal(err)
 	}
 	status, env := h.do(http.MethodPut, "/api/mp/v1/cards/me", login.Tokens.AccessToken, map[string]any{"name": "新名"})
-	if status != http.StatusForbidden || env.Code != 60003 {
-		t.Fatalf("改锁定字段应 060003/403: %d %+v", status, env)
+	if status != http.StatusOK || env.Code != 0 {
+		t.Fatalf("改名应允许并触发重认证: %d %+v", status, env)
+	}
+	var renamed struct {
+		RealnameRequired bool `json:"realname_required"`
+	}
+	_ = json.Unmarshal(env.Data, &renamed)
+	if !renamed.RealnameRequired {
+		t.Fatalf("改名后应要求重新实名: %+v", renamed)
 	}
 }
 
