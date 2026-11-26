@@ -578,6 +578,22 @@ func (s *Service) mixedFeed(ctx context.Context, userID int64, limit, offset int
 			break
 		}
 	}
+	if len(out) == 0 && (len(rows) > 0 || len(docs) > 0) {
+		// 用户已看遍当前小样本时，不能把广场清空；退化为允许重复展示。
+		hidden = map[string]bool{}
+		seen = make(map[string]bool, limit)
+		for i := 0; i < len(rows) || i < len(docs); i++ {
+			if i < len(rows) {
+				push(cardOfCandidate(rows[i]))
+			}
+			if i < len(docs) {
+				push(cardOfDoc(docs[i]))
+			}
+			if len(out) >= limit {
+				break
+			}
+		}
+	}
 	if len(out) >= 10 {
 		// 10% 探索位：用尚未展示的内容替换最后一张，避免同一批人/内容长期垄断。
 		leftover := make([]contract.Card, 0, len(docs))
