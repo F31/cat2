@@ -276,7 +276,7 @@ func (m *Module) handleAdminSubmitOrgCert(w http.ResponseWriter, req *http.Reque
 		writeErr(w, codeCertUnsupported, "仅支持企业认证或机构认证")
 		return
 	}
-	cert, err := m.svc.CertifyFor(req.Context(), orgID, contract.CertifyInput{
+	cert, err := m.svc.CertifyForAdmin(req.Context(), orgID, contract.CertifyInput{
 		CertType: body.CertType, Agreed: body.Agreed, MaterialFileIDs: body.MaterialFileIDs, Extra: body.Extra,
 	})
 	if err != nil {

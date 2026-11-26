@@ -1438,6 +1438,13 @@ func TestIntegrationEnterpriseCertCanPublish(t *testing.T) {
 	_, tok := loginUser(t, h)
 	_, adminTok := loginAdmin(t, h)
 
+	// 企业认证前置：个人实名。
+	if s, e := h.do(http.MethodPost, "/api/mp/v1/certs", tok, map[string]any{
+		"cert_type": 1, "real_name": "张三", "id_card_no": "110101199003070019", "agreed": true,
+	}); s != http.StatusOK || e.Code != 0 {
+		t.Fatalf("实名失败: %d %+v", s, e)
+	}
+
 	_, env := h.do(http.MethodPost, "/api/mp/v1/certs", tok, map[string]any{
 		"cert_type": 4, "agreed": true, "material_file_ids": []int64{1, 2},
 	})
@@ -5859,6 +5866,11 @@ func TestIntegrationVerifyCertTypesAndOrgAdmin(t *testing.T) {
 	}); env.Code != 0 {
 		t.Fatalf("成员实名失败: %+v", env)
 	}
+	if _, env := h.do(http.MethodPost, "/api/mp/v1/certs", applicantTok, map[string]any{
+		"cert_type": 1, "real_name": "申请人", "id_card_no": "310101199001010033", "agreed": true,
+	}); env.Code != 0 {
+		t.Fatalf("申请人实名失败: %+v", env)
+	}
 
 	// 1) 非实名类认证材料必填
 	if s, e := h.do(http.MethodPost, "/api/mp/v1/certs", applicantTok, map[string]any{
@@ -6041,6 +6053,11 @@ func TestIntegrationVerifyStateMachines(t *testing.T) {
 	uid, tok := loginUser(t, h)
 	_, admTok := loginAdmin(t, h)
 	_ = uid
+	if s, e := h.do(http.MethodPost, "/api/mp/v1/certs", tok, map[string]any{
+		"cert_type": 1, "real_name": "张三", "id_card_no": "110101199003070019", "agreed": true,
+	}); s != http.StatusOK || e.Code != 0 {
+		t.Fatalf("实名失败: %d %+v", s, e)
+	}
 
 	// 企业认证 → 平台驳回 → 申请人可重提（状态机 rejected→pending）
 	_, env := h.do(http.MethodPost, "/api/mp/v1/certs", tok, map[string]any{
@@ -6697,7 +6714,12 @@ func TestIntegrationEnterpriseMembershipGate(t *testing.T) {
 		t.Fatal("企业版门槛拒绝应记 denied 审计")
 	}
 
-	// 提交并平台通过企业认证（cert_type=4）
+	// 提交并平台通过企业认证（cert_type=4）：先补个人实名。
+	if s, e := h.do(http.MethodPost, "/api/mp/v1/certs", tok, map[string]any{
+		"cert_type": 1, "real_name": "企业申请人", "id_card_no": "310101199001010044", "agreed": true,
+	}); s != http.StatusOK || e.Code != 0 {
+		t.Fatalf("实名失败: %d %+v", s, e)
+	}
 	_, env = h.do(http.MethodPost, "/api/mp/v1/certs", tok, map[string]any{
 		"cert_type": 4, "agreed": true, "material_file_ids": []int64{1, 2},
 	})

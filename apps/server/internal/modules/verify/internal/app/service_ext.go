@@ -37,6 +37,15 @@ const maxMaterials = 3
 
 // CertifyFor 提交非实名类认证（2~5）：材料必填、进入平台/企业待审。
 func (s *Service) CertifyFor(ctx context.Context, userID int64, in contract.CertifyInput) (contract.Cert, error) {
+	return s.certify(ctx, userID, in, true)
+}
+
+// CertifyForAdmin 后台代组织提交认证：管理员已做主体核验，不再要求组织账号个人实名。
+func (s *Service) CertifyForAdmin(ctx context.Context, userID int64, in contract.CertifyInput) (contract.Cert, error) {
+	return s.certify(ctx, userID, in, false)
+}
+
+func (s *Service) certify(ctx context.Context, userID int64, in contract.CertifyInput, requireRealname bool) (contract.Cert, error) {
 	switch in.CertType {
 	case contract.CertPersonal, contract.CertPersonEnterprise, contract.CertEnterprise, contract.CertInstitution:
 	default:
@@ -48,9 +57,11 @@ func (s *Service) CertifyFor(ctx context.Context, userID int64, in contract.Cert
 	if len(in.MaterialFileIDs) == 0 || len(in.MaterialFileIDs) > maxMaterials {
 		return contract.Cert{}, ErrMaterialsRequired
 	}
-	// 所有非实名认证均以通过实名认证为前提。
-	if ok, err := s.IsRealname(ctx, userID); err != nil || !ok {
-		return contract.Cert{}, ErrRealnameRequired
+	// 所有非实名认证均以通过实名认证为前提；后台代组织提交由管理员核验主体。
+	if requireRealname {
+		if ok, err := s.IsRealname(ctx, userID); err != nil || !ok {
+			return contract.Cert{}, ErrRealnameRequired
+		}
 	}
 	reviewerType := contract.ReviewerPlatform
 	if in.CertType == contract.CertPersonEnterprise {
