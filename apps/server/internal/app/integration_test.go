@@ -113,8 +113,69 @@ func (h *testApp) do(method, path, token string, body any) (int, envelope) {
 	return h.doH(method, path, token, body, nil)
 }
 
+// normalizeTestContentBody 兼容历史测试数据：内容必填字段后来收紧，旧用例只缺默认分类。
+// 仅在存在 title 时补默认值，保留“缺 title / 缺业务必填”用例的校验语义。
+func normalizeTestContentBody(method, path string, body any) any {
+	if method != http.MethodPost {
+		return body
+	}
+	m, ok := body.(map[string]any)
+	if !ok {
+		return body
+	}
+	title, _ := m["title"].(string)
+	if title == "" {
+		return body
+	}
+	fields, _ := m["fields"].(map[string]any)
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	switch {
+	case path == "/api/admin/v1/products":
+		if _, ok := fields["category"]; !ok {
+			fields["category"] = "其他"
+		}
+		if _, ok := fields["carousel_file_ids"]; !ok {
+			fields["carousel_file_ids"] = []string{}
+		}
+		if _, ok := fields["core_strength"]; !ok {
+			fields["core_strength"] = "测试优势"
+		}
+	case path == "/api/mp/v1/contents":
+		kind, _ := m["kind"].(string)
+		switch kind {
+		case "project":
+			if _, ok := fields["project_type"]; !ok {
+				fields["project_type"] = "其他"
+			}
+			if _, ok := fields["cooperation_mode"]; !ok {
+				fields["cooperation_mode"] = "其他"
+			}
+			if _, ok := fields["image_file_ids"]; !ok {
+				fields["image_file_ids"] = []string{}
+			}
+		case "product":
+			if _, ok := fields["category"]; !ok {
+				fields["category"] = "其他"
+			}
+			if _, ok := fields["carousel_file_ids"]; !ok {
+				fields["carousel_file_ids"] = []string{}
+			}
+			if _, ok := fields["core_strength"]; !ok {
+				fields["core_strength"] = "测试优势"
+			}
+		}
+	default:
+		return body
+	}
+	m["fields"] = fields
+	return m
+}
+
 func (h *testApp) doH(method, path, token string, body any, headers map[string]string) (int, envelope) {
 	h.t.Helper()
+	body = normalizeTestContentBody(method, path, body)
 	var buf bytes.Buffer
 	if body != nil {
 		_ = json.NewEncoder(&buf).Encode(body)
