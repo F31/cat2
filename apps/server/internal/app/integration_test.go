@@ -4751,8 +4751,24 @@ func TestIntegrationModerationTimeoutGate(t *testing.T) {
 		}
 		t.Fatalf("应生成机检超时重试任务（reasons=%v）", reasons)
 	}
-	// 正常文本：提交即展示（status=1）
-	okID := mk("正常项目", "正常介绍")
+	// 正常文本：无图片的会议内容，机检同步通过后直接展示（status=1）
+	_, okEnv := h.do(http.MethodPost, "/api/mp/v1/contents", tok, map[string]any{
+		"kind": "meeting", "title": "正常会议",
+		"tagset": map[string]any{"region": "310000", "industry": []string{"A01"}},
+		"fields": map[string]any{
+			"theme": "正常会议", "host": "测试主办", "start_at": time.Now().Add(24 * time.Hour).Format(time.RFC3339),
+			"end_at":   time.Now().Add(26 * time.Hour).Format(time.RFC3339),
+			"location": "上海市", "signup_method": "平台报名", "intro": "正常介绍",
+		},
+	})
+	var okItem struct {
+		ID int64 `json:"id,string"`
+	}
+	_ = json.Unmarshal(okEnv.Data, &okItem)
+	if okItem.ID == 0 {
+		t.Fatalf("建正常内容失败: %+v", okEnv)
+	}
+	okID := okItem.ID
 	if _, env := h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/contents/%d/submit", okID), tok, nil); env.Code != 0 {
 		t.Fatalf("提交失败: %+v", env)
 	}
