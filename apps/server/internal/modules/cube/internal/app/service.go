@@ -544,6 +544,9 @@ func (s *Service) Members(ctx context.Context, cubeID int64) ([]contract.Member,
 				item.Nickname = b.Nickname
 			}
 		}
+		if item.Nickname == "" {
+			item.Nickname = "用户" + strconv.FormatInt(m.UserID%10000, 10)
+		}
 		out = append(out, item)
 	}
 	return out, nil

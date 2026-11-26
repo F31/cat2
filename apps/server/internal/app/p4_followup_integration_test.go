@@ -564,8 +564,8 @@ func TestIntegrationPlazaMiniProgramLoop(t *testing.T) {
 		_, _ = h.app.Pool.Exec(ctx, `DELETE FROM cir_circle WHERE id=$1`, cir.ID)
 	}()
 
-	// 发现（公开）
-	_, env = h.do(http.MethodGet, "/api/mp/v1/circles/discover?q=闭环发现", "", nil)
+	// 发现（登录后可见）
+	_, env = h.do(http.MethodGet, "/api/mp/v1/circles/discover?q=闭环发现", ownerTok, nil)
 	var disc struct {
 		Items []struct {
 			ID   int64 `json:"id,string"`
