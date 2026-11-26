@@ -1475,9 +1475,13 @@ func TestIntegrationEnterpriseCertCanPublish(t *testing.T) {
 	}
 
 	_, env = h.do(http.MethodPost, "/api/mp/v1/contents", tok, map[string]any{
-		"kind": "project", "title": "企业认证账号发布",
+		"kind": "meeting", "title": "企业认证账号发布",
 		"tagset": map[string]any{"region": "310000", "industry": []string{"A01"}},
-		"fields": map[string]any{"amount_wan": 100, "intro": "简介"},
+		"fields": map[string]any{
+			"theme": "企业认证发布", "host": "测试主办", "start_at": time.Now().Add(24 * time.Hour).Format(time.RFC3339),
+			"end_at":   time.Now().Add(26 * time.Hour).Format(time.RFC3339),
+			"location": "上海市", "signup_method": "平台报名", "intro": "简介",
+		},
 	})
 	var item struct {
 		ID     int64 `json:"id,string"`
@@ -3341,6 +3345,7 @@ func TestIntegrationCubeProjectLink(t *testing.T) {
 	_, aTok := loginPhone(t, h, aPhone)
 	bID, bTok := loginPhone(t, h, bPhone)
 	_, dTok := loginPhone(t, h, dPhone)
+	_, admTok := loginAdmin(t, h)
 	for _, tok := range []string{aTok, bTok, dTok} {
 		if s, env := h.do(http.MethodPost, "/api/mp/v1/certs", tok, map[string]any{
 			"cert_type": 1, "real_name": "张三", "id_card_no": "110101199003070019", "agreed": true,
@@ -3355,6 +3360,9 @@ func TestIntegrationCubeProjectLink(t *testing.T) {
 		ID int64 `json:"id,string"`
 	}
 	_ = json.Unmarshal(env.Data, &cube)
+	if cube.ID == 0 {
+		t.Fatalf("建立方失败: %+v", env)
+	}
 
 	// D 发布平台项目
 	_, env = h.do(http.MethodPost, "/api/mp/v1/contents", dTok, map[string]any{
@@ -3368,6 +3376,10 @@ func TestIntegrationCubeProjectLink(t *testing.T) {
 	_ = json.Unmarshal(env.Data, &item)
 	if _, e := h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/contents/%d/submit", item.ID), dTok, nil); e.Code != 0 {
 		t.Fatalf("提交失败: %+v", e)
+	}
+	if s, e := h.do(http.MethodPost, fmt.Sprintf("/api/admin/v1/contents/%d/review", item.ID), admTok,
+		map[string]any{"approve": true}); s != http.StatusOK || e.Code != 0 {
+		t.Fatalf("审核项目失败: %d %+v", s, e)
 	}
 
 	// A（猫王）引入他组织项目 → 需项目方确认
