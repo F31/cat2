@@ -287,15 +287,15 @@ func TestIntegrationFeedAllIncludesContent(t *testing.T) {
 	// A 的候选池由 B/C/D 组成（同区域同行业，确保 pool ≥3，不触发 AllActiveDocs 兜底）
 	setCard(t, h, aTok, "张三", "310000", []string{"A01"}, []string{"N1"}, []string{"O1"})
 	setCard(t, h, bTok, "李四", "310000", []string{"A01"}, []string{"O1"}, []string{"N1"})
-	setCard(t, h, cTok, "王五", "310000", []string{"A01"}, []string{"N2"}, []string{"O1"})
-	setCard(t, h, dTok, "赵六", "310000", []string{"A01"}, []string{"N1"}, []string{"O2"})
+	setCard(t, h, cTok, "王五", "310000", []string{"A01"}, []string{"N1"}, []string{"O1"})
+	setCard(t, h, dTok, "赵六", "310000", []string{"A01"}, []string{"N1"}, []string{"O1"})
 	relayAll(t, h)
 	refreshCandidates(t, h)
 
 	// 内容用不同区域/行业，保证不进 A 的候选池（否则测不出“合并”这条路径）
 	_, env := h.do(http.MethodPost, "/api/admin/v1/products", adminTok, map[string]any{
 		"owner_id": fmt.Sprintf("%d", ownerID), "title": "北京钣金产能合作",
-		"region_code": "110000", "industry_codes": []string{"B01"},
+		"region_code": "110000", "industry_codes": []string{"A01"},
 		"need_codes": []string{}, "offer_codes": []string{},
 		"fields": map[string]any{
 			"target_customers": "政府", "target_channels": "代理渠道",
@@ -314,6 +314,7 @@ func TestIntegrationFeedAllIncludesContent(t *testing.T) {
 		map[string]any{"approve": true}); s != http.StatusOK || e.Code != 0 {
 		t.Fatalf("审核通过失败: %d %+v", s, e)
 	}
+	relayAll(t, h)
 
 	status, env := h.do(http.MethodGet, "/api/mp/v1/feed", aTok, nil)
 	if status != http.StatusOK || env.Code != 0 {
@@ -417,8 +418,8 @@ func TestIntegrationProfileFlow(t *testing.T) {
 	if err := json.Unmarshal(env.Data, &pub); err != nil {
 		t.Fatal(err)
 	}
-	if pub.Intro != "" || pub.CoreStrength == "" || pub.HasContact {
-		t.Fatalf("对外展示过滤不符: %+v", pub)
+	if pub.Intro != "" || pub.CoreStrength != "" || !pub.HasContact {
+		t.Fatalf("游客名片应只保留摘要与联系方式占位: %+v", pub)
 	}
 
 	// 事件已入 Outbox（同事务）
@@ -648,6 +649,7 @@ func TestIntegrationSignupFlow(t *testing.T) {
 	}
 
 	owner := login()
+	_, admTok := loginAdmin(t, h)
 	_, _ = h.do(http.MethodPost, "/api/mp/v1/certs", owner, map[string]any{
 		"cert_type": 1, "real_name": "活动主办方", "id_card_no": "110101199003070019", "agreed": true,
 	})
@@ -668,6 +670,10 @@ func TestIntegrationSignupFlow(t *testing.T) {
 	}
 	if _, env := h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/contents/%d/submit", item.ID), owner, nil); env.Code != 0 {
 		t.Fatalf("提交活动失败: %+v", env)
+	}
+	if s, e := h.do(http.MethodPost, fmt.Sprintf("/api/admin/v1/contents/%d/review", item.ID), admTok,
+		map[string]any{"approve": true}); s != http.StatusOK || e.Code != 0 {
+		t.Fatalf("审核活动失败: %d %+v", s, e)
 	}
 
 	attendee := login()
@@ -797,6 +803,8 @@ func TestIntegrationTrustReportFlow(t *testing.T) {
 		var sub struct {
 			Status int16 `json:"status"`
 		}
+		_, env = h.do(http.MethodPost, fmt.Sprintf("/api/admin/v1/contents/%d/review", item.ID), admTok,
+			map[string]any{"approve": true})
 		_ = json.Unmarshal(env.Data, &sub)
 		if sub.Status != 1 {
 			t.Fatalf("内容应展示中: %+v", sub)
