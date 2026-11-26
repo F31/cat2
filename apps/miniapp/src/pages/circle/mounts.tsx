@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
@@ -41,7 +42,7 @@ export default function PendingMounts() {
   }
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <View className="detail-block">
         <Text className="detail-block__title">待确认挂载：{items.length}</Text>
         <Text className="form-field__label">其他圈成员申请挂载你的内容，同意后展示在对应圈子。</Text>

@@ -11,6 +11,13 @@ const STATUS: Record<number, { text: string; color: string }> = {
   2: { text: '已关闭', color: 'default' },
 }
 
+const BIZ: Record<string, string> = {
+  member: '会员服务',
+  cube_plan: '立方方案',
+  cube_apportion: '立方分摊',
+}
+const bizText = (v: string) => BIZ[v] ?? v
+
 // 订单管理（p4 §8.1 trade）：列表 + 退款执行 / 履约补偿重试（均写审计）。
 export default function Orders() {
   const [rows, setRows] = useState<AdminOrder[]>([])
@@ -20,18 +27,33 @@ export default function Orders() {
   const [amount, setAmount] = useState(0)
   const [reason, setReason] = useState('')
   const [reviewToken, setReviewToken] = useState('')
+  const [selected, setSelected] = useState<string[]>([])
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [ownerInfo, setOwnerInfo] = useState<Record<string, { name: string; phone: string }>>({})
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await adminApi.orders({ status })
-      setRows(res.items ?? [])
+      const res = await adminApi.orders({ status, page, pageSize: 10 })
+      const items = res.items ?? []
+      setRows(items)
+      setTotal(res.total ?? items.length)
+      const ids = Array.from(new Set(items.map((o) => o.buyer_id).filter(Boolean) as string[]))
+      const brief = ids.length ? await adminApi.usersBrief(ids).catch(() => ({ items: [] })) : { items: [] }
+      const byId = new Map(brief.items.map((u) => [u.id, u]))
+      const entries = ids.map((id) => {
+        const u = byId.get(id)
+        return [id, u ? { name: u.real_name || u.nickname || id, phone: u.phone_masked || '未绑定' } : { name: id, phone: '—' }] as const
+      })
+      setOwnerInfo(Object.fromEntries(entries))
     } catch (e) {
       message.error(e instanceof Error ? e.message : '加载失败')
     } finally {
       setLoading(false)
     }
-  }, [status])
+  }, [status, page])
 
   useEffect(() => {
     void load()
@@ -70,9 +92,38 @@ export default function Orders() {
     }
   }
 
+  const selectedRows = rows.filter((r) => selected.includes(r.id))
+  const closedRows = selectedRows.filter((r) => r.status === 2)
+
+  const confirmDelete = async () => {
+    if (closedRows.length === 0) return
+    try {
+      const res = await adminApi.batchDeleteOrders(closedRows.map((o) => o.id))
+      if (res.failed > 0) {
+        const first = res.items.find((x) => !x.ok)
+        message.warning(`成功 ${res.succeeded} 个，失败 ${res.failed} 个${first?.error ? `：${first.error}` : ''}`)
+      } else {
+        message.success(`已删除 ${res.succeeded} 个已关闭订单`)
+      }
+      setSelected([])
+      setDeleteOpen(false)
+      void load()
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '删除失败')
+    }
+  }
+
   const columns: ColumnsType<AdminOrder> = [
     { title: '订单号', dataIndex: 'id' },
-    { title: '业务类型', dataIndex: 'biz_type' },
+    { title: '业务类型', dataIndex: 'biz_type', render: (v: string) => bizText(v) },
+    {
+      title: '用户',
+      width: 210,
+      render: (_, r) => {
+        const u = ownerInfo[r.buyer_id]
+        return u ? `${u.name}（${u.phone}）` : r.buyer_id
+      },
+    },
     { title: '金额（元）', dataIndex: 'amount_fen', render: (f: number) => fenToYuan(f) },
     {
       title: '状态',
@@ -101,13 +152,13 @@ export default function Orders() {
 
   return (
     <>
-      <Space style={{ marginBottom: 16 }}>
+      <Space style={{ marginBottom: 16 }} wrap>
         <Select
           allowClear
           placeholder="状态"
           style={{ width: 160 }}
           value={status}
-          onChange={setStatus}
+          onChange={(v) => { setStatus(v); setPage(1) }}
           options={[
             { value: 0, label: '待支付' },
             { value: 1, label: '已支付' },
@@ -115,8 +166,19 @@ export default function Orders() {
           ]}
         />
         <Button onClick={() => void load()}>刷新</Button>
+        <Button danger disabled={closedRows.length === 0} onClick={() => setDeleteOpen(true)}>
+          批量删除{closedRows.length > 0 ? `（${closedRows.length}）` : ''}
+        </Button>
+        <span style={{ color: '#888' }}>仅已关闭订单可删除。</span>
       </Space>
-      <DataTable rowKey="id" loading={loading} columns={columns} dataSource={rows} />
+      <DataTable
+        rowKey="id"
+        loading={loading}
+        columns={columns}
+        dataSource={rows}
+        rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)) }}
+        pagination={{ current: page, total, pageSize: 10, showSizeChanger: false, onChange: setPage, showTotal: (n) => `共 ${n} 条` }}
+      />
       <Modal
         title={`退款（订单 ${refunding?.id ?? ''}）`}
         open={!!refunding}
@@ -136,11 +198,21 @@ export default function Orders() {
           />
           <Input.TextArea rows={3} placeholder="退款原因（必填，写入审计）" value={reason} onChange={(e) => setReason(e.target.value)} />
           <Input.Password
-            placeholder="复核人令牌 X-Review-Token（双人复核开启时必填，且不能与当前账号相同）"
+            placeholder="复核人 X-Review-Token（双人复核开启时必填，且不能与当前账号相同）"
             value={reviewToken}
             onChange={(e) => setReviewToken(e.target.value)}
           />
         </Space>
+      </Modal>
+      <Modal
+        title={`批量删除已关闭订单（${closedRows.length}）`}
+        open={deleteOpen}
+        onOk={() => void confirmDelete()}
+        onCancel={() => setDeleteOpen(false)}
+        okText="确认删除"
+        okButtonProps={{ danger: true }}
+      >
+        <p style={{ color: '#888' }}>仅删除已关闭且未支付的订单记录，删除后不可恢复。选中的其他状态订单不会处理。</p>
       </Modal>
     </>
   )

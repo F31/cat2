@@ -16,6 +16,7 @@ type Affiliation struct {
 	ID           int64
 	UserID       int64
 	OrgID        int64
+	OrgName      string
 	Role         string
 	IsPrimary    bool
 	Status       int16
@@ -45,12 +46,13 @@ func (s *Store) InsertAffiliation(ctx context.Context, tx db.Tx, a Affiliation) 
 	return err
 }
 
-const affCols = `id, user_id, org_id, COALESCE(role,''), is_primary, status, COALESCE(reject_reason,''), COALESCE(proof_file_ids,'[]'::jsonb)`
+const affCols = `id, user_id, org_id, COALESCE((SELECT name FROM prf_card WHERE user_id=vfy_affiliation.org_id), ''),
+	COALESCE(role,''), is_primary, status, COALESCE(reject_reason,''), COALESCE(proof_file_ids,'[]'::jsonb)`
 
 func scanAff(row pgx.Row) (Affiliation, error) {
 	var a Affiliation
 	var proof []byte
-	err := row.Scan(&a.ID, &a.UserID, &a.OrgID, &a.Role, &a.IsPrimary, &a.Status, &a.RejectReason, &proof)
+	err := row.Scan(&a.ID, &a.UserID, &a.OrgID, &a.OrgName, &a.Role, &a.IsPrimary, &a.Status, &a.RejectReason, &proof)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return a, ErrNotFound
 	}
@@ -320,6 +322,30 @@ func (s *Store) PendingCerts(ctx context.Context, reviewerType int16, orgID int6
 		SELECT `+certCols+`, reviewer_type FROM vfy_certification
 		WHERE status=0 AND ($1=0 OR reviewer_type=$1) AND ($2=0 OR target_org_id=$2)
 		ORDER BY submitted_at LIMIT $3`, reviewerType, orgID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Cert
+	for rows.Next() {
+		c, err := scanCertFull(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// AdminCerts 后台认证列表：按类型/状态筛选，status=-1 表示全部。
+func (s *Store) AdminCerts(ctx context.Context, certType, status int16, limit int) ([]Cert, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+certCols+`, reviewer_type FROM vfy_certification
+		WHERE ($1=0 OR cert_type=$1) AND ($2=-1 OR status=$2)
+		ORDER BY submitted_at DESC LIMIT $3`, certType, status, limit)
 	if err != nil {
 		return nil, err
 	}

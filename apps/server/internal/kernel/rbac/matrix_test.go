@@ -6,7 +6,7 @@ import "testing"
 func TestDefaultPermissionMatrix(t *testing.T) {
 	want := map[string]map[string]bool{
 		RoleOps: setOf(
-			PermUserRead, PermUserRestrict, PermModeration, PermCertReview, PermBadgeSet, PermBroadcast,
+			PermUserRead, PermUserRestrict, PermModeration, PermRestore, PermCertReview, PermBadgeSet, PermBroadcast,
 			PermOrderRead, PermCommissionSet, PermOperatorFeeSet, PermExportCreate, PermAuditRead, PermSettingsRead,
 			PermSettingsSet, PermJobRun, PermDashboardRead, PermRBACManage, PermOrgManage,
 		),

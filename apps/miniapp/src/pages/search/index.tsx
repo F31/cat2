@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { fontClass } from '../../services/font'
+import { useEffect, useState } from 'react'
 import Taro from '@tarojs/taro'
 import { View, Text, Input, Button } from '@tarojs/components'
 import type { DiscoveryCard } from '@catcube/api-client'
@@ -25,6 +26,41 @@ export default function Search() {
   const [items, setItems] = useState<DiscoveryCard[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(false)
+  const [nextCursor, setNextCursor] = useState('')
+  const [history, setHistory] = useState<string[]>([])
+
+  const HISTORY_KEY = 'catcube.search.history'
+  useEffect(() => {
+    try {
+      const raw = Taro.getStorageSync(HISTORY_KEY)
+      if (Array.isArray(raw)) setHistory(raw.filter((x): x is string => typeof x === 'string').slice(0, 10))
+    } catch {
+      /* 历史读取失败不影响搜索 */
+    }
+  }, [])
+
+  const remember = (term: string) => {
+    const v = term.trim()
+    if (!v) return
+    setHistory((prev) => {
+      const next = [v, ...prev.filter((x) => x !== v)].slice(0, 10)
+      try {
+        Taro.setStorageSync(HISTORY_KEY, next)
+      } catch {
+        /* 存储失败不阻断搜索 */
+      }
+      return next
+    })
+  }
+
+  const clearHistory = () => {
+    setHistory([])
+    try {
+      Taro.removeStorageSync(HISTORY_KEY)
+    } catch {
+      /* 忽略 */
+    }
+  }
 
   // AI 智能搜索：自然语言 → 结构化条件；失败（030001）回退关键词搜索并提示
   const runAI = async () => {
@@ -48,7 +84,9 @@ export default function Search() {
         limit: 20,
       })
       setItems(res.items ?? [])
+      setNextCursor(res.next_cursor ?? '')
       setError(false)
+      remember(parsed.keyword || q)
     } catch (e) {
       if (isAiUnavailable(e)) {
         Taro.showToast({ title: 'AI 暂不可用，已按关键词搜索', icon: 'none' })
@@ -62,12 +100,14 @@ export default function Search() {
     }
   }
 
-  const run = async (nextType = type) => {
+  const run = async (nextType = type, keyword = q) => {
     setLoading(true)
     try {
-      const res = await api.search({ q, type: nextType || undefined, limit: 20 })
+      const res = await api.search({ q: keyword, type: nextType || undefined, limit: 20 })
       setItems(res.items ?? [])
+      setNextCursor(res.next_cursor ?? '')
       setError(false)
+      remember(keyword)
     } catch {
       setError(true)
       Taro.showToast({ title: '搜索失败', icon: 'none' })
@@ -76,8 +116,22 @@ export default function Search() {
     }
   }
 
+  const loadMore = async () => {
+    if (!nextCursor || loading) return
+    setLoading(true)
+    try {
+      const res = await api.search({ q, type: type || undefined, limit: 20, cursor: nextCursor })
+      setItems((prev) => [...(prev ?? []), ...(res.items ?? [])])
+      setNextCursor(res.next_cursor ?? '')
+    } catch {
+      Taro.showToast({ title: '加载更多失败', icon: 'none' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <View className="search-row">
         <Input
           className="search-row__input"
@@ -98,6 +152,37 @@ export default function Search() {
         validate={() => (q.trim() ? null : '请先描述你要找什么')}
         run={() => runAI()}
       />
+
+      {items === null ? (
+        <View className="search-history">
+          <View className="search-history__head">
+            <Text className="search-history__title">历史搜索</Text>
+            {history.length > 0 ? (
+              <Text className="search-history__clear" onClick={clearHistory}>
+                清空
+              </Text>
+            ) : null}
+          </View>
+          {history.length > 0 ? (
+            <View className="search-history__chips">
+              {history.map((term) => (
+                <Text
+                  key={term}
+                  className="search-history__chip"
+                  onClick={() => {
+                    setQ(term)
+                    void run(type, term)
+                  }}
+                >
+                  {term}
+                </Text>
+              ))}
+            </View>
+          ) : (
+            <Text className="search-history__empty">暂无历史搜索，试试搜项目、产品或企业</Text>
+          )}
+        </View>
+      ) : null}
 
       <View className="tabs">
         {TABS.map((t) => (
@@ -126,12 +211,22 @@ export default function Search() {
             <ContentCard
               key={c.ref}
               card={c}
-              onClick={(card) =>
-                Taro.navigateTo({ url: `/pages/content/detail?ref=${encodeURIComponent(card.ref)}` })
-              }
+              onClick={(card) => {
+                void api.trackMatchClick(card.ref).catch(() => undefined)
+                const url =
+                  card.type === 'user' || card.type === 'org'
+                    ? `/pages/card/index?ref=${encodeURIComponent(card.ref)}`
+                    : `/pages/content/detail?ref=${encodeURIComponent(card.ref)}`
+                Taro.navigateTo({ url })
+              }}
             />
           ))}
         </View>
+        {nextCursor ? (
+          <Button className="btn-secondary" size="mini" loading={loading} onClick={() => void loadMore()}>
+            加载更多
+          </Button>
+        ) : null}
       </StateView>
       <View style={{ height: loading ? '0' : '0' }} />
     </View>

@@ -21,8 +21,10 @@ export default function ChannelSettlements() {
   const [loading, setLoading] = useState(false)
   const [genOpen, setGenOpen] = useState(false)
   const [paying, setPaying] = useState<ChannelSettlementRow | null>(null)
+  const [rejecting, setRejecting] = useState<ChannelSettlementRow | null>(null)
   const [genForm] = Form.useForm()
   const [payForm] = Form.useForm()
+  const [rejectForm] = Form.useForm()
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -54,6 +56,13 @@ export default function ChannelSettlements() {
   }
 
   const review = async (r: ChannelSettlementRow) => {
+    const ok = await Modal.confirm({
+      title: '确认复核结算单',
+      content: `运营商 ${r.operator_id} · ${r.month} · 应结 ¥${yuan(r.payable_fen)}`,
+      okText: '确认复核',
+      cancelText: '取消',
+    })
+    if (!ok) return
     try {
       await adminApi.channelReviewSettlement(String(r.id))
       message.success('已复核')
@@ -63,10 +72,14 @@ export default function ChannelSettlements() {
     }
   }
 
-  const reject = async (r: ChannelSettlementRow) => {
+  const reject = async () => {
+    if (!rejecting) return
+    const v = await rejectForm.validateFields()
     try {
-      await adminApi.channelRejectSettlement(String(r.id), '资料不符')
+      await adminApi.channelRejectSettlement(String(rejecting.id), String(v.reason).trim())
       message.success('已驳回')
+      setRejecting(null)
+      rejectForm.resetFields()
       void load()
     } catch (e) {
       message.error(e instanceof Error ? e.message : '驳回失败')
@@ -76,6 +89,14 @@ export default function ChannelSettlements() {
   const pay = async () => {
     if (!paying) return
     const v = await payForm.validateFields()
+    const ok = await Modal.confirm({
+      title: '确认执行打款',
+      content: `运营商 ${paying.operator_id} · ${paying.month} · 应结 ¥${yuan(paying.payable_fen)}\n凭证：${v.voucher_ref}`,
+      okText: '确认打款',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+    })
+    if (!ok) return
     try {
       await adminApi.channelPaySettlement(String(paying.id), v.voucher_ref)
       message.success('已打款')
@@ -109,7 +130,7 @@ export default function ChannelSettlements() {
               <Button size="small" type="primary" onClick={() => void review(r)}>
                 复核
               </Button>
-              <Button size="small" danger onClick={() => void reject(r)}>
+              <Button size="small" danger onClick={() => { setRejecting(r); rejectForm.resetFields() }}>
                 驳回
               </Button>
             </>
@@ -147,6 +168,17 @@ export default function ChannelSettlements() {
           </Form.Item>
           <Form.Item name="month" label="月份（留空=当月，YYYY-MM）">
             <Input placeholder="2026-10" />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal title="驳回结算单" open={!!rejecting} onOk={() => void reject()} onCancel={() => setRejecting(null)} okText="确认驳回" okButtonProps={{ danger: true }}>
+        <p style={{ color: '#888' }}>
+          运营商 {rejecting?.operator_id} · {rejecting?.month} · 应结 ¥{rejecting ? yuan(rejecting.payable_fen) : '0.00'}
+        </p>
+        <Form form={rejectForm} layout="vertical">
+          <Form.Item name="reason" label="驳回原因" rules={[{ required: true, message: '请填写驳回原因' }]}>
+            <Input placeholder="如：发票信息不符" />
           </Form.Item>
         </Form>
       </Modal>

@@ -9,6 +9,12 @@ interface BadgeDef {
   level: number
 }
 
+const DEFAULT_BADGES: BadgeDef[] = [
+  { code: 'realname', label: '实名', level: 1 },
+  { code: 'verified', label: '已认证', level: 2 },
+  { code: 'official', label: '官方合作认证', level: 3 },
+]
+
 // 认证标识配置（p4 §6.7）：新增标识=加配置+前端样式，不改接口；授予/撤销为代操作（审计）。
 export default function Badges() {
   const [rows, setRows] = useState<BadgeDef[]>([])
@@ -22,9 +28,12 @@ export default function Badges() {
     setLoading(true)
     try {
       const res = await adminApi.badgeDefs()
-      setRows(res.items ?? [])
+      const items = res.items ?? []
+      // 接口异常或定义表为空时，至少展示平台内置标识，避免页面空白。
+      setRows(items.length > 0 ? items : DEFAULT_BADGES)
     } catch (e) {
-      message.error(e instanceof Error ? e.message : '加载失败')
+      setRows(DEFAULT_BADGES)
+      message.error(e instanceof Error ? e.message : '加载失败，已显示内置标识')
     } finally {
       setLoading(false)
     }

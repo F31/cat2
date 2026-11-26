@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import { useCallback, useEffect, useState } from 'react'
 import Taro from '@tarojs/taro'
 import { View, Text } from '@tarojs/components'
@@ -35,7 +36,7 @@ export default function Follows() {
   }, [tab])
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <View className="tabs">
         <Text className={tab === 'following' ? 'tabs__item tabs__item--active' : 'tabs__item'} onClick={() => setTab('following')}>
           我的关注

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"catcube/internal/kernel/audit"
 	"catcube/internal/modules/verify/contract"
@@ -42,6 +43,21 @@ func (m *Module) reviewCert(w http.ResponseWriter, req *http.Request, reviewerTy
 	writeData(w, map[string]any{"reviewed": true})
 }
 
+func (m *Module) handleAdminCerts(w http.ResponseWriter, req *http.Request) {
+	typ, _ := strconv.Atoi(req.URL.Query().Get("type"))
+	status := -1
+	if s := req.URL.Query().Get("status"); s != "" {
+		status, _ = strconv.Atoi(s)
+	}
+	limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
+	items, err := m.svc.AdminCerts(req.Context(), int16(typ), int16(status), limit)
+	if err != nil {
+		writeVerifyErrExt(w, err)
+		return
+	}
+	writeData(w, map[string]any{"items": items})
+}
+
 func (m *Module) handlePendingCerts(w http.ResponseWriter, req *http.Request) {
 	rt, _ := strconv.Atoi(req.URL.Query().Get("reviewer_type"))
 	limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
@@ -65,13 +81,33 @@ func (m *Module) handleApplyAffiliation(w http.ResponseWriter, req *http.Request
 		writeErr(w, codeParamInvalid, "参数错误")
 		return
 	}
-	orgID, _ := strconv.ParseInt(body.OrgID, 10, 64)
+	orgID, err := strconv.ParseInt(normalizeOrgID(body.OrgID), 10, 64)
+	if err != nil || orgID <= 0 {
+		writeErr(w, codeParamInvalid, "请填写有效的组织账号 ID（数字）")
+		return
+	}
 	aff, err := m.svc.ApplyAffiliation(req.Context(), userIDFrom(req.Context()), orgID, body.Role, body.ProofFileIDs)
 	if err != nil {
 		writeVerifyErrExt(w, err)
 		return
 	}
 	writeData(w, aff)
+}
+
+// normalizeOrgID 去除空白并兼容全角数字，避免复制来的组织 ID 解析失败。
+func normalizeOrgID(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= '0' && r <= '9':
+			return r
+		case r >= '０' && r <= '９':
+			return r - 0xfee0
+		case r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\u3000':
+			return -1
+		default:
+			return r
+		}
+	}, s)
 }
 
 func (m *Module) handleMyAffiliations(w http.ResponseWriter, req *http.Request) {
@@ -227,10 +263,10 @@ func (m *Module) handleAdminRealnameDetail(w http.ResponseWriter, req *http.Requ
 func (m *Module) handleAdminSubmitOrgCert(w http.ResponseWriter, req *http.Request) {
 	orgID, _ := strconv.ParseInt(req.PathValue("id"), 10, 64)
 	var body struct {
-		CertType        int16             `json:"cert_type"`
-		Agreed          bool              `json:"agreed"`
-		MaterialFileIDs []int64           `json:"material_file_ids"`
-		Extra           map[string]string `json:"extra"`
+		CertType        int16               `json:"cert_type"`
+		Agreed          bool                `json:"agreed"`
+		MaterialFileIDs contract.FileIDList `json:"material_file_ids"`
+		Extra           map[string]string   `json:"extra"`
 	}
 	if orgID == 0 || json.NewDecoder(req.Body).Decode(&body) != nil {
 		writeErr(w, codeParamInvalid, "参数错误")

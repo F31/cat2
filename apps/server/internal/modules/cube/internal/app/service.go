@@ -4,6 +4,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -32,6 +33,8 @@ type Repo interface {
 	ListCubesByUser(ctx context.Context, userID int64) ([]infra.Cube, error)
 	AdminListCubes(ctx context.Context, q string, limit int) ([]infra.Cube, error)
 	CountActiveCubes(ctx context.Context, userID int64) (int, error)
+	CountCreatedCubes(ctx context.Context, userID int64) (int, error)
+	CountJoinedCubes(ctx context.Context, userID int64) (int, error)
 	AddMember(ctx context.Context, q infra.Querier, id, cubeID, userID int64, role int16, invitedBy int64) error
 	GetMember(ctx context.Context, cubeID, userID int64) (infra.Member, bool, error)
 	ListMembers(ctx context.Context, cubeID int64) ([]infra.Member, error)
@@ -119,10 +122,13 @@ func (s *Service) Create(ctx context.Context, userID int64, in contract.CreateIn
 		return contract.CubeBrief{}, err
 	}
 	if err := s.requireRealname(ctx, in.HoneyUserID); err != nil {
+		if errors.Is(err, domain.ErrNotRealname) {
+			return contract.CubeBrief{}, domain.ErrHoneyUnverified
+		}
 		return contract.CubeBrief{}, err
 	}
-	tier := domain.Tier(1) // 新建立方默认基础档
-	if err := s.checkCubeLimit(ctx, userID, tier); err != nil {
+	tier := s.planTier(ctx, 1) // 新建立方默认基础档（后台可配置基础档数量上限）
+	if err := s.checkCreateLimit(ctx, userID, tier); err != nil {
 		return contract.CubeBrief{}, err
 	}
 	cubeID := int64(ids.New())
@@ -207,8 +213,8 @@ func (s *Service) JoinByCode(ctx context.Context, userID int64, code string) (co
 	if err := domain.CanJoin(m.Status, exists); err != nil {
 		return contract.CubeBrief{}, err
 	}
-	tier := domain.Tier(c.PlanLevel)
-	if err := s.checkCubeLimit(ctx, userID, tier); err != nil {
+	tier := s.planTier(ctx, c.PlanLevel)
+	if err := s.checkJoinLimit(ctx, userID, tier); err != nil {
 		return contract.CubeBrief{}, err
 	}
 	n, err := s.repo.CountMembers(ctx, inv.CubeID)
@@ -677,15 +683,46 @@ func (s *Service) requireRole(ctx context.Context, cubeID, userID int64, roles .
 	return domain.ErrNoPermission
 }
 
-func (s *Service) checkCubeLimit(ctx context.Context, userID int64, tier domain.PlanTier) error {
-	if tier.CubeLimit == 0 {
+// Quota 用户创建/加入猫立方的独立统计（基础档配置）。
+func (s *Service) Quota(ctx context.Context, userID int64) (contract.CubeQuota, error) {
+	tier := s.planTier(ctx, 1)
+	created, err := s.repo.CountCreatedCubes(ctx, userID)
+	if err != nil {
+		return contract.CubeQuota{}, err
+	}
+	joined, err := s.repo.CountJoinedCubes(ctx, userID)
+	if err != nil {
+		return contract.CubeQuota{}, err
+	}
+	return contract.CubeQuota{
+		Created: created, Joined: joined,
+		CreateLimit: tier.CreateLimit, JoinLimit: tier.JoinLimit,
+	}, nil
+}
+
+func (s *Service) checkCreateLimit(ctx context.Context, userID int64, tier domain.PlanTier) error {
+	if tier.CreateLimit == 0 {
 		return nil
 	}
-	n, err := s.repo.CountActiveCubes(ctx, userID)
+	n, err := s.repo.CountCreatedCubes(ctx, userID)
 	if err != nil {
 		return err
 	}
-	if n >= tier.CubeLimit {
+	if n >= tier.CreateLimit {
+		return domain.ErrCubeLimit
+	}
+	return nil
+}
+
+func (s *Service) checkJoinLimit(ctx context.Context, userID int64, tier domain.PlanTier) error {
+	if tier.JoinLimit == 0 {
+		return nil
+	}
+	n, err := s.repo.CountJoinedCubes(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if n >= tier.JoinLimit {
 		return domain.ErrCubeLimit
 	}
 	return nil

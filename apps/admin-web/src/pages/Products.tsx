@@ -23,13 +23,22 @@ import {
   type DictOption,
 } from '../api/admin'
 
-const STATUS: Record<number, { text: string; color: string }> = {
-  0: { text: '审核中', color: 'orange' },
+const STATUS: Record<number, { text: string; color: string }> = {  0: { text: '审核中', color: 'orange' },
   1: { text: '展示中', color: 'green' },
   2: { text: '已下架', color: 'default' },
 }
 
+// 展示中的产品不可直接删除；已下架或已被驳回的产品可删除后进入回收站。
+const isDeletable = (r: AdminContent) => r.status !== 1 && (r.status === 2 || Boolean(r.reject_reason))
+
 const FIELD_LABELS: Record<string, string> = {
+  category: '产品分类',
+  brand: '品牌',
+  spec: '规格型号',
+  unit_price_text: '单价',
+  supply_cycle: '供货周期',
+  application_scenario: '应用场景',
+  agency_policy: '代理政策',
   carousel_file_ids: '产品图片',
   target_customers: '目标客户',
   target_channels: '目标渠道',
@@ -41,6 +50,13 @@ const FIELD_LABELS: Record<string, string> = {
 
 type ProductForm = {
   title: string
+  category?: string
+  brand?: string
+  spec?: string
+  unit_price_text?: string
+  supply_cycle?: string
+  application_scenario?: string
+  agency_policy?: string
   region_code?: string
   industry_codes?: string[]
   need_codes?: string[]
@@ -66,6 +82,8 @@ export default function Products() {
   const [rows, setRows] = useState<AdminContent[]>([])
   const [loading, setLoading] = useState(false)
   const [status, setStatus] = useState<number | undefined>()
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
 
   const [createOpen, setCreateOpen] = useState(false)
   const [step, setStep] = useState(0)
@@ -73,6 +91,8 @@ export default function Products() {
   const [orgs, setOrgs] = useState<AdminOrg[]>([])
   const [orgId, setOrgId] = useState('')
   const [selectedOrg, setSelectedOrg] = useState<AdminOrg | null>(null)
+  const [ownerNames, setOwnerNames] = useState<Record<string, string>>({})
+  const [ownerInfo, setOwnerInfo] = useState<Record<string, { name: string; phone: string }>>({})
   const [saving, setSaving] = useState(false)
   const [form] = Form.useForm<ProductForm>()
   const [fileList, setFileList] = useState<UploadFile[]>([])
@@ -81,18 +101,42 @@ export default function Products() {
   const [detail, setDetail] = useState<(AdminContent & { fields?: Record<string, unknown> }) | null>(null)
   const [review, setReview] = useState<{ row: AdminContent; approve: boolean } | null>(null)
   const [reason, setReason] = useState('')
+  const [selected, setSelected] = useState<string[]>([])
+  const [batch, setBatch] = useState<{ action: 'approve' | 'takedown' | 'delete' } | null>(null)
+  const [batchReason, setBatchReason] = useState('')
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await adminApi.contents({ kind: 'product', status })
-      setRows(res.items ?? [])
+      const res = await adminApi.contents({ kind: 'product', status, page, pageSize: 20 })
+      const items = res.items ?? []
+      setRows(items)
+      setTotal(res.total ?? items.length)
+      const ids = Array.from(new Set(items.map((r) => r.owner_ref?.id).filter(Boolean) as string[]))
+      const brief = ids.length ? await adminApi.usersBrief(ids).catch(() => ({ items: [] })) : { items: [] }
+      const byId = new Map(brief.items.map((u) => [u.id, u]))
+      const entries = ids.map((id) => {
+        const u = byId.get(id)
+        return [id, u ? { name: u.real_name || u.nickname || id, phone: u.phone_masked || '未绑定' } : { name: id, phone: '—' }] as const
+      })
+      setOwnerInfo(Object.fromEntries(entries))
     } catch (e) {
       message.error(errText(e))
     } finally {
       setLoading(false)
     }
-  }, [status])
+  }, [status, page])
+
+  useEffect(() => {
+    void adminApi
+      .orgs({ limit: 200 })
+      .then((r) => {
+        const map: Record<string, string> = {}
+        for (const o of r.items ?? []) map[o.id] = o.name
+        setOwnerNames(map)
+      })
+      .catch(() => undefined)
+  }, [])
 
   useEffect(() => {
     void load()
@@ -147,6 +191,10 @@ export default function Products() {
     }
     try {
       await form.validateFields()
+      if (fileList.length === 0) {
+        message.warning('请上传至少 1 张产品图片')
+        return
+      }
       setStep(2)
     } catch {
       /* 表单错误由 AntD 展示 */
@@ -175,6 +223,13 @@ export default function Products() {
         need_codes: v.need_codes ?? [],
         offer_codes: v.offer_codes ?? [],
         fields: {
+          category: v.category,
+          brand: v.brand,
+          spec: v.spec,
+          unit_price_text: v.unit_price_text,
+          supply_cycle: v.supply_cycle,
+          application_scenario: v.application_scenario,
+          agency_policy: v.agency_policy,
           carousel_file_ids: images,
           target_customers: v.target_customers,
           target_channels: v.target_channels,
@@ -202,6 +257,47 @@ export default function Products() {
     }
   }
 
+  const submitBatch = async () => {
+    if (!batch || selected.length === 0) return
+    const targets = rows.filter((r) => selected.includes(r.id))
+    const usable =
+      batch.action === 'approve'
+        ? targets.filter((r) => r.status === 0)
+        : batch.action === 'takedown'
+          ? targets.filter((r) => r.status === 1)
+          : targets.filter((r) => isDeletable(r))
+    if (usable.length === 0) {
+      message.warning(batch.action === 'delete' ? '只有已下架的产品可以删除' : '所选记录状态不支持该操作')
+      return
+    }
+    if (batch.action === 'takedown' && !batchReason.trim()) {
+      message.warning('批量下架必须填写原因')
+      return
+    }
+    try {
+      const action = batch.action === 'approve' ? 'review' : batch.action === 'takedown' ? 'takedown' : 'trash'
+      const res = await adminApi.batchContents(
+        usable.map((r) => r.id),
+        action,
+        batch.action === 'approve',
+        batchReason.trim(),
+      )
+      if (res.failed > 0) {
+        const first = res.items.find((x) => !x.ok)
+        message.warning(`成功 ${res.succeeded} 个，失败 ${res.failed} 个${first?.error ? `：${first.error}` : ''}`)
+      } else {
+        message.success(`已批量处理 ${res.succeeded} 个产品`)
+      }
+      setSelected([])
+      setBatch(null)
+      setBatchReason('')
+      void load()
+    } catch (e) {
+      message.error(errText(e))
+    }
+  }
+
+
   const submitReview = async () => {
     if (!review) return
     if (!review.approve && !reason.trim()) {
@@ -221,7 +317,14 @@ export default function Products() {
 
   const columns: ColumnsType<AdminContent> = [
     { title: '产品名称', dataIndex: 'title' },
-    { title: '企业用户 ID', render: (_, r) => r.owner_ref?.id ?? '—' },
+    {
+      title: '企业用户',
+      render: (_, r) => {
+        const id = r.owner_ref?.id
+        if (!id) return '—'
+        return r.owner_name || ownerNames[id] || ownerInfo[id]?.name || id
+      },
+    },
     { title: '区域', dataIndex: 'region_code', render: (v?: string) => optLabel(dicts.region ?? [], v) },
     {
       title: '状态',
@@ -266,6 +369,7 @@ export default function Products() {
     () => orgs.map((o) => ({ value: o.id, label: `${o.name}（${o.region_code || '未设置区域'}）` })),
     [orgs],
   )
+  const selectedRows = rows.filter((r) => selected.includes(r.id))
 
   return (
     <>
@@ -275,7 +379,7 @@ export default function Products() {
           placeholder="状态"
           style={{ width: 160 }}
           value={status}
-          onChange={setStatus}
+          onChange={(v) => { setStatus(v); setPage(1) }}
           options={[
             { value: 0, label: '审核中' },
             { value: 1, label: '展示中' },
@@ -284,9 +388,26 @@ export default function Products() {
         />
         <Button type="primary" onClick={() => setCreateOpen(true)}>添加产品</Button>
         <Button onClick={() => void load()}>刷新</Button>
+        <Button type="primary" disabled={!selectedRows.some((r) => r.status === 0)} onClick={() => setBatch({ action: 'approve' })}>
+          批量通过{selected.length > 0 ? `（${selected.length}）` : ''}
+        </Button>
+        <Button disabled={!selectedRows.some((r) => r.status === 1)} onClick={() => setBatch({ action: 'takedown' })}>
+          批量下架{selectedRows.filter((r) => r.status === 1).length > 0 ? `（${selectedRows.filter((r) => r.status === 1).length}）` : ''}
+        </Button>
+        <Button danger disabled={selectedRows.length === 0 || !selectedRows.every((r) => isDeletable(r))} onClick={() => setBatch({ action: 'delete' })}>
+          批量删除{selectedRows.filter((r) => isDeletable(r)).length > 0 ? `（${selectedRows.filter((r) => isDeletable(r)).length}）` : ''}
+        </Button>
       </Space>
 
-      <Table rowKey="id" loading={loading} columns={columns} dataSource={rows} size="small" />
+      <Table
+        rowKey="id"
+        loading={loading}
+        columns={columns}
+        dataSource={rows}
+        size="small"
+        pagination={{ current: page, pageSize: 20, total, showSizeChanger: false, onChange: setPage, showTotal: (n) => `共 ${n} 个` }}
+        rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)) }}
+      />
 
       <Modal
         title="产品入库"
@@ -329,6 +450,23 @@ export default function Products() {
             <Form.Item name="title" label="产品名称" rules={[{ required: true, message: '请输入产品名称' }, { max: 50 }]}>
               <Input />
             </Form.Item>
+            <Form.Item name="category" label="产品分类" rules={[{ required: true, message: '请选择产品分类' }]}>
+              <Select
+                options={['智能装备', '工业软件', '硬件终端', '耗材配件', '服务方案', '其他'].map((v) => ({ value: v, label: v }))}
+              />
+            </Form.Item>
+            <Form.Item name="brand" label="品牌">
+              <Input />
+            </Form.Item>
+            <Form.Item name="spec" label="规格型号">
+              <Input />
+            </Form.Item>
+            <Form.Item name="unit_price_text" label="单价">
+              <Input placeholder="例如：1,280 元/台" />
+            </Form.Item>
+            <Form.Item name="supply_cycle" label="供货周期">
+              <Input placeholder="例如：7 天" />
+            </Form.Item>
             <Form.Item name="region_code" label="区域">
               <Select
                 showSearch
@@ -352,8 +490,14 @@ export default function Products() {
             <Form.Item name="target_channels" label="目标渠道">
               <Input placeholder="例如：代理渠道、城市总代理" />
             </Form.Item>
-            <Form.Item name="core_strength" label="产品核心优势">
+            <Form.Item name="core_strength" label="产品核心优势" rules={[{ required: true, message: '请填写核心优势' }]}>
               <Input.TextArea rows={2} maxLength={500} showCount />
+            </Form.Item>
+            <Form.Item name="application_scenario" label="应用场景">
+              <Input.TextArea rows={2} maxLength={2000} showCount />
+            </Form.Item>
+            <Form.Item name="agency_policy" label="代理政策">
+              <Input.TextArea rows={2} maxLength={2000} showCount />
             </Form.Item>
             <Form.Item name="key_points" label="产品关键点描述">
               <Input.TextArea rows={2} maxLength={500} showCount />
@@ -364,7 +508,7 @@ export default function Products() {
             <Form.Item name="contact_phone" label="合作联系">
               <Input placeholder="手机号（会员可见）" />
             </Form.Item>
-            <Form.Item label="产品图片（轮播）">
+            <Form.Item label="产品图片（轮播，至少 1 张）" required>
               <Upload
                 listType="picture-card"
                 fileList={fileList}
@@ -415,11 +559,54 @@ export default function Products() {
         />
       </Modal>
 
+      <Modal
+        title={
+          batch?.action === 'approve'
+            ? `批量通过（${selected.length}）`
+            : batch?.action === 'takedown'
+              ? `批量下架（${selectedRows.filter((r) => r.status === 1).length}）`
+              : `批量删除（${selectedRows.filter((r) => isDeletable(r)).length}）`
+        }
+        open={!!batch}
+        onOk={() => void submitBatch()}
+        onCancel={() => {
+          setBatch(null)
+          setBatchReason('')
+        }}
+        okText="确认"
+        okButtonProps={{ danger: batch?.action !== 'approve' }}
+      >
+        {batch?.action === 'approve' ? (
+          <Input.TextArea
+            rows={3}
+            placeholder="批量通过备注（可选）"
+            value={batchReason}
+            onChange={(e) => setBatchReason(e.target.value)}
+          />
+        ) : batch?.action === 'takedown' ? (
+          <Input.TextArea
+            rows={3}
+            placeholder="批量下架原因（必填）"
+            value={batchReason}
+            onChange={(e) => setBatchReason(e.target.value)}
+          />
+        ) : (
+          <p style={{ color: '#888' }}>仅已下架或已驳回产品可删除。删除后进入回收站，确定删除选中的产品？</p>
+        )}
+      </Modal>
+
       <Drawer title="产品详情" width={560} open={!!detail} onClose={() => setDetail(null)}>
         {detail ? (
           <Descriptions column={1} bordered size="small">
             <Descriptions.Item label="产品名称">{detail.title}</Descriptions.Item>
-            <Descriptions.Item label="企业用户 ID">{detail.owner_ref?.id ?? '—'}</Descriptions.Item>
+            <Descriptions.Item label="企业用户">
+              {detail.owner_ref?.id
+                ? detail.owner_name || ownerNames[detail.owner_ref.id] ||
+                  (ownerInfo[detail.owner_ref.id]
+                    ? `${ownerInfo[detail.owner_ref.id].name}（${ownerInfo[detail.owner_ref.id].phone}）`
+                    : detail.owner_ref.id)
+                : '—'}
+            </Descriptions.Item>
             <Descriptions.Item label="状态">
               <Tag color={STATUS[detail.status]?.color}>{STATUS[detail.status]?.text ?? detail.status}</Tag>
             </Descriptions.Item>

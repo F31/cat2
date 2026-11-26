@@ -176,6 +176,23 @@ func (s *Store) CountActiveCubes(ctx context.Context, userID int64) (int, error)
 	return n, err
 }
 
+// CountCreatedCubes 用户创建的立方数（创建配额用）。
+func (s *Store) CountCreatedCubes(ctx context.Context, userID int64) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `
+		SELECT count(1) FROM cub_cube WHERE leader_id=$1 AND status<>2`, userID).Scan(&n)
+	return n, err
+}
+
+// CountJoinedCubes 用户加入的立方数（不含自己创建的立方；加入配额用）。
+func (s *Store) CountJoinedCubes(ctx context.Context, userID int64) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `
+		SELECT count(1) FROM cub_member m JOIN cub_cube c ON c.id=m.cube_id
+		WHERE m.user_ref=$1 AND m.status<>2 AND c.status<>2 AND m.role<>1`, userID).Scan(&n)
+	return n, err
+}
+
 // AddMember 新增/复活成员（被移除者不可复活）。
 func (s *Store) AddMember(ctx context.Context, q Querier, id, cubeID, userID int64, role int16, invitedBy int64) error {
 	_, err := q.Exec(ctx, `
@@ -320,7 +337,7 @@ func (s *Store) GetInviteByCode(ctx context.Context, code string) (Invite, error
 	var inv Invite
 	err := s.pool.QueryRow(ctx, `
 		SELECT id, cube_id, code, created_by, expire_at, need_confirm, status
-		FROM cub_invite WHERE code=$1`, code).
+		FROM cub_invite WHERE upper(code)=upper(trim($1))`, code).
 		Scan(&inv.ID, &inv.CubeID, &inv.Code, &inv.CreatedBy, &inv.ExpireAt, &inv.NeedConfirm, &inv.Status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Invite{}, ErrNotFound

@@ -38,7 +38,14 @@ func (d *DevClient) VerifyNotify(_ context.Context, _ map[string]string, body []
 	return n.OutTradeNo, n.AmountFen, nil
 }
 
-// Refund 开发态退款直接成功。
-func (d *DevClient) Refund(_ context.Context, _, _ string, _, _ int64) error { return nil }
+// Refund 开发态退款：受理成功，查询直接返回成功（便于本地/CI 端到端）。
+func (d *DevClient) Refund(_ context.Context, _, refundNo string, _, _ int64) (string, error) {
+	return "dev-" + refundNo, nil
+}
+
+// QueryRefund 开发态退款查询：始终成功。
+func (d *DevClient) QueryRefund(_ context.Context, refundNo string) (string, string, error) {
+	return ports.RefundStatusSuccess, "dev-" + refundNo, nil
+}
 
 var _ ports.Pay = (*DevClient)(nil)

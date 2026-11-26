@@ -70,6 +70,8 @@ func (m *Module) Register(r *module.Registry) error {
 		// 微信 media_check_async 回调（无登录态；用 trace_id 关联待审记录）
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/moderation/notify", Handler: m.handleMediaCallback},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/review-tasks", Handler: m.auth(m.handleQueue), Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/review-tasks/batch-resolve", Handler: m.auth(m.handleBatchResolve), Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/review-tasks/{id}", Handler: m.auth(m.handleReviewDetail), Admin: true, Perm: "content:moderation:decide"},
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/review-tasks/{id}/resolve", Handler: m.auth(m.handleResolve), Admin: true, Perm: "content:moderation:decide"},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/review-metrics", Handler: m.auth(m.handleMetrics), Admin: true, Perm: "content:moderation:decide"},
 		// 限制发布（代操作；二次确认由前端负责，服务端审计）
@@ -98,6 +100,7 @@ func (m *Module) Register(r *module.Registry) error {
 	)
 	r.AuditPoints = append(r.AuditPoints,
 		audit.Point{Action: "trust:review:resolve", Path: "/api/admin/v1/review-tasks/{id}/resolve", Required: true, LogFailed: true, Module: "trust"},
+		audit.Point{Action: "trust:review:batch-resolve", Path: "/api/admin/v1/review-tasks/batch-resolve", Required: true, LogFailed: true, Module: "trust"},
 		audit.Point{Action: "trust:user:restrict", Path: "/api/admin/v1/users/{id}/restrict", Required: true, LogFailed: true, Module: "trust"},
 	)
 	r.CapProviders = append(r.CapProviders, capProvider{m})
@@ -418,25 +421,47 @@ func (m *Module) ResolveReview(ctx context.Context, taskID, reviewerID int64, co
 
 // ReviewQueue 待审队列（按 SLA 到期升序）。
 func (m *Module) ReviewQueue(ctx context.Context, limit int) ([]contract.ReviewTask, error) {
+	tasks, _, err := m.reviewQueuePage(ctx, limit, 0, 0, 0, false)
+	return tasks, err
+}
+
+func (m *Module) reviewQueuePage(ctx context.Context, limit, offset int, source, risk int16, overdue bool) ([]contract.ReviewTask, int, error) {
 	if limit <= 0 {
 		limit = 50
 	}
+	var total int
+	if err := m.deps.Pool.QueryRow(ctx, `
+		SELECT count(1) FROM trs_review_task
+		WHERE status=0 AND ($1=0 OR source=$1) AND ($2=0 OR risk_level=$2) AND (NOT $3 OR sla_due_at < now())`,
+		source, risk, overdue).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	rows, err := m.deps.Pool.Query(ctx, `
-		SELECT id, source, subject_type, subject_id, risk_level, status, (sla_due_at < now()) AS overdue
-		FROM trs_review_task WHERE status=0 ORDER BY sla_due_at ASC LIMIT $1`, limit)
+		SELECT id, source, subject_type, subject_id,
+			CASE
+				WHEN subject_type LIKE 'content.%' THEN COALESCE((SELECT title FROM cnt_item WHERE id=subject_id), '')
+				WHEN subject_type='circle.demand' THEN COALESCE((SELECT title FROM cir_demand WHERE id=subject_id), '')
+				WHEN subject_type='profile' THEN COALESCE((SELECT name FROM prf_card WHERE user_id=subject_id), '')
+				WHEN subject_type='msg.message' THEN COALESCE((SELECT left(content, 40) FROM msg_message WHERE id=subject_id), '')
+				ELSE ''
+			END AS subject_title,
+			risk_level, status, (sla_due_at < now()) AS overdue
+		FROM trs_review_task
+		WHERE status=0 AND ($3=0 OR source=$3) AND ($4=0 OR risk_level=$4) AND (NOT $5 OR sla_due_at < now())
+		ORDER BY sla_due_at ASC LIMIT $1 OFFSET $2`, limit, offset, source, risk, overdue)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	var out []contract.ReviewTask
 	for rows.Next() {
 		var t contract.ReviewTask
-		if err := rows.Scan(&t.ID, &t.Source, &t.SubjectType, &t.SubjectID, &t.RiskLevel, &t.Status, &t.SLAOverdue); err != nil {
-			return nil, err
+		if err := rows.Scan(&t.ID, &t.Source, &t.SubjectType, &t.SubjectID, &t.SubjectTitle, &t.RiskLevel, &t.Status, &t.SLAOverdue); err != nil {
+			return nil, 0, err
 		}
 		out = append(out, t)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 // ViolationPoints 累计违规分。
@@ -562,8 +587,16 @@ func (m *Module) provider(subjectType string) contract.ReviewSubjectProvider {
 func (m *Module) loadTask(ctx context.Context, id int64) (contract.ReviewTask, error) {
 	var t contract.ReviewTask
 	err := m.deps.Pool.QueryRow(ctx,
-		`SELECT id, source, subject_type, subject_id, risk_level, status, COALESCE(reason,'') FROM trs_review_task WHERE id=$1`, id).
-		Scan(&t.ID, &t.Source, &t.SubjectType, &t.SubjectID, &t.RiskLevel, &t.Status, &t.Reason)
+		`SELECT id, source, subject_type, subject_id,
+			CASE
+				WHEN subject_type LIKE 'content.%' THEN COALESCE((SELECT title FROM cnt_item WHERE id=subject_id), '')
+				WHEN subject_type='circle.demand' THEN COALESCE((SELECT title FROM cir_demand WHERE id=subject_id), '')
+				WHEN subject_type='profile' THEN COALESCE((SELECT name FROM prf_card WHERE user_id=subject_id), '')
+				WHEN subject_type='msg.message' THEN COALESCE((SELECT left(content, 40) FROM msg_message WHERE id=subject_id), '')
+				ELSE ''
+			END,
+			risk_level, status, COALESCE(reason,'') FROM trs_review_task WHERE id=$1`, id).
+		Scan(&t.ID, &t.Source, &t.SubjectType, &t.SubjectID, &t.SubjectTitle, &t.RiskLevel, &t.Status, &t.Reason)
 	if err != nil {
 		return t, err
 	}
@@ -733,12 +766,96 @@ func (m *Module) handleReport(w http.ResponseWriter, req *http.Request) {
 
 func (m *Module) handleQueue(w http.ResponseWriter, req *http.Request) {
 	limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
-	tasks, err := m.ReviewQueue(req.Context(), limit)
+	offset, _ := strconv.Atoi(req.URL.Query().Get("offset"))
+	if offset < 0 {
+		offset = 0
+	}
+	source, _ := strconv.Atoi(req.URL.Query().Get("source"))
+	risk, _ := strconv.Atoi(req.URL.Query().Get("risk"))
+	overdue := req.URL.Query().Get("overdue") == "1"
+	tasks, total, err := m.reviewQueuePage(req.Context(), limit, offset, int16(source), int16(risk), overdue)
 	if err != nil {
 		writeErr(w, codeInternal, "服务错误")
 		return
 	}
-	writeData(w, map[string]any{"items": tasks})
+	writeData(w, map[string]any{"items": tasks, "total": total})
+}
+
+// ReviewDetail 审核任务详情：任务 + 对象文本/图片 + 归属人。
+func (m *Module) ReviewDetail(ctx context.Context, taskID int64) (contract.ReviewDetail, error) {
+	t, err := m.loadTask(ctx, taskID)
+	if err != nil {
+		return contract.ReviewDetail{}, err
+	}
+	out := contract.ReviewDetail{Task: t}
+	if p := m.provider(t.SubjectType); p != nil {
+		if text, images, e := p.Extract(ctx, t.SubjectID); e == nil {
+			out.Text, out.ImageFileIDs = text, images
+		}
+		if owner, e := p.OwnerOf(ctx, t.SubjectID); e == nil {
+			out.OwnerID = owner
+		}
+	}
+	return out, nil
+}
+
+func (m *Module) handleReviewDetail(w http.ResponseWriter, req *http.Request) {
+	id, err := strconv.ParseInt(req.PathValue("id"), 10, 64)
+	if err != nil || id == 0 {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	d, err := m.ReviewDetail(req.Context(), id)
+	if err != nil {
+		writeErr(w, codeNotFound, "审核任务不存在")
+		return
+	}
+	writeData(w, d)
+}
+
+type reviewBatchResult struct {
+	ID    string `json:"id"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+}
+
+// handleBatchResolve 批量复核：逐项独立处理，返回成功/失败明细。
+func (m *Module) handleBatchResolve(w http.ResponseWriter, req *http.Request) {
+	var body struct {
+		IDs       []string `json:"ids"`
+		Confirmed bool     `json:"confirmed"`
+		Reason    string   `json:"reason"`
+	}
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil || len(body.IDs) == 0 || len(body.IDs) > 100 {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	if !body.Confirmed && strings.TrimSpace(body.Reason) == "" {
+		writeErr(w, codeParamInvalid, "驳回必须填写原因")
+		return
+	}
+	results := make([]reviewBatchResult, 0, len(body.IDs))
+	for _, raw := range body.IDs {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			results = append(results, reviewBatchResult{ID: raw, Error: "任务号无效"})
+			continue
+		}
+		v, err := m.ResolveReview(req.Context(), id, userIDFrom(req.Context()), body.Confirmed, body.Reason)
+		if err != nil {
+			results = append(results, reviewBatchResult{ID: raw, Error: err.Error()})
+			continue
+		}
+		m.auditAdmin(req, v)
+		results = append(results, reviewBatchResult{ID: raw, OK: true})
+	}
+	succeeded := 0
+	for _, r := range results {
+		if r.OK {
+			succeeded++
+		}
+	}
+	writeData(w, map[string]any{"items": results, "succeeded": succeeded, "failed": len(results) - succeeded})
 }
 
 func (m *Module) handleResolve(w http.ResponseWriter, req *http.Request) {

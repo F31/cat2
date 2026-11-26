@@ -26,17 +26,18 @@ type Repo interface {
 	InsertOrderIdem(ctx context.Context, tx db.Tx, o infra.Order, idem string) error
 	GetOrder(ctx context.Context, id int64) (infra.Order, error)
 	GetOrderByIdem(ctx context.Context, idem string) (infra.Order, error)
-	AdminListOrders(ctx context.Context, status int16, limit int) ([]infra.Order, error)
+	AdminListOrders(ctx context.Context, status int16, limit, offset int, regions []string, subtree bool) ([]infra.Order, int, error)
 	ListExpired(ctx context.Context, limit int) ([]int64, error)
 	CloseOrder(ctx context.Context, id int64) error
-	MarkOrderPaid(ctx context.Context, tx db.Tx, id int64) error
+	MarkOrderPaid(ctx context.Context, tx db.Tx, id int64) (bool, error)
 	InsertPayment(ctx context.Context, tx db.Tx, p infra.Payment) error
 	GetPaymentByOutTradeNo(ctx context.Context, no string) (infra.Payment, error)
-	MarkPaymentPaid(ctx context.Context, tx db.Tx, id int64, rawNotify []byte) error
+	MarkPaymentPaid(ctx context.Context, tx db.Tx, id int64, rawNotify []byte) (bool, error)
 	LatestPaidPayment(ctx context.Context, orderID int64) (infra.Payment, error)
 	InsertRefund(ctx context.Context, tx db.Tx, r infra.Refund) error
 	GetRefundByIdem(ctx context.Context, idem string) (infra.Refund, error)
 	MarkRefundStatus(ctx context.Context, tx db.Tx, id int64, status int16) error
+	ListProcessingRefunds(ctx context.Context, olderThan time.Duration, limit int) ([]infra.Refund, error)
 	InsertFulfillment(ctx context.Context, tx db.Tx, orderID int64, bizType string) error
 	PendingFulfillments(ctx context.Context, limit int) ([]infra.Fulfillment, error)
 	UpdateFulfillment(ctx context.Context, orderID int64, ok bool, lastErr string) error
@@ -50,6 +51,7 @@ type Repo interface {
 	SetApportionStatus(ctx context.Context, q infra.Querier, id int64, status int16) error
 	IncrPledged(ctx context.Context, q infra.Querier, id int64) error
 	InsertPledge(ctx context.Context, q infra.Querier, id, groupID, userID, amountFen, paymentID int64) (bool, error)
+	ListPledgerIDs(ctx context.Context, q infra.Querier, groupID int64) ([]int64, error)
 	ListPendingRefunds(ctx context.Context, groupID int64) ([]infra.Pledge, error)
 	GetPledge(ctx context.Context, groupID, userID int64) (infra.Pledge, error)
 	MarkPledgeRefunded(ctx context.Context, q infra.Querier, id int64) error
@@ -199,15 +201,26 @@ func (s *Service) HandleNotify(ctx context.Context, headers map[string]string, b
 		return contract.NotifyResult{OrderID: o.ID, AlreadyPaid: o.Status == contract.StatusPaid}, domain.ErrNotifyOutOfOrder
 	}
 	var overRefund bool
+	alreadyPaid := false
 	err = s.pool.InTx(ctx, func(tx db.Tx) error {
-		if err := s.repo.MarkPaymentPaid(ctx, tx, p.ID, body); err != nil {
+		claimed, err := s.repo.MarkPaymentPaid(ctx, tx, p.ID, body)
+		if err != nil {
 			return err
+		}
+		if !claimed {
+			// 另一并发回调已抢占支付单：本事务不再重复发事件/写履约。
+			alreadyPaid = true
+			return nil
 		}
 		if _, err := statemachine.NewEngine(nil).Apply(ctx, domain.Machine, o.ID, domain.StatePending, domain.EventPay, "payment"); err != nil {
 			return err
 		}
-		if err := s.repo.MarkOrderPaid(ctx, tx, o.ID); err != nil {
+		claimed, err = s.repo.MarkOrderPaid(ctx, tx, o.ID)
+		if err != nil {
 			return err
+		}
+		if !claimed {
+			return fmt.Errorf("trade: order already paid or closed")
 		}
 		// 分摊认筹：同事务锁组行计数，达 N 即时成团（强一致，杜绝超额）
 		if o.BizType == contract.ApportionBizType {
@@ -242,7 +255,7 @@ func (s *Service) HandleNotify(ctx context.Context, headers map[string]string, b
 			slog.Warn("trade 超额认筹退款失败", "order", o.ID, "err", rerr)
 		}
 	}
-	return contract.NotifyResult{OrderID: o.ID, AlreadyPaid: false}, nil
+	return contract.NotifyResult{OrderID: o.ID, AlreadyPaid: alreadyPaid}, nil
 }
 
 // Refund 后台发起退款（幂等键=payment_id+reason，原路退回）。
@@ -250,8 +263,7 @@ func (s *Service) Refund(ctx context.Context, operatorID, orderID, amountFen int
 	if strings.TrimSpace(reason) == "" {
 		return contract.Refund{}, domain.ErrRefundAmount
 	}
-	o, err := s.repo.GetOrder(ctx, orderID)
-	if err != nil {
+	if _, err := s.repo.GetOrder(ctx, orderID); err != nil {
 		return contract.Refund{}, mapNotFound(err)
 	}
 	pay, err := s.repo.LatestPaidPayment(ctx, orderID)
@@ -280,27 +292,86 @@ func (s *Service) Refund(ctx context.Context, operatorID, orderID, amountFen int
 	}
 	status := int16(1)
 	if s.pay != nil {
-		if err := s.pay.Refund(ctx, pay.OutTradeNo, r.RefundNo, amountFen, pay.AmountFen); err != nil {
+		if _, err := s.pay.Refund(ctx, pay.OutTradeNo, r.RefundNo, amountFen, pay.AmountFen); err != nil {
 			status = 2
+		} else if qs, _, qerr := s.pay.QueryRefund(ctx, r.RefundNo); qerr == nil {
+			// 受理不等于到账：以查询结果决定状态；仍处理中则保持 0，由 trade.refund_sync 兜底
+			switch qs {
+			case ports.RefundStatusSuccess:
+				status = 1
+			case ports.RefundStatusFailed:
+				status = 2
+			default:
+				status = 0
+			}
+		} else {
+			status = 0
 		}
 	}
-	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
-		return s.repo.MarkRefundStatus(ctx, tx, r.ID, status)
-	}); err != nil {
+	if err := s.applyRefundResult(ctx, r, status); err != nil {
 		return contract.Refund{}, err
 	}
 	r.Status = status
-	if status == 1 {
-		_ = s.pool.InTx(ctx, func(tx db.Tx) error {
-			if s.bus == nil {
-				return nil
-			}
-			return s.bus.Publish(ctx, tx, contract.NewRefundSucceeded(ids.New().String(), contract.RefundPayload{
-				RefundID: r.ID, OrderID: o.ID, BuyerID: o.BuyerID, AmountFen: amountFen,
-			}))
-		})
-	}
 	return toRefund(r), nil
+}
+
+// applyRefundResult 回写退款最终状态；成功时发布 RefundSucceeded。
+func (s *Service) applyRefundResult(ctx context.Context, r infra.Refund, status int16) error {
+	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
+		return s.repo.MarkRefundStatus(ctx, tx, r.ID, status)
+	}); err != nil {
+		return err
+	}
+	if status != 1 {
+		return nil
+	}
+	pay, err := s.repo.GetPaymentByID(ctx, r.PaymentID)
+	if err != nil {
+		return nil
+	}
+	o, err := s.repo.GetOrder(ctx, pay.OrderID)
+	if err != nil {
+		return nil
+	}
+	return s.pool.InTx(ctx, func(tx db.Tx) error {
+		if s.bus == nil {
+			return nil
+		}
+		return s.bus.Publish(ctx, tx, contract.NewRefundSucceeded(ids.New().String(), contract.RefundPayload{
+			RefundID: r.ID, OrderID: o.ID, BuyerID: o.BuyerID, AmountFen: r.AmountFen,
+		}))
+	})
+}
+
+// SyncRefunds 处理中退款的状态兜底查询（SchedulerJob）：SUCCESS 置成功，FAILED 置失败并告警。
+func (s *Service) SyncRefunds(ctx context.Context) error {
+	if s.pay == nil {
+		return nil
+	}
+	refunds, err := s.repo.ListProcessingRefunds(ctx, 30*time.Second, 100)
+	if err != nil {
+		return err
+	}
+	for _, r := range refunds {
+		qs, _, qerr := s.pay.QueryRefund(ctx, r.RefundNo)
+		if qerr != nil {
+			slog.Warn("trade 退款状态查询失败", "refund", r.ID, "err", qerr)
+			continue
+		}
+		switch qs {
+		case ports.RefundStatusSuccess:
+			if err := s.applyRefundResult(ctx, r, 1); err != nil {
+				slog.Warn("trade 退款成功状态回写失败", "refund", r.ID, "err", err)
+			}
+		case ports.RefundStatusFailed:
+			if err := s.applyRefundResult(ctx, r, 2); err != nil {
+				slog.Warn("trade 退款失败状态回写失败", "refund", r.ID, "err", err)
+				continue
+			}
+			slog.Warn("trade 退款失败（供应商最终态）", "refund", r.ID, "refund_no", r.RefundNo)
+		}
+	}
+	return nil
 }
 
 // GetOrder 查询订单。
@@ -313,16 +384,16 @@ func (s *Service) GetOrder(ctx context.Context, orderID int64) (contract.Order, 
 }
 
 // AdminListOrders 后台订单列表。
-func (s *Service) AdminListOrders(ctx context.Context, status int16, limit int) ([]contract.Order, error) {
-	rows, err := s.repo.AdminListOrders(ctx, status, limit)
+func (s *Service) AdminListOrders(ctx context.Context, status int16, limit, offset int, regions []string, subtree bool) ([]contract.Order, int, error) {
+	rows, total, err := s.repo.AdminListOrders(ctx, status, limit, offset, regions, subtree)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	out := make([]contract.Order, 0, len(rows))
 	for _, o := range rows {
 		out = append(out, toOrder(o))
 	}
-	return out, nil
+	return out, total, nil
 }
 
 // CloseExpired 关闭超时未支付订单（SchedulerJob）。
@@ -345,6 +416,18 @@ func (s *Service) CloseExpired(ctx context.Context) error {
 		_ = s.pool.InTx(ctx, func(tx db.Tx) error {
 			return s.emit(ctx, tx, contract.EventOrderClosed, o)
 		})
+	}
+	return nil
+}
+
+// AdminDeleteClosedOrder 后台归档已关闭订单（软删，保留支付/履约审计链）。
+func (s *Service) AdminDeleteClosedOrder(ctx context.Context, orderID int64) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE trd_order SET deleted_at=now(), updated_at=now() WHERE id=$1 AND status=2 AND deleted_at IS NULL`, orderID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotPayable
 	}
 	return nil
 }

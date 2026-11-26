@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
@@ -5,6 +6,7 @@ import type { Cert, Affiliation } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import FormField from '../../components/FormField'
+import EntityPicker from '../../components/EntityPicker'
 import Uploader from '../../components/Uploader'
 import StateView from '../../components/StateView'
 
@@ -17,24 +19,81 @@ import StateView from '../../components/StateView'
 const CERT_LABELS: Record<number, string> = {
   1: '实名认证',
   2: '个人资质认证',
-  3: '个人企业身份',
+  3: '个人组织认证',
   4: '企业认证',
   5: '机构认证',
 }
 const CERT_HINT: Record<number, string> = {
-  2: '上传专业资质/证书图片（≤3），平台审核 1-3 个工作日',
-  3: '选择已入驻企业并上传任职证明（≤3），由该企业管理员审核',
-  4: '上传营业执照与法人身份证（≤3），平台审核',
-  5: '上传证件/批文、负责人身份证明、授权书（≤3），平台审核',
+  2: '上传专业资质/证书图片（≤3），并填写个人身份信息，平台审核 1-3 个工作日',
+  3: '目标组织须已入驻猫平方并通过企业/机构认证；上传任职证明（≤3），由该组织管理员审核',
+  4: '填写企业信息并上传营业执照、法人身份证（≤3），平台审核',
+  5: '填写机构信息并上传证件/批文、负责人身份证明、授权书（≤3），平台审核',
+}
+
+// 各认证类型保留的原有字段（提交时写入 cert.extra，后台审核可见）。
+const EXTRA_FIELDS: Record<number, Array<{ key: string; label: string; required?: boolean; placeholder: string }>> = {
+  2: [
+    { key: 'identity_label', label: '个人身份 / 标签', required: true, placeholder: '如：产业投资人 / 园区招商' },
+    { key: 'industry', label: '所属行业', required: true, placeholder: '如：智能制造' },
+    { key: 'intro', label: '个人简介', placeholder: '选填，个人经历与专长' },
+  ],
+  3: [
+    { key: 'position', label: '企业内职务', required: true, placeholder: '如：副总经理 / 采购总监' },
+    { key: 'proof', label: '任职说明', placeholder: '选填，说明任职情况' },
+  ],
+  4: [
+    { key: 'company_name', label: '企业名称', required: true, placeholder: '与营业执照一致的企业全称' },
+    { key: 'credit_code', label: '统一社会信用代码', required: true, placeholder: '18 位统一社会信用代码' },
+    { key: 'legal_person', label: '法定代表人', required: true, placeholder: '营业执照上的法定代表人' },
+    { key: 'contact', label: '联系人', placeholder: '选填，姓名 / 电话' },
+  ],
+  5: [
+    { key: 'org_name', label: '机构名称', required: true, placeholder: '与登记证书一致的全称' },
+    { key: 'org_type', label: '机构类型', required: true, placeholder: '商协会 / 校友会 / 高校科研 / 服务机构' },
+    { key: 'reg_no', label: '登记证号 / 批文号', required: true, placeholder: '登记证书或批准文件编号' },
+    { key: 'legal_person', label: '负责人', required: true, placeholder: '机构负责人姓名' },
+    { key: 'contact', label: '联系人', placeholder: '选填，姓名 / 电话' },
+  ],
 }
 const STATUS_TEXT: Record<number, string> = { 0: '待审核', 1: '已通过', 2: '已驳回', 3: '已撤销' }
 const AFF_STATUS: Record<number, string> = { 0: '待核验', 1: '已核验', 2: '已驳回', 3: '已撤销' }
 
-export default function Verify() {
+// 认证错误码 → 用户可读文案（后端 message 只用于排障，不直接展示）
+const CERT_ERR_TEXT: Record<number, string> = {
+  100002: '姓名与证件号不一致，请核对后重试',
+  100008: '请先完成实名认证',
+  100009: '目标组织不存在、已停用或尚未通过企业/机构认证',
+  100010: '实名认证审核中，请勿重复提交',
+  100011: '请选择目标企业/组织',
+  100012: '身份证照片与填写的姓名/证件号不一致，请核对后重新提交',
+}
+
+function errText(e: unknown, fallback: string): string {
+  const code = e && typeof e === 'object' && 'code' in e ? Number((e as { code: unknown }).code) : 0
+  const mapped = CERT_ERR_TEXT[code]
+  if (mapped) return mapped
+  const msg = e instanceof Error ? e.message : ''
+  // 不把 "verify: ..." 这类内部错误原文抛给用户
+  if (msg && !/^verify:/i.test(msg)) return msg
+  return fallback
+}
+
+function normalizeOrgID(v: string): string {
+  return v
+    .replace(/[\s\u3000]/g, '')
+    .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+}
+
+function isOrgID(v: string): boolean {
+  return /^\d{1,19}$/.test(normalizeOrgID(v))
+}
+
+export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
   const [certs, setCerts] = useState<Cert[]>([])
   const [affs, setAffs] = useState<Affiliation[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
+  const [realnameStatus, setRealnameStatus] = useState(0)
 
   // 实名表单
   const [name, setName] = useState('')
@@ -44,17 +103,22 @@ export default function Verify() {
   const [submitting, setSubmitting] = useState(false)
 
   // 其他认证表单（当前选中类型）
-  const [kind, setKind] = useState<number>(0)
+  const [kind, setKind] = useState<number>(initialKind > 1 ? initialKind : 0)
+  const focusedKind = initialKind
   const [materials, setMaterials] = useState<string[]>([])
   const [extra, setExtra] = useState('')
+  const [details, setDetails] = useState<Record<string, string>>({})
   const [targetOrg, setTargetOrg] = useState('')
+  const [targetOrgName, setTargetOrgName] = useState('')
 
   // 单位归属表单
   const [affOrg, setAffOrg] = useState('')
+  const [affOrgName, setAffOrgName] = useState('')
   const [affRole, setAffRole] = useState('')
   const [affProof, setAffProof] = useState<string[]>([])
   // 组织管理员视角：待核验归属
   const [adminOrg, setAdminOrg] = useState('')
+  const [adminOrgName, setAdminOrgName] = useState('')
   const [pending, setPending] = useState<Affiliation[]>([])
 
   const load = async () => {
@@ -64,6 +128,16 @@ export default function Verify() {
       await ensureLogin()
       const res = await api.myCerts()
       setCerts(res.items ?? [])
+      try {
+        const [meRes, cardRes] = await Promise.all([api.me(), api.getMyCard()])
+        setRealnameStatus(meRes.realname_status ?? 0)
+        // 姓名变更后重新认证：用名片中的新姓名预填
+        if (!name.trim() && cardRes.name && cardRes.name !== '猫平方用户') {
+          setName(cardRes.name)
+        }
+      } catch {
+        /* 忽略：不影响认证列表 */
+      }
       try {
         const a = await api.myAffiliations()
         setAffs(a.items ?? [])
@@ -83,7 +157,7 @@ export default function Verify() {
 
   const realname = certs.find((c) => c.cert_type === 1) ?? null
   const realnamePending = realname?.status === 0
-  const passed = realname?.status === 1
+  const passed = realname?.status === 1 && realnameStatus === 1
   const rejected = realname?.status === 2
 
   const submitRealname = async () => {
@@ -107,22 +181,22 @@ export default function Verify() {
         real_name: name.trim(),
         id_card_no: idNo.trim(),
         agreed,
-        material_file_ids: idFiles.map((id) => Number(id)).filter((n) => n > 0),
+        material_file_ids: idFiles,
       })
-      Taro.showToast({ title: res.status === 1 ? '实名认证通过' : '已提交，等待运营审核', icon: 'success' })
+      const ocr = res.extra?.ocr_status
+      const title =
+        ocr === 'match'
+          ? '已提交，身份证 OCR 预检通过'
+          : ocr === 'error'
+            ? '已提交，OCR 未识别，转人工审核'
+            : res.status === 1
+              ? '实名认证通过'
+              : '已提交，等待运营审核'
+      Taro.showToast({ title, icon: 'success' })
       setIdFiles([])
       void load()
     } catch (e) {
-      const code = e && typeof e === 'object' && 'code' in e ? (e as { code: number }).code : 0
-      Taro.showToast({
-        title:
-          code === 100010
-            ? '实名认证审核中，请勿重复提交'
-            : code === 100002
-              ? '姓名与证件号不一致'
-              : '认证失败，请核对信息并上传身份证正反面',
-        icon: 'none',
-      })
+      Taro.showToast({ title: errText(e, '认证失败，请核对信息并上传身份证正反面'), icon: 'none' })
     } finally {
       setSubmitting(false)
     }
@@ -133,8 +207,17 @@ export default function Verify() {
       Taro.showToast({ title: '请上传材料（每类最多 3 项）', icon: 'none' })
       return
     }
-    if (kind === 3 && !targetOrg.trim()) {
-      Taro.showToast({ title: '请填写目标企业账号 ID', icon: 'none' })
+    if (kind === 3 && !normalizeOrgID(targetOrg)) {
+      Taro.showToast({ title: '请选择目标组织', icon: 'none' })
+      return
+    }
+    if (kind === 3 && !isOrgID(targetOrg)) {
+      Taro.showToast({ title: '目标组织数据异常，请重新选择', icon: 'none' })
+      return
+    }
+    const missing = (EXTRA_FIELDS[kind] ?? []).find((f) => f.required && !(details[f.key] ?? '').trim())
+    if (missing) {
+      Taro.showToast({ title: `请填写${missing.label}`, icon: 'none' })
       return
     }
     setSubmitting(true)
@@ -143,39 +226,49 @@ export default function Verify() {
       await api.submitCert({
         cert_type: kind,
         agreed: true,
-        material_file_ids: materials.map(Number),
-        target_org_id: kind === 3 ? targetOrg.trim() : undefined,
-        extra: extra ? { note: extra } : undefined,
+        material_file_ids: materials,
+        target_org_id: kind === 3 ? normalizeOrgID(targetOrg) : undefined,
+        extra: { ...details, ...((kind === 2 || kind === 3) && name ? { real_name: name } : {}), ...(extra ? { note: extra } : {}) },
       })
       Taro.showToast({ title: '已提交，等待审核', icon: 'success' })
       setKind(0)
       setMaterials([])
       setExtra('')
+      setDetails({})
       setTargetOrg('')
       void load()
     } catch (e) {
-      Taro.showToast({ title: e instanceof Error ? e.message : '提交失败', icon: 'none' })
+      Taro.showToast({ title: errText(e, '提交失败'), icon: 'none' })
     } finally {
       setSubmitting(false)
     }
   }
 
   const applyAffiliation = async () => {
-    if (!affOrg.trim()) {
-      Taro.showToast({ title: '请填写组织账号 ID', icon: 'none' })
+    if (!normalizeOrgID(affOrg)) {
+      Taro.showModal({
+        title: '请选择组织',
+        content: '请先搜索并选择已认证企业/机构；无需手动填写账号 ID。',
+        showCancel: false,
+        confirmText: '知道了',
+      })
+      return
+    }
+    if (!isOrgID(affOrg)) {
+      Taro.showToast({ title: '组织数据异常，请重新选择', icon: 'none' })
       return
     }
     setSubmitting(true)
     try {
       await ensureLogin()
-      await api.applyAffiliation(affOrg.trim(), affRole.trim(), affProof)
+      await api.applyAffiliation(normalizeOrgID(affOrg), affRole.trim(), affProof)
       Taro.showToast({ title: '已提交，等待组织管理员核验', icon: 'success' })
       setAffOrg('')
       setAffRole('')
       setAffProof([])
       void load()
     } catch (e) {
-      Taro.showToast({ title: e instanceof Error ? e.message : '提交失败', icon: 'none' })
+      Taro.showToast({ title: errText(e, '提交失败'), icon: 'none' })
     } finally {
       setSubmitting(false)
     }
@@ -187,13 +280,13 @@ export default function Verify() {
       Taro.showToast({ title: '已设为主单位', icon: 'success' })
       void load()
     } catch (e) {
-      Taro.showToast({ title: e instanceof Error ? e.message : '操作失败', icon: 'none' })
+      Taro.showToast({ title: errText(e, '操作失败'), icon: 'none' })
     }
   }
 
   const loadPending = async () => {
     if (!adminOrg.trim()) {
-      Taro.showToast({ title: '请填写你管理的组织账号 ID', icon: 'none' })
+      Taro.showToast({ title: '请选择你管理的组织', icon: 'none' })
       return
     }
     try {
@@ -201,7 +294,7 @@ export default function Verify() {
       setPending(res.items ?? [])
       Taro.showToast({ title: `待核验 ${(res.items ?? []).length} 条`, icon: 'none' })
     } catch (e) {
-      Taro.showToast({ title: e instanceof Error ? e.message : '无权限或加载失败', icon: 'none' })
+      Taro.showToast({ title: errText(e, '无权限或加载失败'), icon: 'none' })
     }
   }
 
@@ -211,14 +304,142 @@ export default function Verify() {
       Taro.showToast({ title: pass ? '已核验' : '已驳回', icon: 'success' })
       void loadPending()
     } catch (e) {
-      Taro.showToast({ title: e instanceof Error ? e.message : '处理失败', icon: 'none' })
+      Taro.showToast({ title: errText(e, '处理失败'), icon: 'none' })
     }
   }
 
+  const statusOf = (type: number) => {    if (type === 1) {
+      const c = certs.find((x) => x.cert_type === 1)
+      if (c?.status === 1 || passed) return { text: '已通过', tone: 'ok' }
+      if (c?.status === 0) return { text: '审核中', tone: 'pending' }
+      if (c?.status === 2) return { text: '已驳回', tone: 'bad' }
+      return { text: '去认证', tone: '' }
+    }
+    const c = certs.find((x) => x.cert_type === type)
+    if (c?.status === 1) return { text: '已通过', tone: 'ok' }
+    if (c?.status === 0) return { text: '审核中', tone: 'pending' }
+    if (c?.status === 2) return { text: '已驳回', tone: 'bad' }
+    return { text: '去认证', tone: '' }
+  }
+
+  const openCert = (path: string, type: number) => {
+    if (type !== 1 && !passed) {
+      Taro.showToast({ title: '请先完成实名认证', icon: 'none' })
+      void Taro.navigateTo({ url: '/pages/verify/person' })
+      return
+    }
+    void Taro.navigateTo({ url: path })
+  }
+
+  if (focusedKind > 1 && !loading && !passed) {
+    return (
+      <View className={`verify-page ${fontClass()}`}>
+        <View className="detail-block">
+          <Text className="detail-block__title">请先完成实名认证</Text>
+          <Text className="detail-block__body">
+            个人认证、个人组织认证、企业认证、机构认证均以实名认证为前提。完成实名认证后再提交对应材料。
+          </Text>
+          <Button className="btn-primary" onClick={() => Taro.redirectTo({ url: '/pages/verify/person' })}>
+            去实名认证
+          </Button>
+        </View>
+      </View>
+    )
+  }
+
+  if (focusedKind === 0) {
+    const rows: Array<{ type: number; title: string; desc: string; icon: string; path: string }> = [
+      { type: 1, title: '实名认证', desc: '姓名 + 身份证号', icon: '证', path: '/pages/verify/person' },
+      { type: 2, title: '个人认证', desc: '个人身份与标签（5.7）', icon: '人', path: '/pages/verify/qualification' },
+      { type: 3, title: '个人组织认证', desc: '认证你在该组织的职务身份，需所认证组织审核（5.7.3）', icon: '企', path: '/pages/verify/person-enterprise' },
+      { type: 5, title: '机构认证', desc: '商协会 / 校友会 / 高校科研 / 服务机构（5.7）', icon: '机', path: '/pages/verify/institution' },
+      { type: 4, title: '企业认证', desc: '营业执照与统一社会信用代码核验（5.7）', icon: '企', path: '/pages/verify/enterprise' },
+    ]
+    return (
+      <View className={`verify-page ${fontClass()}`}>
+        <StateView loading={loading} error={error} onRetry={() => void load()}>
+          <Text className="verify-section">个人认证</Text>
+          {rows.slice(0, 3).map((r) => (
+            <View key={r.type} className="verify-card" onClick={() => openCert(r.path, r.type)}>
+              <View className="verify-card__icon">{r.icon}</View>
+              <View className="verify-card__body">
+                <View className="verify-card__head">
+                  <Text className="verify-card__title">{r.title}</Text>
+                  <Text className={`verify-card__status verify-card__status--${statusOf(r.type).tone}`}>{statusOf(r.type).text}</Text>
+                </View>
+                <Text className="verify-card__desc">{r.desc}</Text>
+              </View>
+              <Text className="verify-card__arrow">›</Text>
+            </View>
+          ))}
+
+          <Text className="verify-section">组织认证</Text>
+          {rows.slice(3).map((r) => (
+            <View key={r.type} className="verify-card" onClick={() => openCert(r.path, r.type)}>
+              <View className="verify-card__icon">{r.icon}</View>
+              <View className="verify-card__body">
+                <View className="verify-card__head">
+                  <Text className="verify-card__title">{r.title}</Text>
+                  <Text className={`verify-card__status verify-card__status--${statusOf(r.type).tone}`}>{statusOf(r.type).text}</Text>
+                </View>
+                <Text className="verify-card__desc">{r.desc}</Text>
+              </View>
+              <Text className="verify-card__arrow">›</Text>
+            </View>
+          ))}
+
+          <Text className="verify-section">认证进度</Text>
+          <View className="verify-card verify-card--progress" onClick={() => Taro.navigateTo({ url: '/pages/verify/progress' })}>
+            <View className="verify-card__icon">✉</View>
+            <View className="verify-card__body">
+              <Text className="verify-card__title">认证材料与结果</Text>
+              <Text className="verify-card__desc">查看材料、驳回原因，可修改后重新提交（5.7.4）</Text>
+            </View>
+            <Text className="verify-card__arrow">›</Text>
+          </View>
+        </StateView>
+      </View>
+    )
+  }
+
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <StateView loading={loading} error={error} onRetry={() => void load()}>
+        {focusedKind > 1 ? (
+          <View className="detail-head">
+            <Text className="detail-head__title">{CERT_LABELS[focusedKind] ?? '认证'}</Text>
+            <Text className="detail-head__type">{CERT_HINT[focusedKind] ?? ''}</Text>
+          </View>
+        ) : null}
+        {focusedKind === 0 ? (
+          <View className="detail-block">
+            <Text className="detail-block__title">认证中心</Text>
+            <View className="menu__row" style={{ padding: '10px 0' }} onClick={() => Taro.navigateTo({ url: '/pages/verify/person' })}>
+              <Text>实名认证</Text>
+              <Text className="row-tag">{passed ? '已通过' : realnamePending ? '审核中' : '去认证'}</Text>
+            </View>
+            <View className="menu__row" style={{ padding: '10px 0' }} onClick={() => Taro.navigateTo({ url: '/pages/verify/qualification' })}>
+              <Text>个人资质认证</Text>
+              <Text className="row-tag">去认证</Text>
+            </View>
+            <View className="menu__row" style={{ padding: '10px 0' }} onClick={() => Taro.navigateTo({ url: '/pages/verify/person-enterprise' })}>
+              <Text>个人企业身份</Text>
+              <Text className="row-tag">去认证</Text>
+            </View>
+            <View className="menu__row" style={{ padding: '10px 0' }} onClick={() => Taro.navigateTo({ url: '/pages/verify/enterprise' })}>
+              <Text>企业认证</Text>
+              <Text className="row-tag">去认证</Text>
+            </View>
+            <View className="menu__row" style={{ padding: '10px 0' }} onClick={() => Taro.navigateTo({ url: '/pages/verify/institution' })}>
+              <Text>机构认证</Text>
+              <Text className="row-tag">去认证</Text>
+            </View>
+          </View>
+        ) : null}
+
         {/* 1. 实名 */}
+        {focusedKind === 0 || focusedKind === 1 ? (
+          <>
         {realnamePending ? (
           <View className="detail-block">
             <Text className="detail-block__title">实名认证审核中</Text>
@@ -260,7 +481,12 @@ export default function Verify() {
           </>
         )}
 
+          </>
+        ) : null}
+
         {/* 2. 其他认证类型 */}
+        {focusedKind === 0 ? (
+          <>
         <View className="detail-block">
           <Text className="detail-block__title">更多认证</Text>
           <Text className="detail-block__body">个人 / 个人企业身份 / 企业 / 机构，材料每类最多 3 项。</Text>
@@ -284,12 +510,42 @@ export default function Verify() {
             </Text>
           ))}
         </View>
+          </>
+        ) : null}
         {kind !== 0 ? (
           <>
             <Text className="detail-block__body">{CERT_HINT[kind]}</Text>
-            {kind === 3 ? (
-              <FormField label="目标企业账号 ID" required value={targetOrg} onChange={setTargetOrg} />
+            {kind === 2 || kind === 3 ? (
+              <FormField label="姓名" value={name} readOnly onChange={() => undefined} />
             ) : null}
+            {kind === 3 ? (
+              <>
+                <EntityPicker
+                  kind="org"
+                  label="目标组织"
+                  required
+                  value={targetOrg}
+                  valueName={targetOrgName}
+                  onChange={(id, orgName) => {
+                    setTargetOrg(id)
+                    setTargetOrgName(orgName)
+                  }}
+                />
+                <Text className="form-field__hint">
+                  按组织名称搜索并选择；目标组织须已入驻平台并通过企业/机构认证。
+                </Text>
+              </>
+            ) : null}
+            {(EXTRA_FIELDS[kind] ?? []).map((f) => (
+              <FormField
+                key={f.key}
+                label={f.label}
+                required={f.required}
+                value={details[f.key] ?? ''}
+                placeholder={f.placeholder}
+                onChange={(v) => setDetails((d) => ({ ...d, [f.key]: v }))}
+              />
+            ))}
             <Uploader label="认证材料" max={3} value={materials} onChange={setMaterials} />
             <FormField label="补充说明（可选）" value={extra} onChange={setExtra} />
             <Button className="btn-primary" loading={submitting} onClick={() => void submitMaterialCert()}>
@@ -299,6 +555,8 @@ export default function Verify() {
         ) : null}
 
         {/* 3. 单位归属（一人多单位） */}
+        {focusedKind === 0 ? (
+          <>
         <View className="detail-block">
           <Text className="detail-block__title">单位归属（一人多单位）</Text>
           <Text className="detail-block__body">仅已实名用户可申请；核验通过后展示红框标识，未核验置灰。可设唯一主单位。</Text>
@@ -306,7 +564,7 @@ export default function Verify() {
         {affs.map((a) => (
           <View key={String(a.id)} className="list-row">
             <Text className={a.status === 1 ? 'list-row__title list-row__title--verified' : 'list-row__title'}>
-              {`组织 ${a.org_id}${a.role ? ` · ${a.role}` : ''}${a.is_primary ? ' · 主单位' : ''}`}
+              {`${a.org_name || '组织成员'}${a.role ? ` · ${a.role}` : ''}${a.is_primary ? ' · 主单位' : ''}`}
             </Text>
             <Text className="list-row__meta">{AFF_STATUS[a.status] ?? a.status}</Text>
             {a.status === 1 && !a.is_primary ? (
@@ -316,7 +574,18 @@ export default function Verify() {
             ) : null}
           </View>
         ))}
-        <FormField label="组织账号 ID" value={affOrg} onChange={setAffOrg} />
+        <EntityPicker
+          kind="org"
+          label="选择组织"
+          required
+          value={affOrg}
+          valueName={affOrgName}
+          onChange={(id, orgName) => {
+            setAffOrg(id)
+            setAffOrgName(orgName)
+          }}
+        />
+        <Text className="form-field__hint">按组织名称搜索并选择；不是企业名称或个人手机号。</Text>
         <FormField label="职务 / 角色（可选）" value={affRole} onChange={setAffRole} />
         <Uploader label="任职证明（可选）" max={3} value={affProof} onChange={setAffProof} />
         <Button className="btn-secondary" loading={submitting} onClick={() => void applyAffiliation()}>
@@ -328,7 +597,16 @@ export default function Verify() {
           <Text className="detail-block__title">待我核验的归属</Text>
           <Text className="detail-block__body">组织管理员先到先处理；超 7 天平台可代处理。</Text>
         </View>
-        <FormField label="我管理的组织账号 ID" value={adminOrg} onChange={setAdminOrg} />
+        <EntityPicker
+          kind="org"
+          label="我管理的组织"
+          value={adminOrg}
+          valueName={adminOrgName}
+          onChange={(id, orgName) => {
+            setAdminOrg(id)
+            setAdminOrgName(orgName)
+          }}
+        />
         <Button className="btn-secondary" onClick={() => void loadPending()}>
           刷新待核验（红点）
         </Button>
@@ -349,6 +627,8 @@ export default function Verify() {
             </View>
           ))
         )}
+          </>
+        ) : null}
       </StateView>
     </View>
   )

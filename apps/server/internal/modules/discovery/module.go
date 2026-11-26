@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -50,9 +51,12 @@ func (m *Module) Register(r *module.Registry) error {
 		Settings: m.deps.Settings, Outbox: m.deps.Outbox,
 	})
 	r.Routes = append(r.Routes,
-		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/search", Handler: m.handleSearch},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/matches", Handler: m.auth(m.handleFeed)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/matches/{ref}/explain", Handler: m.auth(m.handleExplain)},
+		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/matches/{ref}/click", Handler: m.auth(m.handleMatchClick)},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/discovery/metrics", Handler: m.auth(m.handleMatchMetrics), Admin: true, Perm: "ops:dashboard:read"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/discovery/reconcile", Handler: m.auth(m.handleReconcile), Admin: true, Perm: "ops:dashboard:read"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/discovery/rebuild", Handler: m.auth(m.handleRebuild), Admin: true, Perm: "ops:job:run"},
 	)
 	r.EventSubs = append(r.EventSubs, m.svc.Subscriptions()...)
 	r.Settings = append(r.Settings, app.Schemas...)
@@ -71,6 +75,9 @@ func (m *Module) Facade() contract.Facade { return m }
 func (m *Module) Feed(ctx context.Context, userID int64, limit, offset int) ([]contract.Card, error) {
 	return m.svc.Feed(ctx, userID, limit, offset)
 }
+func (m *Module) Recommended(ctx context.Context, userID int64, limit int) ([]contract.Card, error) {
+	return m.svc.Recommended(ctx, userID, limit)
+}
 func (m *Module) FeedFiltered(ctx context.Context, userID int64, typ string, limit, offset int) ([]contract.Card, error) {
 	return m.svc.FeedFiltered(ctx, userID, typ, limit, offset)
 }
@@ -79,6 +86,14 @@ func (m *Module) PublicFeed(ctx context.Context, typ string, limit, offset int) 
 }
 func (m *Module) Search(ctx context.Context, q contract.SearchQuery) ([]contract.Card, error) {
 	return m.svc.Search(ctx, q)
+}
+
+func (m *Module) SearchPage(ctx context.Context, q contract.SearchQuery) ([]contract.Card, string, error) {
+	return m.svc.SearchPage(ctx, q)
+}
+
+func (m *Module) ListObjects(ctx context.Context, typ string, limit, offset int) ([]contract.Card, error) {
+	return m.svc.ListObjects(ctx, typ, limit, offset)
 }
 func (m *Module) Explain(ctx context.Context, userID int64, ref string) (contract.Explain, error) {
 	return m.svc.Explain(ctx, userID, ref)
@@ -103,19 +118,153 @@ const (
 	codeNoCandidate  = 160003 // 160003 候选不存在
 )
 
+func (m *Module) handleMatchClick(w http.ResponseWriter, req *http.Request) {
+	ref := strings.TrimSpace(req.PathValue("ref"))
+	if ref == "" || len(ref) > 128 {
+		writeErr(w, 1, "参数错误")
+		return
+	}
+	if _, err := m.deps.Pool.Exec(req.Context(), `
+		INSERT INTO dsc_click(user_id, doc_ref, bucket) VALUES ($1,$2,$3)`,
+		userIDFrom(req.Context()), ref, m.svc.BucketFor(req.Context(), userIDFrom(req.Context()))); err != nil {
+		writeErr(w, 9, "服务错误")
+		return
+	}
+	writeData(w, map[string]any{"ok": true})
+}
+
+func (m *Module) handleRebuild(w http.ResponseWriter, req *http.Request) {
+	n, err := m.svc.Rebuild(req.Context())
+	if err != nil {
+		writeErr(w, 9, "重建失败，线上投影未切换")
+		return
+	}
+	writeData(w, map[string]any{"replayed": n})
+}
+
+func (m *Module) handleReconcile(w http.ResponseWriter, req *http.Request) {
+	var docs, active, profiles, contents, circles, demands int64
+	if err := m.deps.Pool.QueryRow(req.Context(), `
+		SELECT
+			(SELECT count(1) FROM dsc_search_doc),
+			(SELECT count(1) FROM dsc_search_doc WHERE active=true),
+			(SELECT count(1) FROM dsc_search_doc WHERE doc_type IN ('user','org')),
+			(SELECT count(1) FROM dsc_search_doc WHERE doc_type LIKE 'content.%'),
+			(SELECT count(1) FROM dsc_search_doc WHERE doc_type='circle'),
+			(SELECT count(1) FROM dsc_search_doc WHERE doc_type='circle.demand')`).
+		Scan(&docs, &active, &profiles, &contents, &circles, &demands); err != nil {
+		writeErr(w, 9, "服务错误")
+		return
+	}
+	writeData(w, map[string]any{
+		"docs": docs, "active": active, "profiles": profiles, "contents": contents,
+		"circles": circles, "demands": demands,
+	})
+}
+
+func (m *Module) handleMatchMetrics(w http.ResponseWriter, req *http.Request) {
+	var impressions, users, refs, clicks int64
+	if err := m.deps.Pool.QueryRow(req.Context(), `
+		SELECT count(1), count(DISTINCT user_id), count(DISTINCT doc_ref)
+		FROM dsc_exposure WHERE shown_at >= now() - interval '24 hours'`).Scan(&impressions, &users, &refs); err != nil {
+		writeErr(w, 9, "服务错误")
+		return
+	}
+	if err := m.deps.Pool.QueryRow(req.Context(), `
+		SELECT count(1) FROM dsc_click WHERE clicked_at >= now() - interval '24 hours'`).Scan(&clicks); err != nil {
+		writeErr(w, 9, "服务错误")
+		return
+	}
+	ctr := 0.0
+	if impressions > 0 {
+		ctr = float64(clicks) / float64(impressions)
+	}
+	rows, err := m.deps.Pool.Query(req.Context(), `
+		SELECT doc_ref, count(1) FROM dsc_exposure
+		WHERE shown_at >= now() - interval '24 hours'
+		GROUP BY doc_ref ORDER BY 2 DESC LIMIT 10`)
+	if err != nil {
+		writeErr(w, 9, "服务错误")
+		return
+	}
+	defer rows.Close()
+	top := make([]map[string]any, 0, 10)
+	for rows.Next() {
+		var ref string
+		var n int64
+		if rows.Scan(&ref, &n) == nil {
+			top = append(top, map[string]any{"ref": ref, "count": n})
+		}
+	}
+	type bucketRow struct {
+		Bucket      int16   `json:"bucket"`
+		Impressions int64   `json:"impressions"`
+		Users       int64   `json:"users"`
+		Clicks      int64   `json:"clicks"`
+		CTR         float64 `json:"ctr"`
+	}
+	bmap := map[int16]*bucketRow{}
+	brows, err := m.deps.Pool.Query(req.Context(), `
+		SELECT bucket, count(1), count(DISTINCT user_id)
+		FROM dsc_exposure WHERE shown_at >= now() - interval '24 hours'
+		GROUP BY bucket ORDER BY bucket`)
+	if err != nil {
+		writeErr(w, 9, "服务错误")
+		return
+	}
+	for brows.Next() {
+		var b int16
+		var imp, users int64
+		if brows.Scan(&b, &imp, &users) == nil {
+			bmap[b] = &bucketRow{Bucket: b, Impressions: imp, Users: users}
+		}
+	}
+	brows.Close()
+	crows, err := m.deps.Pool.Query(req.Context(), `
+		SELECT bucket, count(1) FROM dsc_click
+		WHERE clicked_at >= now() - interval '24 hours' GROUP BY bucket`)
+	if err != nil {
+		writeErr(w, 9, "服务错误")
+		return
+	}
+	for crows.Next() {
+		var b int16
+		var n int64
+		if crows.Scan(&b, &n) == nil {
+			if bmap[b] == nil {
+				bmap[b] = &bucketRow{Bucket: b}
+			}
+			bmap[b].Clicks = n
+		}
+	}
+	crows.Close()
+	buckets := make([]bucketRow, 0, len(bmap))
+	for _, b := range bmap {
+		if b.Impressions > 0 {
+			b.CTR = float64(b.Clicks) / float64(b.Impressions)
+		}
+		buckets = append(buckets, *b)
+	}
+	sort.Slice(buckets, func(i, j int) bool { return buckets[i].Bucket < buckets[j].Bucket })
+	writeData(w, map[string]any{
+		"window_hours": 24, "impressions": impressions, "unique_users": users,
+		"unique_refs": refs, "clicks": clicks, "ctr": ctr, "top_refs": top, "buckets": buckets,
+	})
+}
+
 func (m *Module) handleSearch(w http.ResponseWriter, req *http.Request) {
 	q := req.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	res, err := m.svc.Search(req.Context(), contract.SearchQuery{
+	res, next, err := m.svc.SearchPage(req.Context(), contract.SearchQuery{
 		Keyword: q.Get("q"), Type: q.Get("type"), Region: q.Get("region"),
 		Industry: splitCSV(q.Get("industry")), Need: splitCSV(q.Get("need")), Offer: splitCSV(q.Get("offer")),
-		Limit: limit,
+		Limit: limit, Cursor: q.Get("cursor"),
 	})
 	if err != nil {
 		writeDiscErr(w, err)
 		return
 	}
-	writeData(w, map[string]any{"items": res})
+	writeData(w, map[string]any{"items": res, "next_cursor": next})
 }
 
 func (m *Module) handleFeed(w http.ResponseWriter, req *http.Request) {

@@ -30,7 +30,12 @@ type Client struct {
 	accessKey string
 	secretKey string
 	now       func() time.Time
+	// disabled 生产未配置对象存储时的安全占位：所有操作明确失败，禁止开发态占位 URL。
+	disabled bool
 }
+
+// ErrDisabled 对象存储未配置。
+var ErrDisabled = fmt.Errorf("oss: 对象存储未配置")
 
 func NewClient(endpoint, bucket, cdnHost, ak, sk string) *Client {
 	return &Client{
@@ -39,6 +44,11 @@ func NewClient(endpoint, bucket, cdnHost, ak, sk string) *Client {
 		HTTP: &http.Client{Timeout: 10 * time.Second},
 		now:  time.Now,
 	}
+}
+
+// NewDisabledClient 生产未配置对象存储时的安全占位（fail-closed）。
+func NewDisabledClient() *Client {
+	return &Client{disabled: true, HTTP: &http.Client{Timeout: 10 * time.Second}, now: time.Now}
 }
 
 // objectURL 生成路径风格对象地址（endpoint/bucket/key），endpoint 必须为绝对 URL。
@@ -67,6 +77,9 @@ func (c *Client) requireKeys() error {
 
 // PresignUpload 生成 PUT 直传预签名 URL（15 分钟有效；Content-Type 必须与签名一致）。
 func (c *Client) PresignUpload(_ context.Context, bucket, objectKey, mime string, ttl time.Duration) (string, error) {
+	if c.disabled {
+		return "", ErrDisabled
+	}
 	if c.Endpoint == "" {
 		// 未配置对象存储（开发/联调）：返回占位直传地址，接口契约可用（真实上传走云厂商）。
 		return fmt.Sprintf("http://127.0.0.1:9000/%s/%s?dev=1", bucket, objectKey), nil
@@ -90,6 +103,9 @@ func (c *Client) PresignUpload(_ context.Context, bucket, objectKey, mime string
 
 // URL 访问地址（spec 形如 image/resize,w_300；走 CDN/对象域名）。
 func (c *Client) URL(_ context.Context, bucket, objectKey, spec string) (string, error) {
+	if c.disabled {
+		return "", ErrDisabled
+	}
 	host := strings.TrimRight(c.CDNHost, "/")
 	if host == "" {
 		host = strings.TrimRight(c.Endpoint, "/")
@@ -154,6 +170,9 @@ func (c *Client) doSigned(ctx context.Context, method, bucket, objectKey string,
 }
 
 func (c *Client) Put(ctx context.Context, bucket, objectKey string, r io.Reader) error {
+	if c.disabled {
+		return ErrDisabled
+	}
 	if c.Endpoint == "" {
 		path := localPath(bucket, objectKey)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -172,6 +191,9 @@ func (c *Client) Put(ctx context.Context, bucket, objectKey string, r io.Reader)
 
 // Open 读取对象；本适配器仅本地回退支持流式读取，远端走 URL/重定向。
 func (c *Client) Open(_ context.Context, bucket, objectKey string) (io.ReadCloser, error) {
+	if c.disabled {
+		return nil, ErrDisabled
+	}
 	if c.Endpoint != "" {
 		return nil, fmt.Errorf("oss: 远端对象请使用 URL")
 	}
@@ -179,6 +201,9 @@ func (c *Client) Open(_ context.Context, bucket, objectKey string) (io.ReadClose
 }
 
 func (c *Client) Delete(ctx context.Context, bucket, objectKey string) error {
+	if c.disabled {
+		return ErrDisabled
+	}
 	if c.Endpoint == "" {
 		err := os.Remove(localPath(bucket, objectKey))
 		if os.IsNotExist(err) {

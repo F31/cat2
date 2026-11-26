@@ -64,7 +64,7 @@ func (m *Module) Register(r *module.Registry) error {
 	m.svc = app.New(app.Options{
 		Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus,
 		Policy: m.deps.Policy, Resolver: m.deps.Resolver, Storage: m.deps.Storage,
-		MemberResolver: m.deps.MemberResolver,
+		MemberResolver: m.deps.MemberResolver, Identity: m.deps.Identity,
 		RetentionDays: func(ctx context.Context) int {
 			if m.deps.Settings == nil {
 				return 180
@@ -79,6 +79,7 @@ func (m *Module) Register(r *module.Registry) error {
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/sessions", Handler: m.auth(m.handleEnsure)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/sessions", Handler: m.auth(m.handleList)},
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/sessions/unread", Handler: m.auth(m.handleUnread)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/sessions/{id}/messages", Handler: m.auth(m.handleSend)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/sessions/{id}/messages", Handler: m.auth(m.handleSync)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/sessions/{id}/read", Handler: m.auth(m.handleMarkRead)},
@@ -109,6 +110,9 @@ func (m *Module) EnsureSession(ctx context.Context, userID int64, targetRef stri
 }
 func (m *Module) Sessions(ctx context.Context, userID int64) ([]contract.Session, error) {
 	return m.svc.Sessions(ctx, userID)
+}
+func (m *Module) UnreadTotal(ctx context.Context, userID int64) (int, error) {
+	return m.svc.UnreadTotal(ctx, userID)
 }
 func (m *Module) Send(ctx context.Context, userID, sessionID int64, msgType int16, content string) (contract.Message, error) {
 	return m.svc.Send(ctx, userID, sessionID, msgType, content)
@@ -196,6 +200,15 @@ func (m *Module) handleList(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	writeData(w, map[string]any{"items": items})
+}
+
+func (m *Module) handleUnread(w http.ResponseWriter, req *http.Request) {
+	n, err := m.svc.UnreadTotal(req.Context(), userIDFrom(req.Context()))
+	if err != nil {
+		writeMsgErr(w, err)
+		return
+	}
+	writeData(w, map[string]any{"unread": n})
 }
 
 func (m *Module) handleSend(w http.ResponseWriter, req *http.Request) {

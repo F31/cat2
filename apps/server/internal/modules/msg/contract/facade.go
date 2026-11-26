@@ -44,6 +44,7 @@ type Message struct {
 	SessionID int64     `json:"session_id,string"`
 	Seq       int64     `json:"seq"`
 	SenderID  int64     `json:"sender_id,string"`
+	SenderName string   `json:"sender_name,omitempty"`
 	MsgType   int16     `json:"msg_type"`
 	Content   string    `json:"content"`
 	CreatedAt time.Time `json:"created_at"`
@@ -82,6 +83,8 @@ type Facade interface {
 	EnsureSession(ctx context.Context, userID int64, targetRef string) (EnsureResult, error)
 	// Sessions 我的会话列表（含未读数）。
 	Sessions(ctx context.Context, userID int64) ([]Session, error)
+	// UnreadTotal 全部会话未读总数（轻量轮询）。
+	UnreadTotal(ctx context.Context, userID int64) (int, error)
 	// Send 发送消息（成员校验；返回落库消息）。
 	Send(ctx context.Context, userID, sessionID int64, msgType int16, content string) (Message, error)
 	// Sync 增量拉取（cursor=已拉取的最大 seq）。

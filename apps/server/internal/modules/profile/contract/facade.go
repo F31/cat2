@@ -3,26 +3,34 @@ package contract
 
 import "context"
 
-// Card 名片对外只读 DTO（不含手机号/证件号等敏感字段；联系方式仅回传是否配置）。
+// Card 名片对外只读 DTO（不含证件号；联系方式仅公开名片分享所需的手机号）。
 type Card struct {
-	UserID          int64    `json:"user_id,string"`
-	SubjectTypeCode string   `json:"subject_type_code,omitempty"`
-	OrgTypeCode     string   `json:"org_type_code,omitempty"`
-	IdentityType    int16    `json:"identity_type"` // 1个人/2组织
-	Name            string   `json:"name"`
-	AvatarFileID    int64    `json:"avatar_file_id,string,omitempty"`
-	RegionCode      string   `json:"region_code,omitempty"`
-	IndustryCodes   []string `json:"industry_codes,omitempty"`
-	NeedCodes       []string `json:"need_codes,omitempty"`
-	OfferCodes      []string `json:"offer_codes,omitempty"`
-	AdvantageField  string   `json:"advantage_field,omitempty"`
-	Background      string   `json:"background,omitempty"`
-	TargetCustomers string   `json:"target_customers,omitempty"`
-	TargetChannels  string   `json:"target_channels,omitempty"`
-	CoreStrength    string   `json:"core_strength,omitempty"`
-	Intro           string   `json:"intro,omitempty"`
-	ProfileTier     int16    `json:"profile_tier"`
-	HasContact      bool     `json:"has_contact"` // 是否已配置联系方式（明文永不下发）
+	UserID           int64    `json:"user_id,string"`
+	SubjectTypeCode  string   `json:"subject_type_code,omitempty"`
+	OrgTypeCode      string   `json:"org_type_code,omitempty"`
+	IdentityType     int16    `json:"identity_type"` // 1个人/2组织
+	Name             string   `json:"name"`
+	AvatarFileID     int64    `json:"avatar_file_id,string,omitempty"`
+	RegionCode       string   `json:"region_code,omitempty"`
+	IndustryCodes    []string `json:"industry_codes,omitempty"`
+	NeedCodes        []string `json:"need_codes,omitempty"`
+	OfferCodes       []string `json:"offer_codes,omitempty"`
+	AdvantageField   string   `json:"advantage_field,omitempty"`
+	Background       string   `json:"background,omitempty"`
+	TargetCustomers  string   `json:"target_customers,omitempty"`
+	TargetChannels   string   `json:"target_channels,omitempty"`
+	CoreStrength     string   `json:"core_strength,omitempty"`
+	OrgHonor         string   `json:"org_honor,omitempty"`
+	OrgDelivery      string   `json:"org_delivery,omitempty"`
+	Company          string   `json:"company,omitempty"`
+	JobTitle         string   `json:"job_title,omitempty"`
+	Association      string   `json:"association,omitempty"`
+	IdentityTag      string   `json:"identity_tag,omitempty"`
+	Intro            string   `json:"intro,omitempty"`
+	ProfileTier      int16    `json:"profile_tier"`
+	ContactPhone     string   `json:"contact_phone,omitempty"`     // 名片分享展示用；仅 PublicCard 填充
+	HasContact       bool     `json:"has_contact"`                 // 是否已配置联系方式（明文永不下发）
+	RealnameRequired bool     `json:"realname_required,omitempty"` // 姓名变更后需重新实名
 }
 
 // AdminOrgInput 后台维护组织名片字段（不触碰联系方式/资质材料，避免误清空）。
@@ -34,6 +42,12 @@ type AdminOrgInput struct {
 	NeedCodes     []string `json:"need_codes"`
 	OfferCodes    []string `json:"offer_codes"`
 	CoreStrength  string   `json:"core_strength"`
+	OrgHonor      string   `json:"org_honor"`
+	OrgDelivery   string   `json:"org_delivery"`
+	Company       string   `json:"company"`
+	JobTitle      string   `json:"job_title"`
+	Association   string   `json:"association"`
+	IdentityTag   string   `json:"identity_tag"`
 	Intro         string   `json:"intro"`
 }
 

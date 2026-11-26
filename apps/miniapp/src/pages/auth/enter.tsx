@@ -1,20 +1,32 @@
 import { useState } from 'react'
-import Taro from '@tarojs/taro'
+import Taro, { useUnload } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
 import { consentLogin } from '../../services/auth'
+import { getToken } from '../../utils/token'
+import { markAuthBack } from '../../utils/authBack'
 
-const IDENTITY = [
-  { value: 1 as const, title: '个人用户', sub: '以个人身份发布项目、对接合作' },
-  { value: 2 as const, title: '企业/机构', sub: '以组织身份入驻，可开通企业版' },
-]
+let statusBarHeight = 20
+try {
+  statusBarHeight = Taro.getSystemInfoSync().statusBarHeight ?? 20
+} catch {
+  /* 开发工具兜底 */
+}
 
-// 登录引导页：协议勾选 → 注册确认弹窗（含身份选择）→ 微信手机号授权登录（身份仅注册时生效）。
+// 登录引导页：协议勾选 → 注册确认弹窗 → 微信手机号授权登录；注册成功后再选择入驻身份。
 export default function AuthEnter() {
   const [agreed, setAgreed] = useState(false)
-  const [identity, setIdentity] = useState<1 | 2>(1)
+  const [identity] = useState<1 | 2>(1)
   const [confirming, setConfirming] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [phoneBusy, setPhoneBusy] = useState(false)
+
+  useUnload(() => {
+    if (getToken()) return
+    const pages = Taro.getCurrentPages()
+    const prev = pages.length > 1 ? pages[pages.length - 2] : null
+    const protectedTabs = ['pages/mine/index', 'pages/home-cube/index', 'pages/messages/index']
+    if (prev && protectedTabs.includes(prev.route ?? '')) markAuthBack()
+  })
 
   const showAgreement = (type: 'terms' | 'privacy') => {
     void Taro.navigateTo({ url: `/pages/settings/agreement?type=${type}` })
@@ -28,50 +40,130 @@ export default function AuthEnter() {
     setConfirming(true)
   }
 
-  // 手机号快速验证：e.detail.code 传给后端换手机号；拒绝授权则提示。
+  // 手机号快速验证：e.detail.code 传给后端换手机号；拒绝授权则引导改用短信验证码。
   const onPhoneNumber = (e: { detail: { code?: string; errMsg?: string } }) => {
     const phoneCode = e.detail.code
     if (!phoneCode) {
       setPhoneBusy(false)
       const tooOften = (e.detail.errMsg ?? '').includes('frequently')
-      Taro.showToast({ title: tooOften ? '请求过于频繁，请稍后再试' : '需授权手机号完成登录', icon: 'none' })
+      if (tooOften) {
+        Taro.showToast({ title: '请求过于频繁，请稍后再试', icon: 'none' })
+        return
+      }
+      Taro.showModal({
+        title: '未获取到手机号',
+        content: '可以改用手机号 + 短信验证码完成注册，同样享受完整功能。',
+        confirmText: '用验证码注册',
+        cancelText: '再试一次',
+        success: (r) => {
+          if (r.confirm) goSMSRegister()
+        },
+      })
       return
     }
     void doLogin(phoneCode)
   }
 
+  // goSMSRegister 跳转短信验证码注册，保留已选身份。
+  const goSMSRegister = () => {
+    setConfirming(false)
+    void Taro.navigateTo({ url: `/pages/auth/phone?identity=${identity}` })
+  }
+
   const doLogin = async (phoneCode?: string) => {
     setSubmitting(true)
+    let ok = false
+    let isNew = false
     try {
-      await consentLogin(identity, phoneCode)
-      Taro.navigateBack()
+      isNew = await consentLogin(identity, phoneCode)
+      ok = true
     } catch {
-      Taro.showToast({ title: '登录失败，请重试', icon: 'none' })
+      // 失败：先关掉「确认注册信息」，再引导短信注册，避免弹窗叠弹窗/关不掉
+      setConfirming(false)
+      if (phoneCode) {
+        Taro.showModal({
+          title: '手机号验证未通过',
+          content: '微信手机号获取失败，可改用「手机号 + 短信验证码」完成注册。',
+          confirmText: '用验证码注册',
+          cancelText: '取消',
+          success: (r) => {
+            if (r.confirm) goSMSRegister()
+          },
+        })
+      } else {
+        Taro.showToast({ title: '登录失败，请重试', icon: 'none' })
+      }
     } finally {
       setSubmitting(false)
       setPhoneBusy(false)
     }
+    if (!ok) return
+    // 成功：明确提示注册/登录成功，再关闭页面进入首页
+    setConfirming(false)
+    Taro.showToast({ title: isNew ? '注册成功' : '登录成功', icon: 'success', duration: 1200 })
+    await new Promise((r) => setTimeout(r, 900))
+    if (isNew) {
+      await Taro.redirectTo({ url: '/pages/auth/identity' }).catch(() => undefined)
+      return
+    }
+    try {
+      await Taro.switchTab({ url: '/pages/discover/index' })
+    } catch {
+      await Taro.reLaunch({ url: '/pages/discover/index' }).catch(() => undefined)
+    }
+  }
+
+  const goGuest = () => {
+    void Taro.switchTab({ url: '/pages/discover/index' }).catch(() => {
+      void Taro.reLaunch({ url: '/pages/discover/index' })
+    })
+  }
+
+  const goBack = () => {
+    const pages = Taro.getCurrentPages()
+    const prev = pages.length > 1 ? pages[pages.length - 2] : null
+    const protectedTabs = ['pages/mine/index', 'pages/home-cube/index', 'pages/messages/index']
+    // 受保护 Tab 会把登录页再次弹回来，返回时直接回广场，避免“返回又进登录页”。
+    if (prev && protectedTabs.includes(prev.route ?? '')) {
+      goGuest()
+      return
+    }
+    if (pages.length > 1) {
+      void Taro.navigateBack()
+    } else {
+      goGuest()
+    }
   }
 
   return (
-    <View className="auth-enter">
+    <View className="auth-enter" style={{ paddingTop: `${statusBarHeight + 10}px` }}>
+      <View className="auth-enter__topbar">
+        <Text className="auth-enter__back" onClick={goBack}>‹ 返回</Text>
+        <Text className="auth-enter__skip" onClick={goGuest}>跳过，去逛逛</Text>
+      </View>
       <View className="auth-enter__logo">
         <Text className="auth-enter__title">猫平方</Text>
         <Text className="auth-enter__sub">六方合作服务平台 · 找对人，办成事</Text>
       </View>
 
-      <Text className="auth-enter__label">选择身份（注册后本期不可更改）</Text>
-      <View className="auth-enter__identity">
-        {IDENTITY.map((it) => (
-          <View
-            key={it.value}
-            className={identity === it.value ? 'auth-enter__card auth-enter__card--active' : 'auth-enter__card'}
-            onClick={() => setIdentity(it.value)}
-          >
-            <Text className="auth-enter__card-title">{it.title}</Text>
-            <Text className="auth-enter__card-sub">{it.sub}</Text>
-          </View>
-        ))}
+      <View className="auth-enter__tiers">
+        <Text className="auth-enter__tiers-title">不同身份的可见范围</Text>
+        <View className="auth-enter__tier">
+          <Text className="auth-enter__tier-name">游客</Text>
+          <Text className="auth-enter__tier-desc">浏览项目、产品、活动、会议基本信息</Text>
+        </View>
+        <View className="auth-enter__tier">
+          <Text className="auth-enter__tier-name">注册用户</Text>
+          <Text className="auth-enter__tier-desc">发布内容、管理名片、参与互动</Text>
+        </View>
+        <View className="auth-enter__tier">
+          <Text className="auth-enter__tier-name">实名 / 认证</Text>
+          <Text className="auth-enter__tier-desc">解锁实名、企业、机构认证标识</Text>
+        </View>
+        <View className="auth-enter__tier">
+          <Text className="auth-enter__tier-name">付费会员</Text>
+          <Text className="auth-enter__tier-desc">查看联系方式与合作资源</Text>
+        </View>
       </View>
 
       <View className="agreement">
@@ -93,14 +185,15 @@ export default function AuthEnter() {
       <Button className="btn-primary auth-enter__btn" onClick={() => tapLogin()}>
         微信授权登录
       </Button>
+      <Text className="auth-phone__switch" onClick={goSMSRegister}>
+        使用手机号 + 短信验证码注册
+      </Text>
 
       {confirming ? (
         <View className="auth-mask">
           <View className="auth-modal">
             <Text className="auth-modal__title">确认注册信息</Text>
-            <Text className="auth-modal__row">
-              身份：{identity === 1 ? '个人用户' : '企业/机构（注册后可开通企业版）'}
-            </Text>
+            <Text className="auth-modal__row">注册成功后选择个人 / 组织入驻身份</Text>
             <Text className="auth-modal__row">注册即视为同意《用户服务协议》与《隐私政策》</Text>
             <View className="auth-modal__actions">
               <Button className="btn-secondary auth-modal__btn" onClick={() => setConfirming(false)}>

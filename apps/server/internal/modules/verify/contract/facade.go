@@ -3,10 +3,42 @@ package contract
 
 import (
 	"context"
+	"encoding/json"
+	"strconv"
+	"strings"
 	"time"
 
 	"catcube/internal/shared/entityref"
 )
+
+// FileIDList 文件 ID 列表：JSON 以字符串输出/接受，避免 JS Number 精度丢失（uint64 > 2^53）。
+type FileIDList []int64
+
+func (l FileIDList) MarshalJSON() ([]byte, error) {
+	out := make([]string, 0, len(l))
+	for _, id := range l {
+		out = append(out, strconv.FormatInt(id, 10))
+	}
+	return json.Marshal(out)
+}
+
+func (l *FileIDList) UnmarshalJSON(data []byte) error {
+	var raws []json.RawMessage
+	if err := json.Unmarshal(data, &raws); err != nil {
+		return err
+	}
+	out := make([]int64, 0, len(raws))
+	for _, raw := range raws {
+		s := strings.Trim(strings.TrimSpace(string(raw)), `"`)
+		n, err := strconv.ParseInt(s, 10, 64)
+		if err != nil {
+			return err
+		}
+		out = append(out, n)
+	}
+	*l = out
+	return nil
+}
 
 // 认证类型（PRD 8.4 五类）。
 const (
@@ -60,7 +92,7 @@ type Cert struct {
 	TargetOrgID     int64             `json:"target_org_id,string,omitempty"`
 	Status          int16             `json:"status"`
 	RejectReason    string            `json:"reject_reason,omitempty"`
-	MaterialFileIDs []int64           `json:"material_file_ids,omitempty"`
+	MaterialFileIDs FileIDList        `json:"material_file_ids,omitempty"`
 	Extra           map[string]string `json:"extra,omitempty"`
 	SubmittedAt     time.Time         `json:"submitted_at"`
 	ReviewedAt      *time.Time        `json:"reviewed_at,omitempty"`
@@ -68,13 +100,14 @@ type Cert struct {
 
 // RealnameDetail 审核详情：仅认证审核权限可读，包含待核对的姓名/证件号。
 type RealnameDetail struct {
-	CertID          int64     `json:"cert_id,string"`
-	UserID          int64     `json:"user_id,string"`
-	RealName        string    `json:"real_name"`
-	IDCardNo        string    `json:"id_card_no"`
-	MaterialFileIDs []int64   `json:"material_file_ids,omitempty"`
-	Status          int16     `json:"status"`
-	SubmittedAt     time.Time `json:"submitted_at"`
+	CertID          int64             `json:"cert_id,string"`
+	UserID          int64             `json:"user_id,string"`
+	RealName        string            `json:"real_name"`
+	IDCardNo        string            `json:"id_card_no"`
+	MaterialFileIDs FileIDList        `json:"material_file_ids,omitempty"`
+	Status          int16             `json:"status"`
+	SubmittedAt     time.Time         `json:"submitted_at"`
+	Extra           map[string]string `json:"extra,omitempty"`
 }
 
 // RealnameInfo 后台展示用实名摘要：仅取已通过记录，证件号必须先脱敏。
@@ -93,7 +126,7 @@ type CertifyInput struct {
 	IDCardNo        string            `json:"id_card_no"`
 	Agreed          bool              `json:"agreed"`
 	TargetOrgID     int64             `json:"target_org_id,string"`
-	MaterialFileIDs []int64           `json:"material_file_ids"`
+	MaterialFileIDs FileIDList        `json:"material_file_ids"`
 	Extra           map[string]string `json:"extra"`
 }
 
@@ -109,6 +142,7 @@ type Affiliation struct {
 	ID           int64  `json:"id,string"`
 	UserID       int64  `json:"user_id,string"`
 	OrgID        int64  `json:"org_id,string"`
+	OrgName      string `json:"org_name,omitempty"`
 	Role         string `json:"role,omitempty"`
 	IsPrimary    bool   `json:"is_primary"`
 	Status       int16  `json:"status"`
@@ -150,6 +184,8 @@ type Facade interface {
 	BadgesOf(ctx context.Context, ref entityref.Ref) ([]Badge, error)
 	// IsRealname 是否已实名（能力查询）。
 	IsRealname(ctx context.Context, userID int64) (bool, error)
+	// CurrentRealName 最近一条已通过实名的真实姓名（无则返回空串）。
+	CurrentRealName(ctx context.Context, userID int64) (string, error)
 
 	// ReviewCert 审核认证（平台或组织管理员；通过授 Badge，企业类认证通过时申请人成为组织管理员）。
 	ReviewCert(ctx context.Context, certID, reviewerID int64, reviewerType int16, pass bool, reason string) error

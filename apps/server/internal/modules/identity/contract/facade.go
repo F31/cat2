@@ -11,6 +11,9 @@ type UserBrief struct {
 	Status       int16  `json:"status"`        // 0正常/1限制/2封禁/3已注销
 	IdentityType int16  `json:"identity_type"` // 1个人/2组织
 	AuthzVer     int    `json:"authz_ver"`     // 授权版本（供外部中间件比对陈旧窗口）
+	RealnameStatus int16 `json:"realname_status"`
+	// PhoneMasked 掩码手机号（本人视图用；未绑定为空）。
+	PhoneMasked string `json:"phone_masked,omitempty"`
 }
 
 // Tokens 令牌对。
@@ -67,6 +70,8 @@ type Facade interface {
 	Authenticate(ctx context.Context, accessToken string) (userID int64, authzVer int, err error)
 	SessionOf(ctx context.Context, userID int64) (activeSessions int, err error)
 	UserBrief(ctx context.Context, userID int64) (UserBrief, error)
+	// UpdateNickname 本人修改昵称（1–20 字），返回更新后的摘要。
+	UpdateNickname(ctx context.Context, userID int64, nickname string) (UserBrief, error)
 	// OpenID 返回用户当前微信 openid（支付 JSAPI 使用；空表示未绑定）。
 	OpenID(ctx context.Context, userID int64) (string, error)
 	// Deactivate 注销并匿名化（发布 identity.UserDeactivated，各模块自行处理本模块数据）。

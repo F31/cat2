@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow, useRouter } from '@tarojs/taro'
 import { View, Text, Button, Input } from '@tarojs/components'
@@ -74,7 +75,7 @@ export default function CircleApplications() {
   )
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <StateView loading={loading} error={error} empty={items.length === 0} emptyText="暂无入圈申请" onRetry={() => void load()}>
         <View className="detail-block">
           <Text className="detail-block__title">待审核（{pending.length}）</Text>

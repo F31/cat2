@@ -1,14 +1,14 @@
 import Taro from '@tarojs/taro'
 import { createClient } from '@catcube/api-client'
-import { getToken } from '../utils/token'
+import { clearTokens, getToken } from '../utils/token'
 
 declare const process: { env: { NODE_ENV?: string } }
 
-// 后端 MP 网关：开发直连本机，生产走域名 HTTPS（微信服务器域名白名单需同步配置）。
+// 后端 MP 网关：开发直连本机，生产走 bjmpf.com（微信服务器域名白名单需同步配置）。
 export const BASE_URL =
   process.env.NODE_ENV === 'development'
-    ? 'http://127.0.0.1:8080/api/mp/v1'
-    : 'https://cat2.mindbase.fun/api/mp/v1'
+    ? 'http://127.0.0.1:18090/api/mp/v1'
+    : 'https://bjmpf.com/api/mp/v1'
 
 interface FetchInit {
   method?: string
@@ -24,6 +24,11 @@ async function taroFetch(input: string, init?: FetchInit): Promise<{ json: () =>
     header: init?.headers,
     data: init?.body ? JSON.parse(init.body) : undefined,
   })
+  // 令牌失效（如服务端轮换签名密钥）：清掉本地令牌，避免所有页面持续 401
+  const data = res.data as { code?: number } | undefined
+  if (res.statusCode === 401 || data?.code === 2) {
+    clearTokens()
+  }
   return { json: async () => res.data }
 }
 

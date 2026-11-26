@@ -14,6 +14,10 @@ dist/
 # 本地环境
 .env
 *.local
+.tmp/
+.pnpm-home/
+.pnpm-store/
+.workbuddy/
 
 # OS
 .DS_Store
@@ -22,5 +26,11 @@ dist/
 *.tsbuildinfo
 
 deploy/compose/.env.single
+
+# codegraph 本地索引
+.codegraph/
+
+# 临时构建目录（release.mjs / 手工构建用）
+.build/
 
 docs/~$*

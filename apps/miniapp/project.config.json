@@ -1,0 +1,14 @@
+{
+  "appid": "wx0faa231afc0dafcb",
+  "projectname": "catcube-miniapp",
+  "compileType": "miniprogram",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": true,
+    "minified": true,
+    "minifyWXSS": true,
+    "minifyWXML": true
+  }
+}

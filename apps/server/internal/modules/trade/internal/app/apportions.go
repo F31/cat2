@@ -79,8 +79,10 @@ func (s *Service) ExitPledge(ctx context.Context, groupID, buyerID int64) (contr
 	if err != nil {
 		return contract.Refund{}, err
 	}
-	if err := s.repo.MarkPledgeRefunded(ctx, s.pool, p.ID); err != nil {
-		return contract.Refund{}, err
+	if r.Status == 1 {
+		if err := s.repo.MarkPledgeRefunded(ctx, s.pool, p.ID); err != nil {
+			return contract.Refund{}, err
+		}
 	}
 	return r, nil
 }
@@ -131,6 +133,7 @@ func (s *Service) settleApportion(ctx context.Context, tx db.Tx, o infra.Order, 
 }
 
 // ExpireApportions 到期未成团：逐笔幂等全额退回，全部完成才终结（SchedulerJob）。
+// 退款失败时保留「进行中」状态，下一轮继续重试，避免把未退款成功的组提前终结。
 func (s *Service) ExpireApportions(ctx context.Context) error {
 	groups, err := s.repo.ListExpiredApportions(ctx, 200)
 	if err != nil {
@@ -141,24 +144,35 @@ func (s *Service) ExpireApportions(ctx context.Context) error {
 		if err != nil {
 			continue
 		}
-		if err := s.repo.SetApportionStatus(ctx, s.pool, groupID, contract.ApportionFailed); err != nil {
-			continue
-		}
 		// 逐笔退款（幂等键含认筹 ID，重复执行返回首次结果）
 		pledges, err := s.repo.ListPendingRefunds(ctx, groupID)
 		if err != nil {
 			continue
 		}
+		failed := 0
 		for _, p := range pledges {
 			pay, err := s.repo.GetPaymentByID(ctx, p.PaymentID)
 			if err != nil {
+				failed++
+				slog.Warn("trade 未成团退款跳过：支付单不可用", "group", groupID, "pledge", p.ID, "err", err)
 				continue
 			}
-			if _, err := s.Refund(ctx, 0, pay.OrderID, p.AmountFen, fmt.Sprintf("apportion:%d:pledge:%d", groupID, p.ID)); err != nil {
-				slog.Warn("trade 未成团退款失败", "group", groupID, "pledge", p.ID, "err", err)
+			refund, err := s.Refund(ctx, 0, pay.OrderID, p.AmountFen, fmt.Sprintf("apportion:%d:pledge:%d", groupID, p.ID))
+			if err != nil {
+				failed++
+				slog.Warn("trade 未成团退款失败，下一轮重试", "group", groupID, "pledge", p.ID, "err", err)
 				continue
 			}
-			_ = s.repo.MarkPledgeRefunded(ctx, s.pool, p.ID)
+			if refund.Status != 1 {
+				continue // 供应商处理中：等 trade.refund_sync 确认后再标记已退
+			}
+			if err := s.repo.MarkPledgeRefunded(ctx, s.pool, p.ID); err != nil {
+				failed++
+				slog.Warn("trade 退款状态回写失败", "group", groupID, "pledge", p.ID, "err", err)
+			}
+		}
+		if failed > 0 {
+			continue // 保留 status=0，下一次调度继续处理
 		}
 		// 全部退款完成才终结
 		left, err := s.repo.CountUnsettledPledges(ctx, groupID)
@@ -181,7 +195,7 @@ func (s *Service) ExpireApportions(ctx context.Context) error {
 	return nil
 }
 
-// emitApportionFormed 成团事件（在同事务内 emit）。
+// emitApportionFormed 成团事件（在同事务内 emit；带上实际认筹人，供 cube 加成员）。
 func (s *Service) emitApportionFormed(ctx context.Context, tx db.Tx, groupID int64) error {
 	g, err := s.repo.GetApportion(ctx, groupID)
 	if err != nil {
@@ -190,9 +204,14 @@ func (s *Service) emitApportionFormed(ctx context.Context, tx db.Tx, groupID int
 	if s.bus == nil {
 		return nil
 	}
+	pledgers, err := s.repo.ListPledgerIDs(ctx, tx, groupID)
+	if err != nil {
+		return err
+	}
 	return s.bus.Publish(ctx, tx, contract.NewApportionFormed(ids.New().String(), contract.ApportionPayload{
 		GroupID: g.ID, CubePlanRef: g.CubePlanRef, InitiatorID: g.InitiatorID,
-		TargetN: g.TargetN, PledgedCount: g.PledgedCount, PriceSnapshot: g.Snapshot,
+		TargetN: g.TargetN, PledgedCount: len(pledgers), PledgerIDs: pledgers,
+		PriceSnapshot: g.Snapshot,
 	}))
 }
 

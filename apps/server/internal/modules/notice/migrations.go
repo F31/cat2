@@ -31,6 +31,13 @@ CREATE TABLE IF NOT EXISTS ntc_notice (
 );
 CREATE INDEX IF NOT EXISTS idx_ntc_notice_user ON ntc_notice(user_id, is_read, created_at);
 
+-- 旧版私信模板误把接收人配成发送人：升级为通知接收人，并补充微信订阅渠道。
+UPDATE ntc_template
+   SET receiver_rule='payload.receiver_id',
+       content_tpl='{sender_name} 给你发来新消息：{content}',
+       channels='["inapp","subscribe"]'::jsonb
+ WHERE event_code='msg.MessageSent.v1' AND receiver_rule='payload.sender_id';
+
 CREATE TABLE IF NOT EXISTS ntc_subscribe_quota (
 	user_id bigint NOT NULL,
 	template_code varchar(64) NOT NULL,

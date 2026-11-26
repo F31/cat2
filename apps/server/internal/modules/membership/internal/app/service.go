@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"catcube/internal/kernel/db"
@@ -95,7 +96,24 @@ func (s *Service) Quote(ctx context.Context, level int16, years int) (memcontrac
 	unit := s.unitFen(ctx, level)
 	coeff := s.discount(ctx, years)
 	original, total := domain.Quote(unit, years, coeff)
-	return memcontract.Quote{Level: level, Years: years, UnitFen: unit, OriginalFen: original, DiscountRate: coeff, TotalFen: total}, nil
+	return memcontract.Quote{Level: level, Years: years, UnitFen: unit, OriginalFen: original,
+		DiscountRate: coeff, TotalFen: total, TestMode: s.testMode(ctx)}, nil
+}
+
+func (s *Service) testMode(ctx context.Context) bool {
+	if s.settings == nil {
+		return false
+	}
+	v, err := s.settings.Get(ctx, 1, "system.test_mode")
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
 }
 
 // Open 开通/续费：企业版资格校验 → 创建 trade 订单。
@@ -116,6 +134,15 @@ func (s *Service) Open(ctx context.Context, userID int64, level int16, years int
 	snapshot := map[string]any{
 		"level": level, "years": years, "unit_fen": q.UnitFen,
 		"original_fen": q.OriginalFen, "discount_rate": q.DiscountRate, "total_fen": q.TotalFen,
+	}
+	// 测试模式：不创建支付订单，直接履约开通会员。
+	if q.TestMode {
+		raw, _ := json.Marshal(snapshot)
+		order := tradecontract.Order{ID: int64(ids.New()), BizType: "member", BuyerID: userID, PriceSnapshot: raw}
+		if err := s.Fulfill(ctx, order); err != nil {
+			return memcontract.OrderResult{}, err
+		}
+		return memcontract.OrderResult{OrderID: order.ID, AmountFen: 0, OriginalFen: q.OriginalFen, TestMode: true}, nil
 	}
 	order, err := s.trade.CreateOrder(ctx, userID, tradecontract.CreateOrderInput{
 		BizType: "member", BizRef: fmt.Sprintf("level:%d", level), BuyerID: userID,
@@ -202,7 +229,8 @@ func (s *Service) SubAccounts(ctx context.Context, masterID int64) ([]memcontrac
 	}
 	out := make([]memcontract.SubAccount, 0, len(rows))
 	for _, a := range rows {
-		out = append(out, memcontract.SubAccount{ID: a.ID, MasterID: a.MasterID, SubUserID: a.SubUserID, Status: a.Status, InvitedAt: a.InvitedAt})
+		out = append(out, memcontract.SubAccount{ID: a.ID, MasterID: a.MasterID, SubUserID: a.SubUserID,
+			SubUserName: a.SubUserName, Status: a.Status, InvitedAt: a.InvitedAt})
 	}
 	return out, nil
 }

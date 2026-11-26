@@ -31,12 +31,16 @@ func (m *Module) handleConsent(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	uid := userIDFrom(req.Context())
+	ua := strings.TrimSpace(req.UserAgent())
+	if runes := []rune(ua); len(runes) > 255 {
+		ua = string(runes[:255])
+	}
 	for _, doc := range []string{"terms", "privacy"} {
 		if _, err := m.deps.Pool.Exec(req.Context(), `
 			INSERT INTO idn_consent (user_id, doc_type, version, ip, user_agent)
 			VALUES ($1,$2,$3,$4,$5)
 			ON CONFLICT (user_id, doc_type, version) DO NOTHING`,
-			uid, doc, ConsentVersion, clientIP(req), strings.TrimSpace(req.UserAgent())); err != nil {
+			uid, doc, ConsentVersion, clientIP(req), ua); err != nil {
 			writeErr(w, codeInternal, "服务错误")
 			return
 		}

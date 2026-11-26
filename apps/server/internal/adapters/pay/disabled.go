@@ -21,8 +21,12 @@ func (d *DisabledClient) VerifyNotify(context.Context, map[string]string, []byte
 	return "", 0, errors.New("pay: 支付通道未开通")
 }
 
-func (d *DisabledClient) Refund(context.Context, string, string, int64, int64) error {
-	return errors.New("pay: 支付通道未开通")
+func (d *DisabledClient) Refund(context.Context, string, string, int64, int64) (string, error) {
+	return "", errors.New("pay: 支付通道未开通")
+}
+
+func (d *DisabledClient) QueryRefund(context.Context, string) (string, string, error) {
+	return "", "", errors.New("pay: 支付通道未开通")
 }
 
 var _ ports.Pay = (*DisabledClient)(nil)

@@ -112,6 +112,10 @@ paths:
                 phone: { type: string }
                 code: { type: string }
                 device: { type: string }
+                identity_type:
+                  type: integer
+                  enum: [1, 2]
+                  description: 注册身份（1个人/2组织），仅注册新用户时生效；登录老用户忽略，缺省 1
       responses:
         '200':
           description: 登录成功
@@ -168,6 +172,33 @@ paths:
                   - type: object
                     properties:
                       data: { $ref: '#/components/schemas/UserBrief' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    put:
+      tags: [auth]
+      summary: 修改昵称（1–20 字；姓名在名片里维护）
+      operationId: updateMe
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nickname]
+              properties:
+                nickname: { type: string, minLength: 1, maxLength: 20 }
+      responses:
+        '200':
+          description: 更新后的用户摘要
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/UserBrief' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
   /users/me/deactivate:
     post:
@@ -559,6 +590,36 @@ paths:
                     properties:
                       data: { $ref: '#/components/schemas/ContentItem' }
         '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [content]
+      summary: 本人修改内容（审核中/展示中；已展示的修改回到审核中，需后台重新审核）
+      operationId: updateContent
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContentPublishInput' }
+      responses:
+        '200':
+          description: 修改结果（审核中）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ContentItem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /contents/{id}/close:
     post:
       tags: [content]
@@ -1525,7 +1586,10 @@ paths:
             enum: [industry, region, cooperation_demand, cooperation_supply, field, subject_type]
         - name: parent_code
           in: query
-          schema: { type: string, description: 父节点编码（如行业的二级） }
+          schema: { type: string, description: 父节点编码（如行业的二级）；不传只返回根节点 }
+        - name: q
+          in: query
+          schema: { type: string, description: 关键词（跨层级匹配名称/编码，最多返回 80 条） }
       responses:
         '200':
           description: 字典项列表（只返回启用项；停用不出现在选项中）
@@ -1542,6 +1606,71 @@ paths:
                           items:
                             type: array
                             items: { $ref: '#/components/schemas/DictItem' }
+  /dict/{dimension}/recent:
+    get:
+      tags: [dict]
+      summary: 当前用户该维度最近使用 Top3（跨设备）
+      operationId: dictRecent
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: dimension
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 最近使用列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/DictItem' }
+        '401': { description: 未登录 }
+    post:
+      tags: [dict]
+      summary: 记录一次字典使用（选择后调用），返回更新后的 Top3
+      operationId: dictRecentTouch
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: dimension
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [codes]
+              properties:
+                codes: { type: array, items: { type: string }, maxItems: 10 }
+      responses:
+        '200':
+          description: 更新后的最近使用
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/DictItem' }
+        '400': { description: 参数错误 }
+        '401': { description: 未登录 }
   /media/upload:
     post:
       tags: [media]
@@ -1609,6 +1738,43 @@ paths:
                           expires_in: { type: integer }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /media/{id}:
+    get:
+      tags: [media]
+      summary: 取图片访问地址（短时签名 URL，小程序 <Image> 可直接加载）
+      operationId: mediaURL
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 签名 URL
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          url: { type: string }
+                          expires_in: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /media/{id}/raw:
+    get:
+      tags: [media]
+      summary: 读取图片字节（exp+sig 签名校验，供 <Image> 直接加载，无 Bearer）
+      operationId: mediaRaw
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: exp, in: query, required: true, schema: { type: integer } }
+        - { name: sig, in: query, required: true, schema: { type: string } }
+      responses:
+        '200': { description: 图片字节 }
+        '403': { description: 链接已失效 }
   /cubes:
     post:
       tags: [cube]
@@ -3969,6 +4135,7 @@ components:
         nickname: { type: string }
         avatar_file_id: { type: string }
         status: { type: integer, description: 0正常/1限制/2封禁/3已注销 }
+        phone_masked: { type: string, description: 掩码手机号（仅本人视图；未绑定为空） }
     Card:
       type: object
       required: [user_id, identity_type, name, profile_tier]
@@ -4202,6 +4369,7 @@ components:
         name: { type: string }
         parent_code: { type: string, nullable: true }
         sort: { type: integer }
+        has_children: { type: boolean, description: 是否有下一级（用于分级选择） }
     MembershipQuote:
       type: object
       required: [level, years, unit_fen, original_fen, discount_rate, total_fen]

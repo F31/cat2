@@ -1,13 +1,16 @@
+import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
-import { View, Text, Input, Button } from '@tarojs/components'
+import { View, Text, Button } from '@tarojs/components'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import StateView from '../../components/StateView'
+import EntityPicker from '../../components/EntityPicker'
 
 interface SubAccount {
   id: string
   sub_user_id: string
+  sub_user_name?: string
   status: number
   invited_at: string
 }
@@ -16,6 +19,7 @@ interface SubAccount {
 export default function SubAccounts() {
   const [items, setItems] = useState<SubAccount[]>([])
   const [userId, setUserId] = useState('')
+  const [userName, setUserName] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
 
@@ -40,12 +44,13 @@ export default function SubAccounts() {
   const invite = async () => {
     const id = userId.trim()
     if (!id) {
-      Taro.showToast({ title: '请输入对方用户 ID', icon: 'none' })
+      Taro.showToast({ title: '请选择用户', icon: 'none' })
       return
     }
     try {
       await api.inviteSub(id)
       setUserId('')
+      setUserName('')
       Taro.showToast({ title: '已邀请', icon: 'success' })
       void load()
     } catch (e) {
@@ -58,7 +63,7 @@ export default function SubAccounts() {
   }
 
   const remove = async (sub: SubAccount) => {
-    const r = await Taro.showModal({ title: '移除子账号', content: `确认移除用户 ${sub.sub_user_id}？` })
+    const r = await Taro.showModal({ title: '移除子账号', content: `确认移除 ${sub.sub_user_name || '该成员'}？` })
     if (!r.confirm) return
     try {
       await api.removeSub(sub.sub_user_id)
@@ -70,15 +75,20 @@ export default function SubAccounts() {
   }
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <View className="detail-block">
         <Text className="detail-block__title">邀请子账号</Text>
         <Text className="form-field__label">仅企业版主账号可邀请，最多 3 个；对方须已注册并完成实名。</Text>
-        <Input
-          className="search-row__input"
+        <EntityPicker
+          kind="user"
+          label="选择用户"
+          required
           value={userId}
-          placeholder="输入对方用户 ID"
-          onInput={(e) => setUserId(e.detail.value)}
+          valueName={userName}
+          onChange={(id, name) => {
+            setUserId(id)
+            setUserName(name)
+          }}
         />
         <Button className="btn-primary" style={{ marginTop: '16px' }} onClick={() => void invite()}>
           发送邀请
@@ -96,7 +106,7 @@ export default function SubAccounts() {
           {items.map((s) => (
             <View key={s.id} className="menu__item">
               <View className="menu__row">
-                <Text>用户 {s.sub_user_id}</Text>
+                <Text>{s.sub_user_name || '子账号成员'}</Text>
                 <Text className="row-tag">{s.status === 1 ? '生效中' : '已移除'}</Text>
               </View>
               <Text className="form-field__label">邀请时间：{s.invited_at?.slice(0, 19).replace('T', ' ') || '—'}</Text>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Card, Col, Descriptions, Drawer, Input, Modal, Row, Select, Space, Statistic, Table, Tabs, Tag, message } from 'antd'
+import { Button, Card, Col, Descriptions, Drawer, Input, InputNumber, Modal, Row, Select, Space, Statistic, Table, Tabs, Tag, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { adminApi, type AdminCircle } from '../api/admin'
 import DataTable from '../components/DataTable'
@@ -15,7 +15,13 @@ const STATUS: Record<number, { text: string; color: string }> = {
 type Action = 'ban' | 'archive' | 'unban' | 'restore'
 const ACTION_LABEL: Record<Action, string> = { ban: '批量封禁', archive: '批量归档', unban: '批量解封', restore: '批量恢复' }
 
-const fmt = (v?: number) => (v ? new Date(v * 1000).toLocaleString() : '—')
+const fmt = (v?: number) => {
+  if (!v) return '—'
+  const d = new Date(v * 1000)
+  if (Number.isNaN(d.getTime())) return '—'
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
 
 // 广场 → 圈子管理：列表/批量处置 + 详情（成员/动态/需求/挂载）+ 内容处置。
 export default function Circles() {
@@ -31,14 +37,29 @@ export default function Circles() {
   const [detailLoading, setDetailLoading] = useState(false)
   const [removeTarget, setRemoveTarget] = useState<{ kind: 'demands' | 'feeds' | 'mounts'; id: string; label: string } | null>(null)
   const [removeReason, setRemoveReason] = useState('')
+  const [ruleOpen, setRuleOpen] = useState(false)
+  const [ruleSaving, setRuleSaving] = useState(false)
+  const [rule, setRule] = useState({ need: 40, industry: 25, region: 20, identity: 15 })
+  const [ownerInfo, setOwnerInfo] = useState<Record<string, { name: string; phone: string }>>({})
+  const [regions, setRegions] = useState<Array<{ code: string; label: string }>>([])
+  const [mountTitles, setMountTitles] = useState<Record<string, string>>({})
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
       const [res, st] = await Promise.all([adminApi.circles(q, status), adminApi.circleStats(30)])
-      setRows(res.items ?? [])
+      const items = res.items ?? []
+      setRows(items)
       setStats(st)
       setSelected([])
+      const ids = Array.from(new Set(items.map((c) => c.owner_user_id).filter(Boolean) as string[]))
+      const brief = ids.length ? await adminApi.usersBrief(ids).catch(() => ({ items: [] })) : { items: [] }
+      const byId = new Map(brief.items.map((u) => [u.id, u]))
+      const entries = ids.map((id) => {
+        const u = byId.get(id)
+        return [id, u ? { name: u.real_name || u.nickname || id, phone: u.phone_masked || '未绑定' } : { name: id, phone: '—' }] as const
+      })
+      setOwnerInfo(Object.fromEntries(entries))
     } catch (e) {
       message.error(e instanceof Error ? e.message : '加载失败')
     } finally {
@@ -49,6 +70,30 @@ export default function Circles() {
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    void adminApi
+      .dictOptions('region')
+      .then((items) => setRegions((items ?? []).map((o) => ({ code: o.code, label: o.label }))))
+      .catch(() => undefined)
+  }, [])
+
+  const regionLabel = (code?: string) => (code ? regions.find((r) => r.code === code)?.label ?? code : '—')
+  const CONTENT_LABEL: Record<string, string> = {
+    'content.project': '项目',
+    'content.product': '产品',
+    'content.meeting': '会议',
+    'content.event': '活动',
+  }
+  const mountRef = (ref: string) => {
+    const [type, id] = ref.split(':')
+    return { title: mountTitles[ref] || '', type: CONTENT_LABEL[type] ?? type, id }
+  }
+  const ownerLabel = (id?: string) => {
+    if (!id) return '—'
+    const u = ownerInfo[id]
+    return u ? `${u.name}（${u.phone}）` : id
+  }
 
   const submit = async () => {
     if (!action) return
@@ -75,7 +120,27 @@ export default function Circles() {
   const openDetail = async (id: string) => {
     setDetailLoading(true)
     try {
-      setDetail(await adminApi.circleDetail(id))
+      const d = await adminApi.circleDetail(id)
+      setDetail(d)
+      setMountTitles({})
+      const refs = Array.from(new Set((d.mounts ?? []).map((m) => m.item_ref).filter(Boolean)))
+      if (refs.length > 0) {
+        const kinds = Array.from(new Set(refs.map((r) => r.split(':')[0].replace('content.', ''))))
+        const lists = await Promise.all(
+          kinds.map((k) => adminApi.contents({ kind: k }).catch(() => ({ items: [] as Array<{ id: string; title?: string }> }))),
+        )
+        const byID: Record<string, string> = {}
+        for (const l of lists) for (const c of l.items ?? []) if (c.title) byID[c.id] = c.title
+        const entries = await Promise.all(
+          refs.map(async (ref) => {
+            const contentID = ref.split(':')[1]
+            if (contentID && byID[contentID]) return [ref, byID[contentID]] as const
+            const c = contentID ? await adminApi.contentDetail(contentID).catch(() => null) : null
+            return [ref, c?.title || ''] as const
+          }),
+        )
+        setMountTitles(Object.fromEntries(entries))
+      }
     } catch (e) {
       message.error(e instanceof Error ? e.message : '详情加载失败')
     } finally {
@@ -111,9 +176,9 @@ export default function Circles() {
     { title: '圈子ID', dataIndex: 'id' },
     { title: '名称', dataIndex: 'name' },
     { title: '类型', dataIndex: 'type', render: (v: number) => (v === 1 ? '常设' : '临时') },
-    { title: '圈主', dataIndex: 'owner_user_id' },
+    { title: '圈主', dataIndex: 'owner_user_id', render: (v?: string) => ownerLabel(v) },
     { title: '成员数', dataIndex: 'member_count' },
-    { title: '区域', dataIndex: 'region_code', render: (v?: string) => v || '—' },
+    { title: '区域', dataIndex: 'region_code', render: (v?: string) => regionLabel(v) },
     { title: '创建时间', dataIndex: 'created_at', render: fmt },
     { title: '状态', dataIndex: 'status', render: (v: number) => <Tag color={STATUS[v]?.color}>{STATUS[v]?.text ?? v}</Tag> },
     {
@@ -126,6 +191,45 @@ export default function Circles() {
       ),
     },
   ]
+
+  const openRules = async () => {
+    try {
+      const res = await adminApi.settings()
+      const pick = (k: string) => Number(res.items.find((x) => x.key === k)?.value ?? 0)
+      setRule({
+        need: pick('dsc.weight.need') || 40,
+        industry: pick('dsc.weight.industry') || 25,
+        region: pick('dsc.weight.region') || 20,
+        identity: pick('dsc.weight.identity') || 15,
+      })
+      setRuleOpen(true)
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '规则加载失败')
+    }
+  }
+
+  const saveRules = async () => {
+    const total = rule.need + rule.industry + rule.region + rule.identity
+    if (total !== 100) {
+      message.warning(`权重合计必须为 100，当前 ${total}`)
+      return
+    }
+    setRuleSaving(true)
+    try {
+      await Promise.all([
+        adminApi.setSetting('dsc.weight.need', String(rule.need)),
+        adminApi.setSetting('dsc.weight.industry', String(rule.industry)),
+        adminApi.setSetting('dsc.weight.region', String(rule.region)),
+        adminApi.setSetting('dsc.weight.identity', String(rule.identity)),
+      ])
+      message.success('匹配规则已保存')
+      setRuleOpen(false)
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '保存失败')
+    } finally {
+      setRuleSaving(false)
+    }
+  }
 
   return (
     <>
@@ -149,6 +253,7 @@ export default function Circles() {
           options={Object.entries(STATUS).map(([v, s]) => ({ value: Number(v), label: s.text }))}
         />
         <Button onClick={() => void load()}>刷新</Button>
+        <Button type="primary" onClick={() => void openRules()}>匹配规则配置</Button>
         <Button danger disabled={selected.length === 0} onClick={() => setAction('ban')}>批量封禁</Button>
         <Button disabled={selected.length === 0} onClick={() => setAction('archive')}>批量归档</Button>
         <Button disabled={selected.length === 0} onClick={() => setAction('unban')}>批量解封</Button>
@@ -196,9 +301,9 @@ export default function Circles() {
                     <Descriptions.Item label="状态"><Tag color={STATUS[detail.circle.status]?.color}>{STATUS[detail.circle.status]?.text}</Tag></Descriptions.Item>
                     <Descriptions.Item label="名称">{detail.circle.name}</Descriptions.Item>
                     <Descriptions.Item label="类型">{detail.circle.type === 1 ? '常设' : '临时'}</Descriptions.Item>
-                    <Descriptions.Item label="圈主">{detail.owner_name || detail.circle.owner_user_id}</Descriptions.Item>
+                    <Descriptions.Item label="圈主">{detail.owner_name || ownerLabel(detail.circle.owner_user_id)}</Descriptions.Item>
                     <Descriptions.Item label="成员数">{detail.circle.member_count}</Descriptions.Item>
-                    <Descriptions.Item label="区域">{detail.circle.region_code || '—'}</Descriptions.Item>
+                    <Descriptions.Item label="区域">{regionLabel(detail.circle.region_code)}</Descriptions.Item>
                     <Descriptions.Item label="创建时间">{fmt(detail.circle.created_at)}</Descriptions.Item>
                     <Descriptions.Item label="简介" span={2}>{detail.circle.intro || '—'}</Descriptions.Item>
                   </Descriptions>
@@ -250,7 +355,10 @@ export default function Circles() {
                 children: (
                   <Table rowKey="id" size="small" dataSource={detail.mounts} pagination={{ pageSize: 8 }} columns={[
                     { title: 'ID', dataIndex: 'id' },
-                    { title: '内容引用', dataIndex: 'item_ref', render: (v: string) => <code>{v}</code> },
+                    { title: '内容引用', dataIndex: 'item_ref', render: (v: string, r) => {
+                      const info = mountRef(v)
+                      return <div>{r.item_title || info.title || `${info.type}内容`}</div>
+                    } },
                     { title: '类型', dataIndex: 'mount_type', render: (v: number) => (v === 1 ? '本人' : '申请') },
                     { title: '状态', dataIndex: 'approval_status', render: (v: number) => ({ 0: '待确认', 1: '已同意', 2: '已拒绝' } as Record<number, string>)[v] ?? v },
                     { title: '时间', dataIndex: 'created_at', render: fmt },
@@ -273,6 +381,25 @@ export default function Circles() {
       >
         <p style={{ color: '#888' }}>删除后将从前台隐藏，并写入审计（原因必填）。</p>
         <Input.TextArea rows={3} placeholder="删除原因" value={removeReason} onChange={(e) => setRemoveReason(e.target.value)} />
+      </Modal>
+      <Modal
+        title="匹配规则配置"
+        open={ruleOpen}
+        onCancel={() => setRuleOpen(false)}
+        onOk={() => void saveRules()}
+        confirmLoading={ruleSaving}
+        okText="保存规则"
+      >
+        <p style={{ color: '#888' }}>匹配分 = 各维度加权求和，四项合计必须为 100。</p>
+        <Space direction="vertical" style={{ width: '100%' }}>
+          <div>需求-供给互补（%）：<InputNumber min={0} max={100} value={rule.need} onChange={(v) => setRule({ ...rule, need: Number(v ?? 0) })} /></div>
+          <div>行业相关（%）：<InputNumber min={0} max={100} value={rule.industry} onChange={(v) => setRule({ ...rule, industry: Number(v ?? 0) })} /></div>
+          <div>区域相近（%）：<InputNumber min={0} max={100} value={rule.region} onChange={(v) => setRule({ ...rule, region: Number(v ?? 0) })} /></div>
+          <div>身份互补（%）：<InputNumber min={0} max={100} value={rule.identity} onChange={(v) => setRule({ ...rule, identity: Number(v ?? 0) })} /></div>
+          <div style={{ color: rule.need + rule.industry + rule.region + rule.identity === 100 ? '#16A34A' : '#DC2626' }}>
+            合计：{rule.need + rule.industry + rule.region + rule.identity}%
+          </div>
+        </Space>
       </Modal>
     </>
   )

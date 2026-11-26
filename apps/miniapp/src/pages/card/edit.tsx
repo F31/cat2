@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
@@ -24,6 +25,12 @@ interface FormState {
   target_customers: string
   target_channels: string
   core_strength: string
+  org_honor: string
+  org_delivery: string
+  company: string
+  job_title: string
+  association: string
+  identity_tag: string
   intro: string
   contact_phone: string
 }
@@ -41,6 +48,12 @@ const EMPTY: FormState = {
   target_customers: '',
   target_channels: '',
   core_strength: '',
+  org_honor: '',
+  org_delivery: '',
+  company: '',
+  job_title: '',
+  association: '',
+  identity_tag: '',
   intro: '',
   contact_phone: '',
 }
@@ -63,6 +76,11 @@ export default function CardEdit() {
       try {
         await ensureLogin()
         const c: Card = await api.getMyCard()
+        // 本人可查看并编辑自己的手机号（接口仅本人可取；不回显给他人）
+        const phone = await api
+          .myContact()
+          .then((r) => r.phone || '')
+          .catch(() => '')
         setForm({
           ...EMPTY,
           subject_type_code: c.subject_type_code || (c.identity_type === 2 ? 'organ' : 'person'),
@@ -77,7 +95,14 @@ export default function CardEdit() {
           target_customers: c.target_customers ?? '',
           target_channels: c.target_channels ?? '',
           core_strength: c.core_strength ?? '',
+          org_honor: c.org_honor ?? '',
+          org_delivery: c.org_delivery ?? '',
+          company: c.company ?? '',
+          job_title: c.job_title ?? '',
+          association: c.association ?? '',
+          identity_tag: c.identity_tag ?? '',
           intro: c.intro ?? '',
+          contact_phone: phone,
         })
       } catch {
         setError(true)
@@ -91,15 +116,31 @@ export default function CardEdit() {
 
   const save = async () => {
     if (!form.name.trim()) {
-      Taro.showToast({ title: '请填写名称', icon: 'none' })
+      Taro.showToast({ title: '请填写姓名', icon: 'none' })
+      return
+    }
+    if (!form.region_code) {
+      Taro.showToast({ title: '请选择所在区域', icon: 'none' })
+      return
+    }
+    if (form.industry_codes.length === 0) {
+      Taro.showToast({ title: '请至少选择一个行业', icon: 'none' })
+      return
+    }
+    if (form.need_codes.length === 0) {
+      Taro.showToast({ title: '请至少选择一项合作需求', icon: 'none' })
+      return
+    }
+    if (form.offer_codes.length === 0) {
+      Taro.showToast({ title: '请至少选择一项合作供给', icon: 'none' })
       return
     }
     setSaving(true)
     try {
       await ensureLogin()
-      await api.updateMyCard({
+      const updated = await api.updateMyCard({
         subject_type_code: form.subject_type_code,
-        name: form.name,
+        name: form.name.trim(),
         avatar_file_id: form.avatar_file_id || undefined,
         region_code: form.region_code || undefined,
         industry_codes: form.industry_codes,
@@ -110,20 +151,51 @@ export default function CardEdit() {
         target_customers: form.target_customers || undefined,
         target_channels: form.target_channels || undefined,
         core_strength: form.core_strength || undefined,
+        org_honor: form.org_honor || undefined,
+        org_delivery: form.org_delivery || undefined,
+        company: form.company || undefined,
+        job_title: form.job_title || undefined,
+        association: form.association || undefined,
+        identity_tag: form.identity_tag || undefined,
         intro: form.intro || undefined,
         contact_phone: form.contact_phone || undefined,
       })
+      if (((updated.name ?? '').trim()) !== form.name.trim()) {
+        Taro.showToast({ title: '姓名未保存，请重试', icon: 'none' })
+        return
+      }
+      if (updated.realname_required) {
+        const r = await Taro.showModal({
+          title: '姓名已保存',
+          content: '姓名变更需要重新实名认证，认证通过后正式生效。',
+          confirmText: '去认证',
+          cancelText: '稍后',
+        })
+        if (r.confirm) void Taro.navigateTo({ url: '/pages/verify/index' })
+        return
+      }
       Taro.showToast({ title: '已保存', icon: 'success' })
       setTimeout(() => Taro.navigateBack(), 600)
-    } catch {
-      Taro.showToast({ title: '保存失败', icon: 'none' })
+    } catch (e) {
+      const code = e && typeof e === 'object' && 'code' in e ? (e as { code: number }).code : 0
+      if (code === 60003) {
+        const r = await Taro.showModal({
+          title: '姓名已实名认证',
+          content: '姓名需与身份证信息一致。如需修改，请先重新完成实名认证。',
+          confirmText: '去认证',
+          cancelText: '取消',
+        })
+        if (r.confirm) void Taro.navigateTo({ url: '/pages/verify/index' })
+      } else {
+        Taro.showToast({ title: e instanceof Error && e.message ? e.message : '保存失败', icon: 'none' })
+      }
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <StateView loading={loading} error={error} onRetry={() => load()} />
       {!loading && !error ? (
         <>
@@ -164,24 +236,36 @@ export default function CardEdit() {
         }}
       />
 
-      <FormField label="名称" required value={form.name} onChange={(v) => set('name', v)} />
+      <FormField label="姓名" required value={form.name} onChange={(v) => set('name', v)} />
+      <Text className="form-field__hint">姓名需与实名认证信息一致；修改姓名需重新认证</Text>
       <Uploader
         label="头像 / Logo"
         max={1}
         value={form.avatar_file_id ? [form.avatar_file_id] : []}
         onChange={(v) => set('avatar_file_id', v[0] ?? '')}
       />
-      <TagPicker label="区域" dimension="region" multiple={false} value={form.region_code ? [form.region_code] : []} onChange={(v) => set('region_code', v[0] ?? '')} />
-      <TagPicker label="行业" dimension="industry" value={form.industry_codes} onChange={(v) => set('industry_codes', v)} />
-      <TagPicker label="合作需求" dimension="cooperation_demand" value={form.need_codes} onChange={(v) => set('need_codes', v)} />
-      <TagPicker label="合作供给" dimension="cooperation_supply" value={form.offer_codes} onChange={(v) => set('offer_codes', v)} />
+      <TagPicker label="区域" required dimension="region" multiple={false} value={form.region_code ? [form.region_code] : []} onChange={(v) => set('region_code', v[0] ?? '')} />
+      <TagPicker label="行业" required dimension="industry" value={form.industry_codes} onChange={(v) => set('industry_codes', v)} />
+      <TagPicker label="合作需求" required dimension="cooperation_demand" value={form.need_codes} onChange={(v) => set('need_codes', v)} />
+      <TagPicker label="合作供给" required dimension="cooperation_supply" value={form.offer_codes} onChange={(v) => set('offer_codes', v)} />
+      <Text className="form-field__hint">带 * 的项为必填：区域、行业、合作需求、合作供给至少各选一项。</Text>
+      <FormField label="公司" value={form.company} onChange={(v) => set('company', v)} />
+      <FormField label="职务" value={form.job_title} onChange={(v) => set('job_title', v)} />
+      <FormField label="协会 / 社会身份" value={form.association} onChange={(v) => set('association', v)} />
+      <FormField label="身份标签" value={form.identity_tag} onChange={(v) => set('identity_tag', v)} />
+      {form.subject_type_code === 'organ' ? (
+        <>
+          <FormField label="主要交付" value={form.org_delivery} onChange={(v) => set('org_delivery', v)} />
+          <FormField label="品牌荣誉" value={form.org_honor} onChange={(v) => set('org_honor', v)} />
+        </>
+      ) : null}
       <FormField label="简介" value={form.intro} multiline onChange={(v) => set('intro', v)} />
       <FormField label="核心优势" value={form.core_strength} multiline onChange={(v) => set('core_strength', v)} />
       <FormField label="优势领域" value={form.advantage_field} onChange={(v) => set('advantage_field', v)} />
       <FormField label="背景" value={form.background} onChange={(v) => set('background', v)} />
       <FormField label="目标客户" value={form.target_customers} onChange={(v) => set('target_customers', v)} />
       <FormField label="目标渠道" value={form.target_channels} onChange={(v) => set('target_channels', v)} />
-      <FormField label="联系方式" value={form.contact_phone} placeholder="手机号（仅会员可见）" onChange={(v) => set('contact_phone', v)} />
+      <FormField label="联系方式" value={form.contact_phone} placeholder="手机号（自己可见，会员可查看）" onChange={(v) => set('contact_phone', v)} />
 
       <Button className="btn-primary" loading={saving} onClick={() => void save()}>
         保存

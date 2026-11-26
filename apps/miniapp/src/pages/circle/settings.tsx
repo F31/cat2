@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow, useRouter } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
@@ -62,7 +63,7 @@ export default function CircleSettings() {
   }
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <StateView loading={loading} error={error} onRetry={() => void load()}>
         {circle ? (
           <>

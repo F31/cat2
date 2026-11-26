@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
@@ -36,6 +37,19 @@ export default function CubeCreate() {
         Taro.showToast({ title: '未找到已注册用户', icon: 'none' })
         return
       }
+      const me = await api.me().catch(() => null)
+      if (me && r.user_id === me.id) {
+        setHoney('')
+        setHoneyName('')
+        Taro.showToast({ title: '不能选择自己作为猫蜜', icon: 'none' })
+        return
+      }
+      if (!r.realname) {
+        setHoney('')
+        setHoneyName('')
+        Taro.showToast({ title: '该手机号用户尚未完成实名认证，不能作为猫蜜', icon: 'none' })
+        return
+      }
       setHoney(r.user_id)
       setHoneyName(r.nickname || r.user_id)
       Taro.showToast({ title: `已选择 ${r.nickname || r.user_id}`, icon: 'success' })
@@ -69,6 +83,25 @@ export default function CubeCreate() {
       setTimeout(() => Taro.redirectTo({ url: `/pages/cube/detail?id=${cube.id}` }), 600)
     } catch (e) {
       const code = e && typeof e === 'object' && 'code' in e ? (e as { code: number }).code : 0
+      if (code === 130015) {
+        Taro.showToast({ title: '猫蜜还未实名认证，请让 TA 先完成实名', icon: 'none' })
+        return
+      }
+      if (code === 130007) {
+        const r = await Taro.showModal({
+          title: '猫立方数量已达上限',
+          content: '当前档位可创建的猫立方数量已达上限。可回到已有猫立方升级档位后继续创建。',
+          confirmText: '去看看',
+          cancelText: '知道了',
+        })
+        if (r.confirm) void Taro.reLaunch({ url: '/pages/home-cube/index' })
+        return
+      }
+      const msg = e instanceof Error ? e.message.replace(/^cube:\s*/i, '') : ''
+      if (code === 130004 || code === 130009) {
+        Taro.showToast({ title: msg || '请选择有效的猫蜜', icon: 'none' })
+        return
+      }
       Taro.showToast({ title: code === 130003 ? '需先完成实名认证' : '创建失败', icon: 'none' })
       if (code === 130003) void Taro.navigateTo({ url: '/pages/verify/index' })
     } finally {
@@ -77,7 +110,7 @@ export default function CubeCreate() {
   }
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <FormField label="组名" required value={name} onChange={setName} />
       <TagPicker label="区域" dimension="region" multiple={false} value={region ? [region] : []} onChange={(v) => setRegion(v[0] ?? '')} />
       <TagPicker label="行业" dimension="industry" value={industry} onChange={setIndustry} />
@@ -85,14 +118,13 @@ export default function CubeCreate() {
       <FormField label="有啥（资源）" value={resources} onChange={setResources} />
       <FormField label="优势" value={strength} onChange={setStrength} />
       <FormField label="合作诉求" value={cooperation} onChange={setCooperation} />
-      <FormField label="猫蜜手机号" required value={honeyPhone} onChange={setHoneyPhone} placeholder="输入对方注册手机号" />
+      <FormField label="猫蜜手机号" required value={honeyPhone} onChange={setHoneyPhone} placeholder="猫蜜注册并完成实名认证的手机号" />
       <Button className="btn-secondary" size="mini" loading={searching} onClick={() => void findHoney()}>
         查找猫蜜
       </Button>
       <Text className="form-field__label">
-        {honey ? `已选择：${honeyName || `用户 ${honey}`}（${honey}）` : '仅支持已注册且实名的用户；也可在下方直接填写用户 ID'}
+        {honey ? `已选择：${honeyName || `用户 ${honey}`}` : '仅支持已注册且完成实名的用户；请输入手机号查找并选择'}
       </Text>
-      <FormField label="猫蜜用户 ID（备选）" value={honey} onChange={setHoney} placeholder="按手机号查找后自动填入" />
       <Button className="btn-primary" loading={saving} onClick={() => void submit()}>
         创建
       </Button>

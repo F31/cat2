@@ -245,6 +245,9 @@ func (s *Service) ListMine(ctx context.Context, userID int64) ([]contract.Circle
 func (s *Service) Detail(ctx context.Context, viewerID, circleID int64) (contract.CircleDetail, error) {
 	c, err := s.repo.GetCircle(ctx, circleID)
 	if err != nil {
+		if errors.Is(err, infra.ErrNotFound) {
+			return contract.CircleDetail{}, domain.ErrNotFound
+		}
 		return contract.CircleDetail{}, err
 	}
 	// 封禁/归档：前台不可见（后台经专用列表查看）
@@ -532,7 +535,7 @@ func (s *Service) InviteCode(ctx context.Context, circleID, userID int64) (strin
 	if c.EndAt != nil {
 		expire = *c.EndAt
 	}
-	code := "I" + strconv.FormatInt(int64(ids.New()), 36)
+	code := "I" + strings.ToUpper(strconv.FormatInt(int64(ids.New()), 36))
 	if err := s.repo.InsertInvite(ctx, s.pool, int64(ids.New()), circleID, userID, code, expire); err != nil {
 		return "", time.Time{}, err
 	}
@@ -604,13 +607,20 @@ func (s *Service) Dissolve(ctx context.Context, circleID, userID int64) error {
 	if c.OwnerUserID != userID {
 		return domain.ErrNoPermission
 	}
+	members, _ := s.repo.ListMembers(ctx, circleID)
+	members = appendUnique(members, c.OwnerUserID)
 	err = s.pool.InTx(ctx, func(tx db.Tx) error {
 		if err := s.repo.SetStatus(ctx, tx, circleID, contract.CircleDissolved, true); err != nil {
 			return err
 		}
-		return s.publish(ctx, tx, contract.NewCircleDissolved(ids.New().String(), contract.CirclePayload{
-			CircleID: circleID, Name: c.Name, UserID: userID,
-		}))
+		for _, uid := range members {
+			if err := s.publish(ctx, tx, contract.NewCircleDissolved(ids.New().String(), contract.CirclePayload{
+				CircleID: circleID, Name: c.Name, UserID: uid,
+			})); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	return err
 }
@@ -621,14 +631,30 @@ func (s *Service) AdminDissolve(ctx context.Context, circleID int64) error {
 	if err != nil {
 		return err
 	}
+	members, _ := s.repo.ListMembers(ctx, circleID)
+	members = appendUnique(members, c.OwnerUserID)
 	return s.pool.InTx(ctx, func(tx db.Tx) error {
 		if err := s.repo.SetStatus(ctx, tx, circleID, contract.CircleDissolved, true); err != nil {
 			return err
 		}
-		return s.publish(ctx, tx, contract.NewCircleDissolved(ids.New().String(), contract.CirclePayload{
-			CircleID: circleID, Name: c.Name, UserID: c.OwnerUserID,
-		}))
+		for _, uid := range members {
+			if err := s.publish(ctx, tx, contract.NewCircleDissolved(ids.New().String(), contract.CirclePayload{
+				CircleID: circleID, Name: c.Name, UserID: uid,
+			})); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
+}
+
+func appendUnique(ids []int64, id int64) []int64 {
+	for _, v := range ids {
+		if v == id {
+			return ids
+		}
+	}
+	return append(ids, id)
 }
 
 // ContentMounted 内容是否已挂载到该圈。
@@ -1077,6 +1103,14 @@ func (s *Service) Mount(ctx context.Context, circleID, userID int64, itemRef str
 	if err != nil {
 		return contract.Mount{}, false, domain.ErrInvalidInput
 	}
+	// 同一内容在同一圈只允许一条有效/待确认记录，避免重复申请。
+	var exists bool
+	_ = s.pool.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM cir_mount WHERE circle_id=$1 AND item_ref=$2 AND status=0 AND approval_status<>2)`,
+		circleID, itemRef).Scan(&exists)
+	if exists {
+		return contract.Mount{}, false, domain.ErrInvalidState
+	}
 	n, err := s.repo.CountMounts(ctx, circleID)
 	if err != nil {
 		return contract.Mount{}, false, err
@@ -1084,12 +1118,14 @@ func (s *Service) Mount(ctx context.Context, circleID, userID int64, itemRef str
 	if n >= mountLimit {
 		return contract.Mount{}, false, domain.ErrMountLimit
 	}
-	direct := ownerID == userID
-	mountType := int16(2)
-	approval := int16(0)
-	if direct {
-		mountType = 1
-		approval = 1
+	// 本人内容直接挂载；他人内容生成待确认申请，由内容所有者决定。
+	mountType := int16(1)
+	approval := int16(1)
+	direct := true
+	if ownerID != userID {
+		mountType = 2
+		approval = 0
+		direct = false
 	}
 	m := infra.Mount{ID: int64(ids.New()), CircleID: circleID, ItemRef: itemRef,
 		MountedBy: userID, MountType: mountType, ApprovalStatus: approval}

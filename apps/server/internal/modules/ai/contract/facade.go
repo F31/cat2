@@ -11,6 +11,7 @@ const (
 	FlagSearch  = "ai.search"
 	FlagReview  = "ai.review" // 审核辅助（预分类/摘要，只读建议）
 	FlagCS      = "ai.cs"     // 智能客服（平台规则/操作指引问答，越界转人工）
+	FlagVoice   = "ai.voice"  // 反馈语音输入（小程序端插件识别，仅作灰度/回滚开关）
 )
 
 // Field 结构化字段（字段名与 dict 字段池一致）。

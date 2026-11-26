@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import { useCallback, useEffect, useState } from 'react'
 import Taro from '@tarojs/taro'
 import { View, Text } from '@tarojs/components'
@@ -61,7 +62,7 @@ export default function Favorites() {
   }
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <View className="tabs">
         {TABS.map((t) => (
           <Text

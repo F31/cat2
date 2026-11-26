@@ -17,6 +17,7 @@ export default function Chat() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [lastId, setLastId] = useState('')
+  const [myId, setMyId] = useState('')
   const cursorRef = useRef(0)
 
   const append = (incoming: Message[]) => {
@@ -35,6 +36,7 @@ export default function Chat() {
     setError(false)
     try {
       await ensureLogin()
+      void api.me().then((me) => setMyId(me.id)).catch(() => undefined)
       const res = await api.syncMessages(sessionId, 0, 50)
       cursorRef.current = res.next_cursor
       append(res.items)
@@ -98,7 +100,10 @@ export default function Chat() {
       <StateView loading={loading} error={error} onRetry={() => void initialLoad()}>
         <ScrollView scrollY className="chat__list" scrollIntoView={lastId ? `m-${lastId}` : ''} scrollWithAnimation>
           {messages.map((m) => (
-            <View key={m.id} id={`m-${m.id}`} className="chat__bubble-wrap">
+            <View key={m.id} id={`m-${m.id}`} className={m.sender_id === myId ? 'chat__bubble-wrap chat__bubble-wrap--self' : 'chat__bubble-wrap'}>
+              {m.sender_id !== myId ? (
+                <Text className="chat__sender">{m.sender_name || `用户 ${m.sender_id}`}</Text>
+              ) : null}
               <Text className="chat__bubble">{m.content}</Text>
             </View>
           ))}

@@ -37,6 +37,7 @@ var Known = []KeyDef{
 	{Key: "ai.search", Label: "AI 自然语言搜索", Description: "搜索条件解析"},
 	{Key: "ai.review", Label: "AI 审核辅助", Description: "审核预分类/摘要"},
 	{Key: "ai.cs", Label: "AI 智能客服", Description: "平台规则问答"},
+	{Key: "ai.voice", Label: "反馈语音输入", Description: "小程序反馈页语音转文字（端内插件识别）"},
 }
 
 // Store 开关存储（sys_feature_flag）。

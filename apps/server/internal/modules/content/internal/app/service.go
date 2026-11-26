@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -28,8 +29,10 @@ import (
 type Repo interface {
 	InsertItem(ctx context.Context, tx db.Tx, it infra.Item) error
 	GetItem(ctx context.Context, id int64) (infra.Item, error)
+	UpdateItem(ctx context.Context, tx db.Tx, it infra.Item) error
+	DeleteSub(ctx context.Context, tx db.Tx, kind string, itemID int64) error
 	ListByOwner(ctx context.Context, ownerID int64, kind string) ([]infra.Item, error)
-	AdminList(ctx context.Context, kind string, status int16, limit int) ([]infra.Item, error)
+	AdminList(ctx context.Context, kind string, status int16, limit, offset int) ([]infra.Item, int, error)
 	UpdateStatus(ctx context.Context, tx db.Tx, id int64, status int16, reason string, publishedAt *time.Time) error
 	SaveSub(ctx context.Context, tx db.Tx, kind string, itemID int64, fields map[string]any) error
 	GetSub(ctx context.Context, kind string, itemID int64) (map[string]any, error)
@@ -41,6 +44,11 @@ type Repo interface {
 	ListSignups(ctx context.Context, userID int64) ([]infra.SignupRecord, error)
 	ListSignupUsers(ctx context.Context, itemID int64) ([]infra.SignupUser, error)
 	LockSignup(ctx context.Context, tx db.Tx, itemID int64) error
+	ClearPending(ctx context.Context, itemID int64) error
+	SetPendingAction(ctx context.Context, itemID int64, action string) error
+	DeleteItem(ctx context.Context, tx db.Tx, itemID int64) error
+	AdminTrashList(ctx context.Context, kind string, limit int) ([]infra.Item, error)
+	SetDeleted(ctx context.Context, itemID int64, deleted bool) error
 }
 
 // Options 构造参数。
@@ -88,6 +96,9 @@ func (s *Service) Publish(ctx context.Context, userID int64, in contentcontract.
 	if err := kind.Validate(k, in.Fields); err != nil {
 		return contentcontract.Item{}, err
 	}
+	if err := validateTimedFields(in.Kind, in.Fields); err != nil {
+		return contentcontract.Item{}, err
+	}
 	// 限制期禁止发布（trust 提供 publish.allowed 能力）
 	if ok, err := s.hasCap(ctx, userID, "publish.allowed"); err == nil && !ok {
 		return contentcontract.Item{}, domain.ErrRestricted
@@ -112,7 +123,7 @@ func (s *Service) Publish(ctx context.Context, userID int64, in contentcontract.
 	it := infra.Item{
 		ID: int64(ids.New()), Kind: in.Kind,
 		OwnerRef: contentcontract.OwnerRef{Type: "user", ID: userID},
-		Title:    in.Title, CoverFileID: in.CoverFileID, RegionCode: in.RegionCode,
+		Title:    in.Title, Summary: summaryOf(fields), SearchMeta: metaOf(in.Kind, fields), CoverFileID: in.CoverFileID, RegionCode: in.RegionCode,
 		TagSet: in.TagSet, Status: contentcontract.StatusReviewing,
 	}
 	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
@@ -127,6 +138,120 @@ func (s *Service) Publish(ctx context.Context, userID int64, in contentcontract.
 		return contentcontract.Item{}, err
 	}
 	return s.toItem(ctx, it, true), nil
+}
+
+// Update 本人修改内容：校验归属与状态（审核中/展示中），字段按 kind 重新校验。
+// 已展示的内容修改后回到「审核中」：状态机 published→reviewing，并发出下架事件让投影下线，
+// 审核通过后由 AdminReview 重新发布（ContentPublished）恢复展示。
+func (s *Service) Update(ctx context.Context, userID, itemID int64, in contentcontract.PublishInput) (contentcontract.Item, error) {
+	cur, err := s.repo.GetItem(ctx, itemID)
+	if err != nil {
+		return contentcontract.Item{}, err
+	}
+	if cur.OwnerRef.Type != "user" || cur.OwnerRef.ID != userID {
+		return contentcontract.Item{}, domain.ErrForbidden
+	}
+	if cur.Status != contentcontract.StatusReviewing && cur.Status != contentcontract.StatusPublished {
+		return contentcontract.Item{}, domain.ErrInvalidState
+	}
+	if in.Kind != "" && in.Kind != cur.Kind {
+		return contentcontract.Item{}, domain.ErrKindUnknown
+	}
+	in.Kind = cur.Kind
+
+	k, ok := s.kinds.Get(in.Kind)
+	if !ok {
+		return contentcontract.Item{}, domain.ErrKindUnknown
+	}
+	if err := domain.ValidTitle(in.Title); err != nil {
+		return contentcontract.Item{}, err
+	}
+	if err := kind.Validate(k, in.Fields); err != nil {
+		return contentcontract.Item{}, err
+	}
+	if err := validateTimedFields(in.Kind, in.Fields); err != nil {
+		return contentcontract.Item{}, err
+	}
+	if ok, err := s.hasCap(ctx, userID, "publish.allowed"); err == nil && !ok {
+		return contentcontract.Item{}, domain.ErrRestricted
+	}
+	if s.dict != nil {
+		if err := s.dict.ValidateTagSet(ctx, in.TagSet); err != nil {
+			return contentcontract.Item{}, fmt.Errorf("content: tagset 非法: %w", err)
+		}
+	}
+	if in.Kind == contentcontract.KindProduct {
+		if in.Fields == nil {
+			in.Fields = map[string]any{}
+		}
+		if _, ok := in.Fields["warehouse_status"]; !ok {
+			in.Fields["warehouse_status"] = 0
+		}
+	}
+	fields, err := s.prepareFields(in.Fields)
+	if err != nil {
+		return contentcontract.Item{}, err
+	}
+	// 表单不覆盖的技术列（联系方式密文/轮播图/活动海报）在缺省时沿用原值，避免编辑后被清空
+	oldFields, oldErr := s.repo.GetSub(ctx, cur.Kind, itemID)
+	if oldErr == nil {
+		for _, k := range []string{"contact_phone_enc", "carousel_file_ids", "poster_file_id"} {
+			if _, ok := fields[k]; ok {
+				continue
+			}
+			if v, ok := oldFields[k]; ok {
+				fields[k] = v
+			}
+		}
+	}
+
+	revise := cur.Status == contentcontract.StatusPublished
+	if revise {
+		if _, err := statemachine.NewEngine(nil).Apply(ctx, domain.Machine, cur.ID, domain.StatePublished, domain.EventRevise, "user"); err != nil {
+			return contentcontract.Item{}, err
+		}
+	}
+
+	next := cur
+	next.Title = in.Title
+	next.Summary = summaryOf(fields)
+	next.SearchMeta = metaOf(in.Kind, fields)
+	next.CoverFileID = in.CoverFileID
+	next.RegionCode = in.RegionCode
+	next.TagSet = in.TagSet
+	if revise {
+		next.Status = contentcontract.StatusReviewing
+		next.PublishedAt = nil
+		next.RejectReason = ""
+		next.PendingAction = "revision"
+		snap, _ := json.Marshal(map[string]any{
+			"title": cur.Title, "summary": cur.Summary, "search_meta": cur.SearchMeta, "cover_file_id": cur.CoverFileID,
+			"region_code": cur.RegionCode, "tagset": cur.TagSet, "fields": oldFields,
+		})
+		next.PrevSnapshot = snap
+	}
+
+	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
+		if err := s.repo.UpdateItem(ctx, tx, next); err != nil {
+			return err
+		}
+		if err := s.repo.DeleteSub(ctx, tx, in.Kind, itemID); err != nil {
+			return err
+		}
+		if err := s.repo.SaveSub(ctx, tx, in.Kind, itemID, fields); err != nil {
+			return err
+		}
+		if !revise {
+			return nil
+		}
+		if err := s.repo.UpdateStatus(ctx, tx, itemID, contentcontract.StatusReviewing, "", nil); err != nil {
+			return err
+		}
+		return s.publish(ctx, tx, next, "修改待审核", contentcontract.EventContentRevisionPending)
+	}); err != nil {
+		return contentcontract.Item{}, err
+	}
+	return s.toItem(ctx, next, true), nil
 }
 
 // CreateFromCube 由猫立方引入创建平台草稿（项目类；仅标题+正文，字段后续在平台补全）。
@@ -162,10 +287,18 @@ func (s *Service) Submit(ctx context.Context, userID, itemID int64) (contentcont
 	if it.OwnerRef.ID != userID {
 		return contentcontract.Item{}, domain.ErrForbidden
 	}
-	// 发布门槛：已实名 + 非限制期（trust 提供 publish.allowed 能力）
-	if ok, err := s.hasCap(ctx, userID, "realname"); err != nil {
+	// 发布门槛：已实名或已通过企业/机构认证 + 非限制期
+	okReal, err := s.hasCap(ctx, userID, "realname")
+	if err != nil {
 		return contentcontract.Item{}, err
-	} else if !ok {
+	}
+	if !okReal {
+		// 企业/机构认证账号（无个人实名）同样允许发布：认证主体视为已核验
+		if okVerified, verr := s.hasCap(ctx, userID, "verified"); verr == nil && okVerified {
+			okReal = true
+		}
+	}
+	if !okReal {
 		return contentcontract.Item{}, domain.ErrNotRealname
 	}
 	if ok, err := s.hasCap(ctx, userID, "publish.allowed"); err == nil && !ok {
@@ -217,11 +350,23 @@ func (s *Service) Close(ctx context.Context, userID, itemID int64) (contentcontr
 	if it.OwnerRef.ID != userID {
 		return contentcontract.Item{}, domain.ErrForbidden
 	}
-	if err := s.transition(ctx, it, contentcontract.StatusTakenDown, "本人关闭", nil, domain.EventClose, contentcontract.EventContentClosed, "user"); err != nil {
+	if it.Status != contentcontract.StatusPublished {
+		return contentcontract.Item{}, domain.ErrInvalidState
+	}
+	it.Status = contentcontract.StatusReviewing
+	it.PendingAction = "delete"
+	it.RejectReason = "删除待审核"
+	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
+		if err := s.repo.UpdateStatus(ctx, tx, itemID, contentcontract.StatusReviewing, "删除待审核", nil); err != nil {
+			return err
+		}
+		if err := s.repo.UpdateItem(ctx, tx, it); err != nil {
+			return err
+		}
+		return s.publish(ctx, tx, it, "删除待审核", contentcontract.EventContentTakenDown)
+	}); err != nil {
 		return contentcontract.Item{}, err
 	}
-	it.Status = contentcontract.StatusTakenDown
-	it.RejectReason = "本人关闭"
 	return s.toItem(ctx, it, true), nil
 }
 
@@ -234,11 +379,18 @@ func (s *Service) Get(ctx context.Context, viewerID, itemID int64) (contentcontr
 	if it.Status != contentcontract.StatusPublished && it.OwnerRef.ID != viewerID {
 		return contentcontract.Item{}, domain.ErrNotFound
 	}
+	out := s.toItem(ctx, it, true)
+	// 游客只返回摘要：详细字段必须登录后查看。
+	if viewerID == 0 {
+		out.Fields = nil
+		out.MemberGate = []string{"login_required"}
+		out.UnlockReason = "login_required"
+		return out, nil
+	}
 	member, err := s.hasCap(ctx, viewerID, "member.active")
 	if err != nil {
 		return contentcontract.Item{}, err
 	}
-	out := s.toItem(ctx, it, true)
 	fields, hidden, reason := domain.FilterMember(out.Fields, memberFields(out.Kind), member)
 	out.Fields = fields
 	out.MemberGate = hidden
@@ -397,6 +549,33 @@ func (s *Service) ListSignups(ctx context.Context, userID int64) ([]contentcontr
 	return out, nil
 }
 
+// AdminSignupUsers 后台查看活动/会议报名名单（不校验主办方归属）。
+func (s *Service) AdminSignupUsers(ctx context.Context, itemID int64) ([]contentcontract.SignupUser, error) {
+	it, err := s.repo.GetItem(ctx, itemID)
+	if err != nil {
+		return nil, err
+	}
+	if !signupKind(it.Kind) {
+		return nil, domain.ErrNotSignupable
+	}
+	rows, err := s.repo.ListSignupUsers(ctx, itemID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contentcontract.SignupUser, 0, len(rows))
+	for _, r := range rows {
+		u := contentcontract.SignupUser{UserID: r.UserID, SignedUpAt: r.SignedUpAt}
+		if s.identity != nil {
+			if b, err := s.identity.UserBrief(ctx, r.UserID); err == nil {
+				u.Nickname = b.Nickname
+				u.AvatarFileID = b.AvatarID
+			}
+		}
+		out = append(out, u)
+	}
+	return out, nil
+}
+
 // ListSignupUsers 主办方查看报名名单（仅内容所有者）。
 func (s *Service) ListSignupUsers(ctx context.Context, ownerID, itemID int64) ([]contentcontract.SignupUser, error) {
 	it, err := s.repo.GetItem(ctx, itemID)
@@ -477,16 +656,51 @@ func (s *Service) HandleReportConfirmed(ctx context.Context, e eventbus.Event) e
 }
 
 // AdminList 后台内容列表。
-func (s *Service) AdminList(ctx context.Context, kind string, status int16, limit int) ([]contentcontract.Item, error) {
-	rows, err := s.repo.AdminList(ctx, kind, status, limit)
+func (s *Service) AdminList(ctx context.Context, kind string, status int16, limit, offset int) ([]contentcontract.Item, int, error) {
+	rows, total, err := s.repo.AdminList(ctx, kind, status, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	out := make([]contentcontract.Item, 0, len(rows))
 	for _, it := range rows {
 		out = append(out, s.toItem(ctx, it, false))
 	}
-	return out, nil
+	if len(out) > 0 && s.identity != nil {
+		for i := range out {
+			id := out[i].OwnerRef.ID
+			if id <= 0 {
+				continue
+			}
+			if u, err := s.identity.UserBrief(ctx, id); err == nil {
+				out[i].OwnerName = u.Nickname
+				out[i].OwnerPhone = u.PhoneMasked
+			}
+		}
+	}
+	if len(out) > 0 {
+		ids := make([]int64, 0, len(out))
+		for _, it := range out {
+			ids = append(ids, it.ID)
+		}
+		created := map[int64]time.Time{}
+		if rs, err := s.pool.Query(ctx, `SELECT id, created_at FROM cnt_item WHERE id = ANY($1)`, ids); err == nil {
+			for rs.Next() {
+				var id int64
+				var at time.Time
+				if rs.Scan(&id, &at) == nil {
+					created[id] = at
+				}
+			}
+			rs.Close()
+		}
+		for i := range out {
+			if at, ok := created[out[i].ID]; ok {
+				t := at
+				out[i].CreatedAt = &t
+			}
+		}
+	}
+	return out, total, nil
 }
 
 // AdminTakedown 后台下架（展示中→已下架；非法态由状态机拒绝）。
@@ -534,6 +748,72 @@ func (s *Service) AdminCreateProduct(ctx context.Context, ownerID int64, in cont
 	return s.Publish(ctx, ownerID, in)
 }
 
+// AdminTrashList 回收站列表。
+func (s *Service) AdminTrashList(ctx context.Context, kind string, limit int) ([]contentcontract.Item, error) {
+	items, err := s.repo.AdminTrashList(ctx, kind, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contentcontract.Item, 0, len(items))
+	for _, it := range items {
+		out = append(out, s.toItem(ctx, it, false))
+	}
+	return out, nil
+}
+
+// AdminTrash 移入回收站（软删除）。
+func (s *Service) AdminTrash(ctx context.Context, itemID int64) error {
+	it, err := s.repo.GetItem(ctx, itemID)
+	if err != nil {
+		return err
+	}
+	if it.Status != contentcontract.StatusTakenDown {
+		return domain.ErrInvalidState
+	}
+	return s.repo.SetDeleted(ctx, itemID, true)
+}
+
+// AdminUndelete 从回收站恢复。
+func (s *Service) AdminUndelete(ctx context.Context, itemID int64) error {
+	return s.repo.SetDeleted(ctx, itemID, false)
+}
+
+// AdminDelete 物理删除已下架内容（后台二次确认后调用）。
+func (s *Service) AdminDelete(ctx context.Context, itemID int64) error {
+	it, err := s.repo.GetItem(ctx, itemID)
+	if err != nil {
+		return err
+	}
+	if it.Status != contentcontract.StatusTakenDown {
+		return domain.ErrInvalidState
+	}
+	return s.pool.InTx(ctx, func(tx db.Tx) error {
+		if err := s.repo.DeleteSub(ctx, tx, it.Kind, it.ID); err != nil {
+			return err
+		}
+		return s.repo.DeleteItem(ctx, tx, itemID)
+	})
+}
+
+// AdminPrevious 返回修改前快照（仅 revision 待审/驳回后存在）。
+func (s *Service) AdminPrevious(ctx context.Context, itemID int64) (map[string]any, error) {
+	it, err := s.repo.GetItem(ctx, itemID)
+	if err != nil {
+		return nil, err
+	}
+	if len(it.PrevSnapshot) == 0 {
+		return nil, nil
+	}
+	var snap revisionSnapshot
+	if err := json.Unmarshal(it.PrevSnapshot, &snap); err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"title": snap.Title, "summary": snap.Summary, "region_code": snap.RegionCode,
+		"tagset": snap.TagSet, "fields": snap.Fields,
+	}, nil
+}
+
 // AdminReview 产品入库/内容人工审核：审核中→展示中或已下架。
 func (s *Service) AdminReview(ctx context.Context, itemID int64, approve bool, reason string) (contentcontract.Item, error) {
 	it, err := s.repo.GetItem(ctx, itemID)
@@ -544,25 +824,174 @@ func (s *Service) AdminReview(ctx context.Context, itemID int64, approve bool, r
 		return contentcontract.Item{}, domain.ErrInvalidState
 	}
 	now := time.Now().UTC()
-	if approve {
-		if err := s.transition(ctx, it, contentcontract.StatusPublished, "", &now,
+	if it.PendingAction == "delete" {
+		if approve {
+			if err := s.pool.InTx(ctx, func(tx db.Tx) error {
+				return s.repo.UpdateStatus(ctx, tx, itemID, contentcontract.StatusTakenDown, "删除已通过", nil)
+			}); err != nil {
+				return contentcontract.Item{}, err
+			}
+			_ = s.repo.ClearPending(ctx, itemID)
+			it.Status = contentcontract.StatusTakenDown
+			it.RejectReason = "删除已通过"
+			return s.toItem(ctx, it, true), nil
+		}
+		if err := s.transition(ctx, it, contentcontract.StatusPublished, "删除申请未通过", &now,
 			domain.EventPublish, contentcontract.EventContentPublished, "system"); err != nil {
 			return contentcontract.Item{}, err
 		}
+		_ = s.repo.ClearPending(ctx, itemID)
 		it.Status = contentcontract.StatusPublished
+		it.RejectReason = ""
+		it.PublishedAt = &now
+		return s.toItem(ctx, it, true), nil
+	}
+	if approve {
+		if err := s.transition(ctx, it, contentcontract.StatusPublished, reason, &now,
+			domain.EventPublish, contentcontract.EventContentPublished, "system"); err != nil {
+			return contentcontract.Item{}, err
+		}
+		_ = s.repo.ClearPending(ctx, itemID)
+		it.Status = contentcontract.StatusPublished
+		it.RejectReason = reason
 		it.PublishedAt = &now
 		return s.toItem(ctx, it, true), nil
 	}
 	if reason == "" {
 		reason = "审核未通过"
 	}
+	topic := contentcontract.EventContentTakenDown
+	if it.PendingAction == "revision" {
+		topic = contentcontract.EventContentRevisionRejected
+	}
 	if err := s.transition(ctx, it, contentcontract.StatusTakenDown, reason, nil,
-		domain.EventReject, contentcontract.EventContentTakenDown, "system"); err != nil {
+		domain.EventReject, topic, "system"); err != nil {
 		return contentcontract.Item{}, err
 	}
 	it.Status = contentcontract.StatusTakenDown
 	it.RejectReason = reason
 	return s.toItem(ctx, it, true), nil
+}
+
+// RestoreRevision 用户恢复修改前内容：驳回修改后可直接重新上架原版本。
+func (s *Service) RestoreRevision(ctx context.Context, userID, itemID int64) (contentcontract.Item, error) {
+	it, err := s.repo.GetItem(ctx, itemID)
+	if err != nil {
+		return contentcontract.Item{}, err
+	}
+	if it.OwnerRef.ID != userID || it.Status != contentcontract.StatusTakenDown {
+		return contentcontract.Item{}, domain.ErrInvalidState
+	}
+	if err := s.repo.SetPendingAction(ctx, itemID, "restore"); err != nil {
+		return contentcontract.Item{}, err
+	}
+	it.PendingAction = "restore"
+	return s.toItem(ctx, it, true), nil
+}
+
+// AdminRequestRestore 后台提交恢复申请（进入待审核）。
+func (s *Service) AdminRequestRestore(ctx context.Context, itemID int64) (contentcontract.Item, error) {
+	it, err := s.repo.GetItem(ctx, itemID)
+	if err != nil {
+		return contentcontract.Item{}, err
+	}
+	if it.Status != contentcontract.StatusTakenDown {
+		return contentcontract.Item{}, domain.ErrInvalidState
+	}
+	if err := s.repo.SetPendingAction(ctx, itemID, "restore"); err != nil {
+		return contentcontract.Item{}, err
+	}
+	it.PendingAction = "restore"
+	return s.toItem(ctx, it, true), nil
+}
+
+// AdminRejectRestore 驳回恢复申请，内容保持下架。
+func (s *Service) AdminRejectRestore(ctx context.Context, itemID int64) (contentcontract.Item, error) {
+	it, err := s.repo.GetItem(ctx, itemID)
+	if err != nil {
+		return contentcontract.Item{}, err
+	}
+	if it.Status != contentcontract.StatusTakenDown || it.PendingAction != "restore" {
+		return contentcontract.Item{}, domain.ErrInvalidState
+	}
+	_ = s.repo.ClearPending(ctx, itemID)
+	it.PendingAction = ""
+	return s.toItem(ctx, it, true), nil
+}
+
+// AdminRestore 后台恢复上架：有修改前快照则恢复原版本，否则恢复当前版本。
+func (s *Service) AdminRestore(ctx context.Context, itemID int64, reason string) (contentcontract.Item, error) {
+	it, err := s.repo.GetItem(ctx, itemID)
+	if err != nil {
+		return contentcontract.Item{}, err
+	}
+	if it.Status != contentcontract.StatusTakenDown {
+		return contentcontract.Item{}, domain.ErrInvalidState
+	}
+	if it.PendingAction != "restore" && it.PendingAction != "revision" {
+		return contentcontract.Item{}, domain.ErrInvalidState
+	}
+	if it.PendingAction == "revision" && len(it.PrevSnapshot) > 0 {
+		return s.restoreSnapshot(ctx, it, reason)
+	}
+	now := time.Now().UTC()
+	if err := s.transition(ctx, it, contentcontract.StatusPublished, reason, &now,
+		domain.EventPublish, contentcontract.EventContentPublished, "admin"); err != nil {
+		return contentcontract.Item{}, err
+	}
+	_ = s.repo.ClearPending(ctx, itemID)
+	it.Status = contentcontract.StatusPublished
+	it.RejectReason = reason
+	it.PublishedAt = &now
+	return s.toItem(ctx, it, true), nil
+}
+
+type revisionSnapshot struct {
+	Title       string              `json:"title"`
+	Summary     string              `json:"summary"`
+	SearchMeta  []byte              `json:"search_meta"`
+	CoverFileID int64               `json:"cover_file_id"`
+	RegionCode  string              `json:"region_code"`
+	TagSet      dictcontract.TagSet `json:"tagset"`
+	Fields      map[string]any      `json:"fields"`
+}
+
+func (s *Service) restoreSnapshot(ctx context.Context, it infra.Item, reason string) (contentcontract.Item, error) {
+	var snap revisionSnapshot
+	if err := json.Unmarshal(it.PrevSnapshot, &snap); err != nil {
+		return contentcontract.Item{}, domain.ErrInvalidState
+	}
+	next := it
+	next.Title = snap.Title
+	next.Summary = snap.Summary
+	next.SearchMeta = snap.SearchMeta
+	next.CoverFileID = snap.CoverFileID
+	next.RegionCode = snap.RegionCode
+	next.TagSet = snap.TagSet
+	next.Status = contentcontract.StatusPublished
+	next.PendingAction = ""
+	next.PrevSnapshot = nil
+	next.RejectReason = reason
+	now := time.Now().UTC()
+	next.PublishedAt = &now
+	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
+		if err := s.repo.UpdateItem(ctx, tx, next); err != nil {
+			return err
+		}
+		if err := s.repo.DeleteSub(ctx, tx, next.Kind, next.ID); err != nil {
+			return err
+		}
+		if err := s.repo.SaveSub(ctx, tx, next.Kind, next.ID, snap.Fields); err != nil {
+			return err
+		}
+		if err := s.repo.UpdateStatus(ctx, tx, next.ID, contentcontract.StatusPublished, reason, &now); err != nil {
+			return err
+		}
+		return s.publish(ctx, tx, next, reason, contentcontract.EventContentPublished)
+	}); err != nil {
+		return contentcontract.Item{}, err
+	}
+	return s.toItem(ctx, next, true), nil
 }
 
 // ApplyVerdict 内容安全异步结论回写：审核中→展示/下架；已展示内容若图片复核命中则下架。
@@ -652,11 +1081,39 @@ func (s *Service) publish(ctx context.Context, tx db.Tx, it infra.Item, reason, 
 	if s.bus == nil {
 		return nil
 	}
+	var meta map[string]string
+	if len(it.SearchMeta) > 0 {
+		_ = json.Unmarshal(it.SearchMeta, &meta)
+	}
 	return s.bus.Publish(ctx, tx, contentcontract.NewEvent(ids.New().String(), topic, contentcontract.ContentPayload{
-		ItemID: it.ID, Kind: it.Kind, OwnerRef: it.OwnerRef, Title: it.Title,
+		ItemID: it.ID, Kind: it.Kind, OwnerRef: it.OwnerRef, Title: it.Title, Summary: it.Summary, Meta: meta,
 		CoverFileID: it.CoverFileID, RegionCode: it.RegionCode, TagSet: it.TagSet,
 		Status: it.Status, SearchDocVersion: it.SearchDocVersion + 1, Reason: reason,
 	}))
+}
+
+// validateTimedFields 会议/活动时间与人数校验（前端校验之外的后端兜底）。
+func validateTimedFields(k string, f map[string]any) error {
+	if k != contentcontract.KindMeeting && k != contentcontract.KindEvent {
+		return nil
+	}
+	parse := func(key string) time.Time {
+		s, _ := f[key].(string)
+		if s == "" {
+			return time.Time{}
+		}
+		t, _ := time.Parse(time.RFC3339, s)
+		return t
+	}
+	start, end := parse("start_at"), parse("end_at")
+	if !start.IsZero() && !end.IsZero() && end.Before(start) {
+		return domain.ErrInvalidTime
+	}
+	limit, count := intField(f, "participant_limit"), intField(f, "participant_count")
+	if limit < 0 || count < 0 || (limit > 0 && count > limit) {
+		return domain.ErrInvalidCount
+	}
+	return nil
 }
 
 func (s *Service) prepareFields(in map[string]any) (map[string]any, error) {
@@ -681,10 +1138,11 @@ func (s *Service) prepareFields(in map[string]any) (map[string]any, error) {
 
 func (s *Service) toItem(ctx context.Context, it infra.Item, includeFields bool) contentcontract.Item {
 	out := contentcontract.Item{
-		ID: it.ID, Kind: it.Kind, OwnerRef: it.OwnerRef, Title: it.Title,
+		ID: it.ID, Kind: it.Kind, OwnerRef: it.OwnerRef, Title: it.Title, Summary: it.Summary,
 		CoverFileID: it.CoverFileID, RegionCode: it.RegionCode, TagSet: it.TagSet,
 		Status: it.Status, RejectReason: it.RejectReason, PublishedAt: it.PublishedAt,
-		Fields: map[string]any{},
+		PendingAction: it.PendingAction,
+		Fields:        map[string]any{},
 	}
 	if includeFields {
 		f, err := s.repo.GetSub(ctx, it.Kind, it.ID)
@@ -703,6 +1161,44 @@ func (s *Service) hasCap(ctx context.Context, userID int64, capability string) (
 	return s.policy.Has(ctx, s.policy.NewActor(userID, 1), capability)
 }
 
+func summaryOf(fields map[string]any) string {
+	for _, key := range []string{"intro", "core_strength", "cooperation_demand", "application_scenario", "agenda", "ticketing_plan"} {
+		v, ok := fields[key].(string)
+		if !ok {
+			continue
+		}
+		s := strings.TrimSpace(strings.ReplaceAll(v, "\n", " "))
+		if s == "" {
+			continue
+		}
+		if utf8.RuneCountInString(s) > 80 {
+			r := []rune(s)
+			s = string(r[:80]) + "…"
+		}
+		return s
+	}
+	return ""
+}
+
+func metaOf(kind string, fields map[string]any) []byte {
+	keys := map[string][]string{
+		contentcontract.KindProject: {"project_type", "cooperation_mode", "budget_text"},
+		contentcontract.KindProduct: {"category", "brand", "unit_price_text", "supply_cycle"},
+		contentcontract.KindMeeting: {"start_at", "end_at", "location", "host", "participant_count"},
+		contentcontract.KindEvent:   {"start_at", "end_at", "location", "host", "participant_count"},
+	}
+	out := map[string]string{}
+	for _, key := range keys[kind] {
+		if v, ok := fields[key]; ok {
+			if s := strings.TrimSpace(fmt.Sprint(v)); s != "" && s != "<nil>" {
+				out[key] = s
+			}
+		}
+	}
+	b, _ := json.Marshal(out)
+	return b
+}
+
 func statusState(status int16) string {
 	switch status {
 	case contentcontract.StatusPublished:
@@ -715,9 +1211,6 @@ func statusState(status int16) string {
 }
 
 func memberFields(kindName string) []string {
-	switch kindName {
-	case contentcontract.KindProject, contentcontract.KindProduct:
-		return []string{"core_strength", "contact_phone"}
-	}
-	return nil
+	// 联系方式单独走会员揭示接口；其余详情登录后可见。
+	return []string{"contact_phone"}
 }

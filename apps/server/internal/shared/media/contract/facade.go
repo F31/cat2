@@ -31,8 +31,12 @@ type Facade interface {
 	Upload(ctx context.Context, mime string, sizeBytes int64, purpose string) (UploadTicket, error)
 	// URL 访问地址（spec 如缩略图规格）。
 	URL(ctx context.Context, fileID int64, spec string) (string, error)
+	// Raw 读取图片原始字节（内部服务使用，如 OCR）。
+	Raw(ctx context.Context, fileID int64) (mime string, data []byte, err error)
 	// Bind 记录引用（引用计数+1）。
 	Bind(ctx context.Context, fileID int64, ownerRef string) error
+	// Own 设置文件归属但不增加引用计数（用于身份证/资质等私有材料）。
+	Own(ctx context.Context, fileID int64, ownerRef string) error
 	// Unbind 解除引用（归零进孤儿清理队列）。
 	Unbind(ctx context.Context, fileID int64, ownerRef string) error
 }

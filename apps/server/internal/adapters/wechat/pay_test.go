@@ -262,7 +262,7 @@ func TestPayRefund(t *testing.T) {
 	}))
 	defer srv.Close()
 	pc := f.client(t, srv.URL)
-	if err := pc.Refund(context.Background(), "CC1001", "RF-1", 300, 990); err != nil {
+	if _, err := pc.Refund(context.Background(), "CC1001", "RF-1", 300, 990); err != nil {
 		t.Fatal(err)
 	}
 	if got["out_trade_no"] != "CC1001" || got["out_refund_no"] != "RF-1" {
@@ -272,8 +272,29 @@ func TestPayRefund(t *testing.T) {
 	if int64(amount["refund"].(float64)) != 300 || int64(amount["total"].(float64)) != 990 {
 		t.Fatalf("退款金额错误: %+v", amount)
 	}
-	if err := pc.Refund(context.Background(), "CC1001", "RF-2", 1000, 990); err == nil {
+	if _, err := pc.Refund(context.Background(), "CC1001", "RF-2", 1000, 990); err == nil {
 		t.Fatal("超额退款应失败")
+	}
+}
+
+func TestPayQueryRefund(t *testing.T) {
+	f := newPayFixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v3/refund/domestic/refunds/RF-1" {
+			t.Fatalf("退款查询请求错误: %s %s", r.Method, r.URL.Path)
+		}
+		ts, nonce, sig := parseAuth(t, r.Header.Get("Authorization"))
+		verifyRSASignature(t, &f.key.PublicKey, "GET\n/v3/refund/domestic/refunds/RF-1\n"+ts+"\n"+nonce+"\n\n", sig)
+		_, _ = w.Write([]byte(`{"refund_id":"5000:RF-1","status":"SUCCESS"}`))
+	}))
+	defer srv.Close()
+	pc := f.client(t, srv.URL)
+	status, refundID, err := pc.QueryRefund(context.Background(), "RF-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "SUCCESS" || refundID != "5000:RF-1" {
+		t.Fatalf("退款查询结果错误: %s %s", status, refundID)
 	}
 }
 

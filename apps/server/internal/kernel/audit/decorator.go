@@ -2,10 +2,9 @@ package audit
 
 import (
 	"context"
-	"net"
 	"net/http"
-	"strings"
 
+	"catcube/internal/kernel/netutil"
 	"catcube/internal/kernel/obs"
 )
 
@@ -83,17 +82,7 @@ func (s *statusWriter) WriteHeader(code int) {
 	s.ResponseWriter.WriteHeader(code)
 }
 
-// ClientIP 出口 IP（优先 X-Forwarded-For 首段）。
+// ClientIP 出口 IP（仅信任反代覆盖的 X-Real-IP，避免伪造 XFF）。
 func ClientIP(req *http.Request) string {
-	if v := req.Header.Get("X-Forwarded-For"); v != "" {
-		if i := strings.IndexByte(v, ','); i > 0 {
-			return strings.TrimSpace(v[:i])
-		}
-		return strings.TrimSpace(v)
-	}
-	host, _, err := net.SplitHostPort(req.RemoteAddr)
-	if err != nil {
-		return req.RemoteAddr
-	}
-	return host
+	return netutil.ClientIP(req)
 }

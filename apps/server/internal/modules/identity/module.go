@@ -10,11 +10,15 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 
+	"catcube/internal/kernel/adminauth"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/module"
+	"catcube/internal/kernel/netutil"
 	"catcube/internal/kernel/sensitive"
 	"catcube/internal/kernel/settings"
 	"catcube/internal/modules/identity/contract"
@@ -34,7 +38,8 @@ type Deps struct {
 	Bus        *eventbus.Bus
 	Encryptor  *sensitive.Encryptor // 手机号/证件号字段加密（生产必配）
 	BlindKey   []byte               // phone_hmac 独立密钥
-	Notify     ports.Notify
+	JWTKey     []byte               // Access Token 签名私钥（PEM；生产必配，空=临时密钥）
+	SMS        ports.SMS            // 短信通道（设置页按供应商热切换）
 	DevSMSCode string
 	Audit      *audit.Recorder    // 后台封禁/解封操作审计
 	Settings   *settings.Registry // 登录失败阈值等安全配置（p4 §3.4）
@@ -56,7 +61,7 @@ func (m *Module) DependsOn() []string { return []string{"dict"} }
 
 // Register 注册路由与能力提供者。
 func (m *Module) Register(r *module.Registry) error {
-	ts, err := app.NewTokenService()
+	ts, err := app.NewTokenService(m.deps.JWTKey)
 	if err != nil {
 		return err
 	}
@@ -69,7 +74,7 @@ func (m *Module) Register(r *module.Registry) error {
 	m.svc = app.NewService(app.Options{
 		Repo: m.store, Pool: m.deps.Pool, Tokens: ts, WeChat: exchanger,
 		Encryptor: m.deps.Encryptor, BlindKey: m.deps.BlindKey, Bus: m.deps.Bus,
-		Notify: m.deps.Notify, DevSMSCode: m.deps.DevSMSCode,
+		SMS: m.deps.SMS, Settings: m.deps.Settings, DevSMSCode: m.deps.DevSMSCode,
 		FailThreshold: func(ctx context.Context) int {
 			if m.deps.Settings == nil {
 				return domain.FailThreshold
@@ -88,26 +93,33 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/auth/refresh", Handler: m.handleRefresh},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/consents", Handler: m.auth(m.handleConsent)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/users/me", Handler: m.auth(m.handleMe)},
+		module.Route{Method: http.MethodPut, Path: "/api/mp/v1/users/me", Handler: m.auth(m.handleUpdateMe)},
+		module.Route{Method: http.MethodPut, Path: "/api/mp/v1/users/me/identity", Handler: m.auth(m.handleUpdateIdentity)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/users/me/deactivate", Handler: m.auth(m.handleDeactivate)},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/users", Handler: m.auth(m.handleAdminUsers), Admin: true, Perm: "governance:user:read"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/users/brief", Handler: m.auth(m.handleAdminUsersBrief), Admin: true, Perm: "governance:user:read"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/users/{id}", Handler: m.auth(m.handleAdminUserDetail), Admin: true, Perm: "governance:user:read"},
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/users", Handler: m.auth(m.handleAdminCreateUser), Admin: true, Perm: "governance:user:restrict"},
 		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/users/{id}", Handler: m.auth(m.handleAdminUpdateUser), Admin: true, Perm: "governance:user:restrict"},
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/users/{id}/ban", Handler: m.auth(m.handleAdminBan), Admin: true, Perm: "governance:user:restrict"},
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/users/{id}/unban", Handler: m.auth(m.handleAdminUnban), Admin: true, Perm: "governance:user:restrict"},
 		module.Route{Method: http.MethodDelete, Path: "/api/admin/v1/users/{id}", Handler: m.auth(m.handleAdminDeleteUser), Admin: true, Perm: "governance:user:restrict"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/sms/test", Handler: m.auth(m.handleSMSTest), Admin: true, Perm: "ops:settings:set"},
 	)
 	// CapabilityProvider：账号状态（实名能力在 verify 注册，此处恒 false）
 	r.AuditPoints = append(r.AuditPoints,
 		audit.Point{Action: "identity:user:create", Path: "/api/admin/v1/users", Required: true, LogFailed: true, Module: "identity"},
-		audit.Point{Action: "identity:user:update", Path: "/api/admin/v1/users/{id}", Required: true, LogFailed: true, Module: "identity"},
-		audit.Point{Action: "identity:user:ban", Path: "/api/admin/v1/users/{id}/ban", Required: true, LogFailed: true, Module: "identity"},
+		audit.Point{Action: "identity:user:update", Path: "/api/admin/v1/users/{id}", Required: true, LogFailed: true, Module: "identity"}, audit.Point{Action: "identity:user:ban", Path: "/api/admin/v1/users/{id}/ban", Required: true, LogFailed: true, Module: "identity"},
 		audit.Point{Action: "identity:user:unban", Path: "/api/admin/v1/users/{id}/unban", Required: true, LogFailed: true, Module: "identity"},
 		audit.Point{Action: "identity:user:delete", Path: "/api/admin/v1/users/{id}", Required: true, LogFailed: true, Module: "identity"},
 		audit.Point{Action: "identity:consent:record", Path: "/api/mp/v1/consents", Required: true, LogFailed: false, Module: "identity"},
 		audit.Point{Action: "identity:user:deactivate", Path: "/api/mp/v1/users/me/deactivate", Required: true, LogFailed: false, Module: "identity"},
 		audit.Point{Action: "identity:login:locked", Path: "/api/mp/v1/auth/phone", Required: true, LogFailed: true, Module: "identity"},
+		audit.Point{Action: "identity:sms:test", Path: "/api/admin/v1/sms/test", Required: true, LogFailed: true, Module: "identity"},
 	)
 	r.CapProviders = append(r.CapProviders, capProvider{m})
+	// 短信补偿：重发待发/待重试验证码（scheduler 单活，FOR UPDATE SKIP LOCKED 领取）
+	r.Jobs = append(r.Jobs, module.JobDef{Name: "identity.sms_dispatch", Interval: 5 * time.Second, Run: m.svc.DispatchDueSMS})
 	// 会员权益变化 → 递增授权版本，消除令牌陈旧窗口（topic 按契约；R0 不 import membership R3）
 	r.EventSubs = append(r.EventSubs,
 		eventbus.Subscription{Topic: memberActivatedTopic, Handler: m.onMembershipChange},
@@ -280,7 +292,21 @@ func (m *Module) UserBrief(ctx context.Context, userID int64) (contract.UserBrie
 	return contract.UserBrief{
 		ID: u.ID, Nickname: u.Nickname, Status: int16(u.Status),
 		IdentityType: u.IdentityType, AuthzVer: u.AuthzVer,
+		RealnameStatus: int16(u.RealnameStatus),
+		PhoneMasked:    m.maskPhone(u.PhoneEnc),
 	}, nil
+}
+
+// UpdateNickname 本人修改昵称（去首尾空白，1–20 字）。
+func (m *Module) UpdateNickname(ctx context.Context, userID int64, nickname string) (contract.UserBrief, error) {
+	nick := strings.TrimSpace(nickname)
+	if n := utf8.RuneCountInString(nick); n < 1 || n > 20 {
+		return contract.UserBrief{}, errNicknameInvalid
+	}
+	if err := m.store.UpdateNickname(ctx, userID, nick); err != nil {
+		return contract.UserBrief{}, err
+	}
+	return m.UserBrief(ctx, userID)
 }
 
 // OpenID 返回用户当前微信 openid（支付 JSAPI 使用）。
@@ -355,7 +381,12 @@ const (
 	codeSMSCodeInvalid = 10005 // 010005 短信验证码无效或已过期
 	codeLocked         = 10006 // 010006 登录尝试过于频繁
 	codePhoneInvalid   = 10007 // 010007 手机号缺失或非法
+	codeSMSUpstream    = 10009 // 010009 短信通道暂不可用
+	codeSMSQuota       = 10010 // 010010 今日验证码次数已用尽
+	codeNicknameBad    = 10011 // 010011 昵称不合法（1–20 字）
 )
+
+var errNicknameInvalid = errors.New("identity: 昵称需 1-20 个字符")
 
 type loginReq struct {
 	Code          string `json:"code"`
@@ -396,9 +427,10 @@ func (m *Module) handleWechatLogin(w http.ResponseWriter, req *http.Request) {
 }
 
 type smsReq struct {
-	Phone  string `json:"phone"`
-	Code   string `json:"code"`
-	Device string `json:"device"`
+	Phone        string `json:"phone"`
+	Code         string `json:"code"`
+	Device       string `json:"device"`
+	IdentityType int16  `json:"identity_type"` // 注册时生效：1个人/2组织；老用户忽略
 }
 
 func (m *Module) handleSMSCode(w http.ResponseWriter, req *http.Request) {
@@ -407,7 +439,7 @@ func (m *Module) handleSMSCode(w http.ResponseWriter, req *http.Request) {
 		writeErr(w, codeParamInvalid, "参数错误")
 		return
 	}
-	if err := m.svc.RequestSMSCode(req.Context(), body.Phone); err != nil {
+	if err := m.svc.RequestSMSCode(req.Context(), body.Phone, clientIP(req)); err != nil {
 		writeLoginErr(w, err)
 		return
 	}
@@ -420,7 +452,11 @@ func (m *Module) handleSMSLogin(w http.ResponseWriter, req *http.Request) {
 		writeErr(w, codeParamInvalid, "参数错误")
 		return
 	}
-	res, err := m.svc.SMSLogin(req.Context(), body.Phone, body.Code, body.Device, clientIP(req))
+	if body.IdentityType < 0 || body.IdentityType > 2 {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	res, err := m.svc.SMSLogin(req.Context(), body.Phone, body.Code, body.Device, clientIP(req), body.IdentityType)
 	if err != nil {
 		m.auditLoginDenied(req, err)
 		writeLoginErr(w, err)
@@ -452,7 +488,58 @@ func (m *Module) handleMe(w http.ResponseWriter, req *http.Request) {
 		writeErr(w, codeInternal, "服务错误")
 		return
 	}
+	phoneMasked := ""
+	if u, err := m.store.UserByID(req.Context(), uid); err == nil {
+		phoneMasked = m.maskPhone(u.PhoneEnc)
+	}
+	writeData(w, struct {
+		contract.UserBrief
+		PhoneMasked string `json:"phone_masked"`
+	}{UserBrief: brief, PhoneMasked: phoneMasked})
+}
+
+// handleUpdateMe 本人修改昵称（姓名在名片里维护，不在这里改）。
+func (m *Module) handleUpdateMe(w http.ResponseWriter, req *http.Request) {
+	var body struct {
+		Nickname string `json:"nickname"`
+	}
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	brief, err := m.UpdateNickname(req.Context(), userIDFrom(req.Context()), body.Nickname)
+	if err != nil {
+		if errors.Is(err, errNicknameInvalid) {
+			writeErr(w, codeNicknameBad, "昵称需 1-20 个字符")
+			return
+		}
+		writeErr(w, codeInternal, "服务错误")
+		return
+	}
 	writeData(w, brief)
+}
+
+func (m *Module) handleUpdateIdentity(w http.ResponseWriter, req *http.Request) {
+	var body struct {
+		IdentityType int16 `json:"identity_type"`
+	}
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil || (body.IdentityType != 1 && body.IdentityType != 2) {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	if err := m.store.UpdateIdentity(req.Context(), userIDFrom(req.Context()), body.IdentityType); err != nil {
+		writeErr(w, codeInternal, "服务错误")
+		return
+	}
+	if m.deps.Bus != nil {
+		payload, _ := json.Marshal(map[string]any{
+			"user_id": strconv.FormatInt(userIDFrom(req.Context()), 10), "identity_type": body.IdentityType,
+		})
+		_ = m.deps.Bus.Publish(req.Context(), nil, eventbus.Event{
+			ID: ids.New().String(), Topic: "identity.IdentityTypeChanged.v1", Payload: payload, SpaceID: 1,
+		})
+	}
+	writeData(w, map[string]any{"identity_type": body.IdentityType})
 }
 
 func (m *Module) handleDeactivate(w http.ResponseWriter, req *http.Request) {
@@ -539,14 +626,7 @@ func bearer(req *http.Request) string {
 }
 
 func clientIP(req *http.Request) string {
-	if v := req.Header.Get("X-Forwarded-For"); v != "" {
-		return strings.TrimSpace(strings.Split(v, ",")[0])
-	}
-	host := req.RemoteAddr
-	if i := strings.LastIndex(host, ":"); i > 0 {
-		host = host[:i]
-	}
-	return host
+	return netutil.ClientIP(req)
 }
 
 // writeLoginErr 错误 → 错误码（见 contracts/errors/README.md 01 段）。
@@ -562,6 +642,12 @@ func writeLoginErr(w http.ResponseWriter, err error) {
 		writeErr(w, codeSMSCodeInvalid, "验证码无效或已过期")
 	case errors.Is(err, domain.ErrPhoneRequired):
 		writeErr(w, codePhoneInvalid, "缺少或非法的手机号")
+	case errors.Is(err, domain.ErrSMSTooFrequent):
+		writeErr(w, codeLocked, "验证码发送过于频繁，请稍后再试")
+	case errors.Is(err, domain.ErrSMSQuotaExceeded):
+		writeErr(w, codeSMSQuota, "今日验证码次数已用尽")
+	case errors.Is(err, domain.ErrSMSUpstream):
+		writeErr(w, codeSMSUpstream, "短信通道暂不可用")
 	case errors.Is(err, domain.ErrRefreshInvalid):
 		writeErr(w, codeRefreshInvalid, "refresh token 失效或被撤销")
 	case errors.Is(err, domain.ErrWeChatUpstream):
@@ -583,11 +669,11 @@ func httpStatus(code int) int {
 		return http.StatusUnauthorized
 	case codeForbidden, codeDeactivated, codeBanned:
 		return http.StatusForbidden
-	case codeParamInvalid, codePhoneInvalid, codeSMSCodeInvalid, codeWeChatCode:
+	case codeParamInvalid, codePhoneInvalid, codeSMSCodeInvalid, codeWeChatCode, codeNicknameBad:
 		return http.StatusBadRequest
-	case codeLocked:
+	case codeLocked, codeSMSQuota:
 		return http.StatusTooManyRequests
-	case codeUpstreamFail:
+	case codeUpstreamFail, codeSMSUpstream:
 		return http.StatusBadGateway
 	default:
 		return http.StatusInternalServerError
@@ -630,14 +716,74 @@ func (m *Module) handleAdminUsers(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	items := make([]map[string]any, 0, len(rows))
+	scope, scoped := adminauth.ScopeFrom(req.Context())
 	for _, u := range rows {
+		if scoped && scope.Restricted && !scope.Allowed(u.RegionCode) {
+			continue
+		}
+		realName, _ := m.realnameFields(u.RealNameEnc, u.IDCardNoEnc)
 		items = append(items, map[string]any{
 			"id": strconv.FormatInt(u.ID, 10), "nickname": u.Nickname, "status": u.Status,
 			"identity_type": u.IdentityType, "realname_status": u.RealnameStatus,
-			"phone_masked": m.maskPhone(u.PhoneEnc), "created_at": u.CreatedAt,
+			"real_name": realName, "phone_masked": m.maskPhone(u.PhoneEnc), "created_at": u.CreatedAt,
 		})
 	}
 	writeData(w, map[string]any{"items": items})
+}
+
+func (m *Module) handleAdminUsersBrief(w http.ResponseWriter, req *http.Request) {
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil || len(body.IDs) == 0 || len(body.IDs) > 100 {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	ids := make([]int64, 0, len(body.IDs))
+	for _, raw := range body.IDs {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err == nil && id > 0 {
+			ids = append(ids, id)
+		}
+	}
+	users, err := m.store.UsersByIDs(req.Context(), ids)
+	if err != nil {
+		writeErr(w, codeInternal, "查询失败")
+		return
+	}
+	items := make([]map[string]any, 0, len(users))
+	for _, u := range users {
+		realName, _ := m.realnameFields(u.RealNameEnc, u.IDCardNoEnc)
+		items = append(items, map[string]any{
+			"id": strconv.FormatInt(u.ID, 10), "nickname": u.Nickname, "real_name": realName,
+			"phone_masked": m.maskPhone(u.PhoneEnc), "status": u.Status,
+			"identity_type": u.IdentityType, "realname_status": u.RealnameStatus,
+		})
+	}
+	writeData(w, map[string]any{"items": items})
+}
+
+func (m *Module) handleAdminUserDetail(w http.ResponseWriter, req *http.Request) {
+	id, err := strconv.ParseInt(req.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	u, err := m.store.UserByID(req.Context(), id)
+	if err != nil {
+		writeErr(w, codeParamInvalid, "用户不存在")
+		return
+	}
+	if scope, ok := adminauth.ScopeFrom(req.Context()); ok && scope.Restricted && !scope.Allowed(u.RegionCode) {
+		writeErr(w, codeUnauthorized, "无权查看该区域用户")
+		return
+	}
+	realName, _ := m.realnameFields(u.RealNameEnc, u.IDCardNoEnc)
+	writeData(w, map[string]any{
+		"id": strconv.FormatInt(u.ID, 10), "nickname": u.Nickname, "real_name": realName,
+		"phone_masked": m.maskPhone(u.PhoneEnc), "status": u.Status,
+		"identity_type": u.IdentityType, "realname_status": u.RealnameStatus,
+	})
 }
 
 // handleAdminCreateUser 后台新增用户（手机号唯一；写审计）。
@@ -846,6 +992,44 @@ func (m *Module) handleAdminDeleteUser(w http.ResponseWriter, req *http.Request)
 
 func (m *Module) handleAdminBan(w http.ResponseWriter, req *http.Request) {
 	m.setUserStatus(w, req, domain.StatusBanned)
+}
+
+// handleSMSTest 后台测试短信通道：真实发送 1 条，用于验证凭据/签名/模板配置。
+func (m *Module) handleSMSTest(w http.ResponseWriter, req *http.Request) {
+	var body struct {
+		Phone string `json:"phone"`
+	}
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil || strings.TrimSpace(body.Phone) == "" {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	phone := strings.TrimSpace(body.Phone)
+	res, err := m.svc.SendTestSMS(req.Context(), phone)
+	if err != nil {
+		m.auditSMSTest(req, phone, false, err.Error())
+		writeErr(w, codeSMSUpstream, "短信发送失败："+err.Error())
+		return
+	}
+	m.auditSMSTest(req, phone, true, res.ProviderID)
+	writeData(w, map[string]any{"sent": res.Sent, "provider_id": res.ProviderID,
+		"template_id": res.TemplateID, "note": res.Note})
+}
+
+// auditSMSTest 短信测试发送审计（手机号脱敏，不落明文）。
+func (m *Module) auditSMSTest(req *http.Request, phone string, ok bool, detail string) {
+	if m.deps.Audit == nil {
+		return
+	}
+	result := "ok"
+	if !ok {
+		result = "failed"
+	}
+	_ = m.deps.Audit.Record(req.Context(), nil, audit.Entry{
+		ActorID: userIDFrom(req.Context()), ActorType: audit.ActorAdmin, Channel: "admin",
+		Action: "identity:sms:test", TargetRef: `{"type":"sms","id":"test"}`,
+		Detail: map[string]any{"phone_masked": mask.Phone(phone), "result": result, "detail": detail},
+		Result: audit.ResultOK, IP: audit.ClientIP(req), RequestID: audit.RequestIDOf(req.Context()),
+	})
 }
 
 func (m *Module) handleAdminUnban(w http.ResponseWriter, req *http.Request) {

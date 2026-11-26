@@ -1,14 +1,18 @@
+import { fontClass } from '../../services/font'
 import { useEffect, useState, type ReactNode } from 'react'
 import Taro, { useRouter, useShareAppMessage } from '@tarojs/taro'
-import { View, Text, Button } from '@tarojs/components'
+import { View, Text, Button, Image, Swiper, SwiperItem } from '@tarojs/components'
 import { ApiError, type DetailData, type SignupState } from '@catcube/api-client'
 import { api } from '../../services/request'
+import { mediaURLs } from '../../services/media'
 import { ensureLogin } from '../../services/auth'
 import { getToken } from '../../utils/token'
 import StateView from '../../components/StateView'
 import SubscribeAsk from '../../components/SubscribeAsk'
 import { askSubscribe } from '../../services/subscribe'
 import PolicyGate from '../../components/PolicyGate'
+import { useDictName } from '../../hooks/useDictName'
+import { useMediaURL } from '../../hooks/useMediaURL'
 
 const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员', 3: '企业版' }
 const SIGNUP_KINDS = new Set(['event', 'meeting'])
@@ -22,15 +26,108 @@ const FIELD_LABELS: Record<string, string> = {
   target_customers: '目标客户',
   target_channels: '目标渠道',
   carousel_file_ids: '产品图片',
+  image_file_ids: '项目图片',
   venue_point: '场馆点位',
   participant_limit: '人数上限',
   participant_count: '已报名人数',
   signup_method: '报名方式',
+  signup_required: '报名方式',
   start_at: '开始时间',
   end_at: '结束时间',
   location: '地点',
+  project_type: '项目类型',
+  cooperation_mode: '合作方式',
+  budget_text: '预算',
+  demander: '需求方',
+  undertaker: '承接方',
+  cooperation_demand: '合作需求',
+  category: '产品分类',
+  brand: '品牌',
+  spec: '规格型号',
+  unit_price_text: '单价',
+  supply_cycle: '供货周期',
+  application_scenario: '应用场景',
+  agency_policy: '代理政策',
+  theme: '会议主题',
+  host: '主办方',
+  attendee_target: '参会对象',
+  agenda: '议程',
+  event_type: '活动类型',
+  ticketing_plan: '票务方案',
+  contact_phone: '合作联系',
+  cover_file_id: '封面',
+  poster_file_id: '海报',
+}
+const DICT_FIELD: Record<string, string> = {
+  need_codes: 'cooperation_demand',
+  offer_codes: 'cooperation_supply',
+  cooperation_demand: 'cooperation_demand',
+  cooperation_supply: 'cooperation_supply',
+  industry_codes: 'industry',
+  industry: 'industry',
 }
 const HIDDEN_FIELDS = new Set(['warehouse_status'])
+const KIND_TITLE: Record<string, string> = {  'content.project': '项目详情',
+  'content.product': '产品详情',
+  'content.meeting': '会议详情',
+  'content.event': '活动详情',
+  project: '项目详情',
+  product: '产品详情',
+  meeting: '会议详情',
+  event: '活动详情',
+}
+const KIND_GLYPH: Record<string, string> = { project: '项', product: '品', meeting: '会', event: '活' }
+const MEDIA_KEYS = new Set(['image_file_ids', 'carousel_file_ids', 'poster_file_id', 'cover_file_id'])
+
+// 六类详情页的字段顺序（PRD 5.4）：项目/产品偏商业信息，会议/活动偏时间地点报名。
+const KIND_SECTIONS: Record<string, Array<[string, string]>> = {
+  project: [
+    ['project_type', '项目类型'],
+    ['cooperation_mode', '合作方式'],
+    ['budget_text', '预算'],
+    ['demander', '需求方'],
+    ['undertaker', '承接方'],
+    ['target_customers', '目标客户'],
+    ['target_channels', '目标渠道'],
+    ['cooperation_demand', '合作需求'],
+    ['core_strength', '项目核心优势'],
+    ['key_points', '项目关键点'],
+    ['intro', '项目简介'],
+    ['contact_phone', '合作联系'],
+  ],
+  product: [
+    ['category', '产品分类'],
+    ['brand', '品牌'],
+    ['spec', '规格型号'],
+    ['unit_price_text', '单价'],
+    ['supply_cycle', '供货周期'],
+    ['target_customers', '目标客户'],
+    ['target_channels', '目标渠道'],
+    ['core_strength', '产品核心优势'],
+    ['key_points', '产品关键点'],
+    ['application_scenario', '应用场景'],
+    ['agency_policy', '代理政策'],
+    ['intro', '产品简介'],
+    ['contact_phone', '合作联系'],
+  ],
+  meeting: [
+    ['theme', '会议主题'],
+    ['host', '主办方'],
+    ['attendee_target', '参会对象'],
+    ['agenda', '会议议程'],
+    ['signup_required', '报名方式'],
+    ['intro', '会议简介'],
+  ],
+  event: [
+    ['event_type', '活动类型'],
+    ['host', '主办方'],
+    ['attendee_target', '参会对象'],
+    ['agenda', '活动议程'],
+    ['ticketing_plan', '票务方案'],
+    ['signup_required', '报名方式'],
+    ['intro', '活动简介'],
+  ],
+}
 
 // 六类详情页共用壳（详细设计 5.6）：基本信息/认证标识/标签/需求供给/核心优势/简介；
 // 底部「关注Ta / 联系Ta（会员）」；游客可看，联系方式仅会员可见。
@@ -45,7 +142,9 @@ export default function ContentDetail() {
   const [justFollowed, setJustFollowed] = useState(false)
   const [signup, setSignup] = useState<SignupState | null>(null)
   const [myUserId, setMyUserId] = useState('')
+  const [regionNames, setRegionNames] = useState<Record<string, string>>({})
   const [mounting, setMounting] = useState(false)
+  const loggedIn = Boolean(getToken())
 
   const load = async () => {
     setLoading(true)
@@ -53,11 +152,23 @@ export default function ContentDetail() {
     try {
       const data = await api.getDetail(ref)
       setDetail(data)
+      const codes = [data.card?.region_code, data.content?.region_code].filter(
+        (v, i, arr): v is string => !!v && arr.indexOf(v) === i,
+      )
+      for (const code of codes) {
+        void api
+          .listDict('region', undefined, code)
+          .then((res) => {
+            const hit = (res.items ?? []).find((x) => x.code === code)
+            if (hit?.name) setRegionNames((prev) => ({ ...prev, [code]: hit.name }))
+          })
+          .catch(() => undefined)
+      }
       const kind = data.content?.kind
       if (getToken()) {
         try {
           const me = await api.me()
-          setMyUserId(me.user_id)
+          setMyUserId(me.id)
         } catch {
           setMyUserId('')
         }
@@ -178,11 +289,25 @@ export default function ContentDetail() {
     }
   }
 
+  const publisherRef = detail?.card?.user_id
+    ? `user:${detail.card.user_id}`
+    : detail?.owner?.user_id
+      ? `user:${detail.owner.user_id}`
+      : ''
+  const openPublisher = () => {
+    const owner = detail?.owner
+    if (!owner?.user_id) return
+    const idType = detail?.card?.identity_type ?? owner.identity_type
+    const ref = `${idType === 2 ? 'org' : 'user'}:${owner.user_id}`
+    void Taro.navigateTo({ url: `/pages/card/index?ref=${encodeURIComponent(ref)}` })
+  }
+
   // 联系Ta：会员权益（揭示手机号）；非会员引导开通。
   const revealContact = async () => {
     try {
       await ensureLogin()
-      const res = await api.contactOf(ref)
+      const targetRef = publisherRef || ref
+      const res = await api.contactOf(targetRef)
       setPhone(res.phone)
       setContactOpen(true)
     } catch (e) {
@@ -196,10 +321,28 @@ export default function ContentDetail() {
     }
   }
 
+  const callPhone = async () => {
+    const number = String(phone || '').replace(/[^\d+]/g, '')
+    if (!number) {
+      Taro.showToast({ title: '暂无可拨打的联系电话', icon: 'none' })
+      return
+    }
+    try {
+      await Taro.makePhoneCall({ phoneNumber: number })
+    } catch {
+      /* 用户取消拨号 */
+    }
+  }
+
   const openSession = async () => {
+    if (!publisherRef) {
+      Taro.showToast({ title: '无法识别发布者，暂不能发消息', icon: 'none' })
+      return
+    }
     try {
       await ensureLogin()
-      const res = await api.ensureSession(ref)
+      // 单聊只接受 user:<id>；不能把 content.<kind>:<id> 当会话目标。
+      const res = await api.ensureSession(publisherRef)
       const title = detail?.card?.name ?? String(detail?.content?.title ?? '会话')
       Taro.navigateTo({
         url: `/pages/msg/chat?session=${encodeURIComponent(res.session.id)}&peer=${encodeURIComponent(title)}`,
@@ -215,7 +358,7 @@ export default function ContentDetail() {
 
   if (!detail) {
     return (
-      <View className="page">
+      <View className={`page ${fontClass()}`}>
         <StateView loading={loading} error={error} onRetry={() => void load()} />
       </View>
     )
@@ -224,31 +367,51 @@ export default function ContentDetail() {
   const card = detail.card
   const content = detail.content
   const title = card?.name ?? String(content?.title ?? '未命名')
+  const typeName = card ? (card.identity_type === 2 ? '企业/机构详情' : '个人详情') : (KIND_TITLE[detail.type] ?? KIND_TITLE[`content.${detail.type}`] ?? '详情')
   const signupEnded = !!content && SIGNUP_KINDS.has(content.kind) && isPast(content.fields?.end_at)
   const isOwner = !!content && !!myUserId && detail.owner?.user_id === myUserId
+  const fields = content?.fields ?? {}
+  const ordered = content ? (KIND_SECTIONS[content.kind] ?? []) : []
+  const orderedKeys = new Set(ordered.map(([k]) => k))
+
+  const typeGlyph = content ? (KIND_GLYPH[content.kind] ?? content.kind.slice(0, 1)) : '猫'
 
   return (
-    <View className="page">
-      <View className="detail-head">
-        <Text className="detail-head__title">{title}</Text>
-        <Text className="detail-head__type">
-          {card ? (card.identity_type === 2 ? '企业/机构' : '个人') : detail.type}
-          {card?.region_code ? ` · ${card.region_code}` : ''}
-          {content?.region_code ? ` · ${content.region_code}` : ''}
-        </Text>
-        {detail.badges && detail.badges.length > 0 ? (
-          <View className="detail-badges">
-            {detail.badges.map((b) => (
-              <Text key={b.code} className="tag tag--verified">
-                {b.label}
-              </Text>
-            ))}
-            {detail.member ? (
-              <Text className="tag tag--member">{LEVEL_LABEL[detail.member.level] ?? '会员'}</Text>
-            ) : null}
-          </View>
-        ) : null}
+    <View className={`page content-detail ${fontClass()}`}>
+      <View className="cd-hero">
+        <View className={`cd-hero__avatar cd-hero__avatar--${content?.kind ?? 'default'}`}>
+          <Text>{typeGlyph}</Text>
+        </View>
+        <View className="cd-hero__body">
+          <Text className="cd-hero__title">{title}</Text>
+          <Text className="cd-hero__meta">
+            {typeName}
+            {card?.region_code ? ` · ${regionNames[card.region_code] || card.region_code}` : ''}
+            {content?.region_code ? ` · ${regionNames[content.region_code] || content.region_code}` : ''}
+          </Text>
+          {detail.owner?.name ? (
+            <Text className="cd-hero__owner" onClick={openPublisher}>
+              发布方：{detail.owner.name} ›
+            </Text>
+          ) : null}
+        </View>
       </View>
+      {detail.badges && detail.badges.length > 0 ? (
+        <View className="detail-badges cd-badges">
+          {detail.badges.map((b) => (
+            <Text key={b.code} className="tag tag--verified">
+              {b.label}
+            </Text>
+          ))}
+          {detail.member ? (
+            <Text className="tag tag--member">{LEVEL_LABEL[detail.member.level] ?? '会员'}</Text>
+          ) : null}
+        </View>
+      ) : null}
+
+      {detail.owner ? <OwnerSummary owner={detail.owner} onOpen={openPublisher} /> : null}
+
+      {content ? <ContentMedia fields={fields} kind={content.kind} cover={content.cover_file_id} /> : null}
 
       {detail.from_circle ? (
         <View className="detail-block" style={{ background: '#f6f8ff', borderRadius: '12px', padding: '16px' }}>
@@ -307,8 +470,21 @@ export default function ContentDetail() {
 
       {content ? (
         <>
-          {content.region_code ? <Block title="区域">{content.region_code}</Block> : null}
-          {SIGNUP_KINDS.has(content.kind) ? (
+          {content.summary ? <Block title="摘要">{content.summary}</Block> : null}
+          {!loggedIn ? (
+            <View className="detail-lock">
+              <Text className="detail-lock__title">登录后查看完整资料</Text>
+              <Text className="detail-lock__desc">项目详情、合作需求、供给与联系方式需登录后查看。</Text>
+              <Button className="btn-primary detail-lock__btn" onClick={() => void Taro.navigateTo({ url: '/pages/auth/enter' })}>
+                去登录
+              </Button>
+            </View>
+          ) : null}
+          {content.region_code ? (
+            <Block title="区域">{regionNames[content.region_code] || content.region_code}</Block>
+          ) : null}
+          {content.reject_reason ? <Block title="审核备注">{content.reject_reason}</Block> : null}
+          {loggedIn && SIGNUP_KINDS.has(content.kind) ? (
             <View className="detail-block">
               <Text className="detail-block__title">活动信息</Text>
               <Text className="detail-block__body">{timedInfo(content.fields ?? {})}</Text>
@@ -345,27 +521,64 @@ export default function ContentDetail() {
               ) : null}
             </View>
           ) : null}
-          {Object.entries(content.fields ?? {})
-            .filter(([k]) => !HIDDEN_FIELDS.has(k) && (!SIGNUP_KINDS.has(content.kind) || !TIMED_KEYS.has(k)))
+
+          {ordered.map(([k, label]) =>
+            fields[k] !== undefined && fields[k] !== '' && !MEDIA_KEYS.has(k) ? (
+              <Block key={k} title={label}>
+                {formatField(k, fields[k])}
+              </Block>
+            ) : null,
+          )}
+
+          {Object.entries(fields)
+            .filter(
+              ([k]) =>
+                !HIDDEN_FIELDS.has(k) &&
+                !orderedKeys.has(k) &&
+                !MEDIA_KEYS.has(k) &&
+                (!SIGNUP_KINDS.has(content.kind) || !TIMED_KEYS.has(k)),
+            )
             .map(([k, v]) => (
               <Block key={k} title={FIELD_LABELS[k] ?? k}>
                 {formatField(k, v)}
               </Block>
             ))}
           <PolicyGate
-            allowed={!(content.member_gate && content.member_gate.length > 0)}
+            allowed={!loggedIn || !(content.member_gate && content.member_gate.length > 0)}
             reason="member.required"
             unlockText="去开通"
             onUnlock={() => Taro.navigateTo({ url: '/pages/member/open' })}
           >
             <View />
           </PolicyGate>
-          {isOwner ? (
+          {loggedIn ? (
             <Button className="btn-secondary" loading={mounting} style={{ marginTop: '20px' }} onClick={() => void mountToCircle()}>
-              挂载到我的圈子
+              {isOwner ? '挂载到我的圈子' : '申请挂载到我的圈子'}
             </Button>
           ) : null}
-          {detail.owner ? <Block title="发布方">{detail.owner.name}</Block> : null}
+          {isOwner && content.status === 2 ? (
+            <Button
+              className="btn-primary"
+              style={{ marginTop: '16px' }}
+              onClick={async () => {
+                const r = await Taro.showModal({
+                  title: '重新上架',
+                  content: '将恢复修改前已审核通过的内容并重新展示。',
+                  confirmText: '恢复上架',
+                })
+                if (!r.confirm) return
+                try {
+                  await api.restoreContent(content.id)
+                  Taro.showToast({ title: '已提交恢复审核', icon: 'success' })
+                  setTimeout(() => Taro.navigateBack(), 600)
+                } catch {
+                  Taro.showToast({ title: '暂无可恢复内容', icon: 'none' })
+                }
+              }}
+            >
+              重新上架（修改前内容）
+            </Button>
+          ) : null}
         </>
       ) : null}
 
@@ -388,7 +601,10 @@ export default function ContentDetail() {
         <View className="auth-mask">
           <View className="auth-modal">
             <Text className="auth-modal__title">联系方式</Text>
-            <Text className="auth-modal__row">{phone ? phone : '对方暂未配置联系方式'}</Text>
+            <Text className="auth-modal__row auth-modal__phone" onClick={() => void callPhone()}>
+              {phone ? phone : '对方暂未配置联系方式'}
+            </Text>
+            {phone ? <Text className="form-field__label">点击号码可直接拨打</Text> : null}
             <View className="auth-modal__actions">
               <Button className="btn-secondary auth-modal__btn" onClick={() => setContactOpen(false)}>
                 关闭
@@ -401,6 +617,113 @@ export default function ContentDetail() {
         </View>
       ) : null}
     </View>
+  )
+}
+
+function OwnerSummary({ owner, onOpen }: { owner: NonNullable<DetailData['owner']>; onOpen: () => void }) {
+  const avatarURL = useMediaURL(owner.avatar_file_id || '')
+  const company = [owner.company, owner.job_title].filter(Boolean).join(' · ')
+  return (
+    <View className="cd-owner" onClick={onOpen}>
+      <View className="cd-owner__head">
+        {avatarURL ? <Image className="cd-owner__avatar" src={avatarURL} mode="aspectFill" /> : null}
+        <View className="cd-owner__body">
+          <Text className="cd-owner__name">{owner.name || '平台用户'}</Text>
+          {company ? <Text className="cd-owner__sub">{company}</Text> : null}
+          {owner.association ? <Text className="cd-owner__assoc">{owner.association}</Text> : null}
+        </View>
+      </View>
+      {(owner.industry_codes?.length ?? 0) + (owner.need_codes?.length ?? 0) + (owner.offer_codes?.length ?? 0) > 0 ? (
+        <View className="cd-owner__tags">
+          {owner.industry_codes && owner.industry_codes.length > 0 ? (
+            <View className="cd-owner__group">
+              <Text className="cd-owner__lab cd-owner__lab--industry">行业：</Text>
+              {owner.industry_codes.slice(0, 3).map((c) => (
+                <DictText key={`i-${c}`} dimension="industry" code={c} />
+              ))}
+            </View>
+          ) : null}
+          {owner.offer_codes && owner.offer_codes.length > 0 ? (
+            <View className="cd-owner__group">
+              <Text className="cd-owner__lab cd-owner__lab--offer">供：</Text>
+              {owner.offer_codes.slice(0, 2).map((c) => (
+                <DictText key={`o-${c}`} dimension="cooperation_supply" code={c} />
+              ))}
+            </View>
+          ) : null}
+          {owner.need_codes && owner.need_codes.length > 0 ? (
+            <View className="cd-owner__group">
+              <Text className="cd-owner__lab cd-owner__lab--need">需：</Text>
+              {owner.need_codes.slice(0, 2).map((c) => (
+                <DictText key={`n-${c}`} dimension="cooperation_demand" code={c} />
+              ))}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+      {owner.advantage_field || owner.identity_tag ? (
+        <View className="cd-owner__tags">
+          {owner.advantage_field ? (
+            <View className="cd-owner__group">
+              <Text className="cd-owner__lab cd-owner__lab--advantage">优势：</Text>
+              <Text className="cd-owner__value">{owner.advantage_field}</Text>
+            </View>
+          ) : null}
+          {owner.identity_tag ? (
+            <View className="cd-owner__group">
+              <Text className="cd-owner__lab cd-owner__lab--identity">身份：</Text>
+              <Text className="cd-owner__value">{owner.identity_tag}</Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
+function ContentMedia({ fields, kind, cover }: { fields: Record<string, unknown>; kind: string; cover?: string }) {
+  const [urls, setUrls] = useState<string[]>([])
+  const raw: string[] = []
+  for (const key of ['image_file_ids', 'carousel_file_ids']) {
+    const v = fields[key]
+    if (Array.isArray(v)) raw.push(...v.map((x) => String(x)))
+  }
+  if (raw.length === 0 && fields.poster_file_id) raw.push(String(fields.poster_file_id))
+  if (raw.length === 0 && fields.cover_file_id) raw.push(String(fields.cover_file_id))
+  if (raw.length === 0 && cover) raw.push(String(cover))
+  const key = raw.join(',')
+  useEffect(() => {
+    let alive = true
+    if (raw.length === 0) {
+      setUrls([])
+      return
+    }
+    void mediaURLs(raw.slice(0, 6)).then((list) => {
+      if (alive) setUrls(list.filter((u): u is string => Boolean(u)))
+    })
+    return () => {
+      alive = false
+    }
+  }, [key])
+  if (urls.length === 0) return null
+  const preview = (current: string) => {
+    void Taro.previewImage({ current, urls })
+  }
+  if (urls.length === 1) {
+    return (
+      <View className={`detail-media detail-media--${kind}`}>
+        <Image className="detail-media__img" src={urls[0]} mode="aspectFill" onClick={() => preview(urls[0])} />
+      </View>
+    )
+  }
+  return (
+    <Swiper className="detail-media__swiper" circular indicatorDots autoplay={false}>
+      {urls.map((u) => (
+        <SwiperItem key={u}>
+          <Image className="detail-media__img" src={u} mode="aspectFill" onClick={() => preview(u)} />
+        </SwiperItem>
+      ))}
+    </Swiper>
   )
 }
 
@@ -421,12 +744,30 @@ function fmtTime(v: unknown): string {
   return v.slice(0, 16).replace('T', ' ')
 }
 
-function formatField(key: string, v: unknown): string {
+function formatField(key: string, v: unknown): ReactNode {
+  const dimension = DICT_FIELD[key]
+  if (dimension) {
+    if (Array.isArray(v) && v.length > 0) {
+      return (
+        <View className="chips">
+          {v.map((c) => (
+            <DictText key={String(c)} dimension={dimension} code={String(c)} />
+          ))}
+        </View>
+      )
+    }
+    if (typeof v === 'string' && v) return <DictText dimension={dimension} code={v} />
+  }
   if (key === 'amount_wan') return `${String(v)} 万`
   if (key === 'carousel_file_ids' && Array.isArray(v)) return v.length > 0 ? `已上传 ${v.length} 张图片` : '未上传'
   if (typeof v === 'string' || typeof v === 'number') return String(v)
   if (Array.isArray(v)) return v.join('、')
   return JSON.stringify(v)
+}
+
+function DictText({ dimension, code }: { dimension: string; code: string }) {
+  const name = useDictName(dimension, code)
+  return <Text className="chip chip--tag">{name || code}</Text>
 }
 
 function isPast(v: unknown): boolean {

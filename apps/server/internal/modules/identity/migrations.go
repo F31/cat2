@@ -56,6 +56,28 @@ CREATE TABLE IF NOT EXISTS idn_sms_code (
 	created_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- 短信发送台账（先落库再发送；失败由 identity.sms_dispatch 补偿）
+CREATE TABLE IF NOT EXISTS idn_sms_message (
+	id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	phone_hmac bytea NOT NULL,
+	phone_enc bytea,                               -- 密文手机号（补偿重发用；不存明文）
+	scene varchar(16) NOT NULL DEFAULT 'login',   -- login/rebind/notice
+	template_id varchar(64) NOT NULL DEFAULT '',
+	status smallint NOT NULL DEFAULT 0,            -- 0待发/1发送中/2已受理/3待重试/4死信/5已送达
+	attempts smallint NOT NULL DEFAULT 0,
+	provider_msg varchar(128) NOT NULL DEFAULT '',
+	error_code varchar(96) NOT NULL DEFAULT '',
+	next_retry_at timestamptz NOT NULL DEFAULT now(),
+	sent_at timestamptz,
+	delivered_at timestamptz,
+	ip inet,
+	created_at timestamptz NOT NULL DEFAULT now(),
+	updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_idn_sms_due ON idn_sms_message(status, next_retry_at);
+CREATE INDEX IF NOT EXISTS idx_idn_sms_phone ON idn_sms_message(phone_hmac, created_at);
+CREATE INDEX IF NOT EXISTS idx_idn_sms_ip ON idn_sms_message(ip, created_at);
+
 CREATE TABLE IF NOT EXISTS idn_deactivation_log (
 	id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 	user_id bigint NOT NULL,

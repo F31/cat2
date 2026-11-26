@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	neturl "net/url"
@@ -140,7 +141,115 @@ func (h *testApp) doH(method, path, token string, body any, headers map[string]s
 }
 
 func randPhone() string {
-	return fmt.Sprintf("13%09d", rand.New(rand.NewSource(time.Now().UnixNano())).Intn(1_000_000_000))
+	// 顶层 rand 在 Go 1.20+ 自动随机播种且并发安全；不要用 time.Now().UnixNano() 做种子
+	// （Windows 时钟粒度粗，连续调用会拿到同一秒级种子 → 同号 → 用例互相污染）。
+	return fmt.Sprintf("13%09d", rand.Intn(1_000_000_000))
+}
+
+// 名片保存：契约里的文件 ID 是字符串（小程序上传后拿到的也是字符串），服务端须能按字符串解析。
+func TestIntegrationCardUpdateAcceptsStringIDs(t *testing.T) {
+	h := newTestApp(t)
+	_, tok := loginUser(t, h)
+
+	const avatarID = "1234567890123456789"
+	status, env := h.do(http.MethodPut, "/api/mp/v1/cards/me", tok, map[string]any{
+		"name": "张三", "subject_type_code": "person", "avatar_file_id": avatarID,
+		"region_code": "310000", "industry_codes": []string{"A01"},
+	})
+	if status != http.StatusOK || env.Code != 0 {
+		t.Fatalf("字符串 avatar_file_id 应可保存: %d %+v", status, env)
+	}
+	var card struct {
+		AvatarFileID string `json:"avatar_file_id"`
+	}
+	_ = json.Unmarshal(env.Data, &card)
+	if card.AvatarFileID != avatarID {
+		t.Fatalf("头像应回显为字符串: %+v", card)
+	}
+
+	// 资质材料同样是字符串数组；传数组可保存，省略该字段不应报错（也不能清空已有值）。
+	status, env = h.do(http.MethodPut, "/api/mp/v1/cards/me", tok, map[string]any{
+		"name": "张三", "subject_type_code": "person", "avatar_file_id": avatarID,
+		"region_code": "310000", "industry_codes": []string{"A01"},
+		"qualification_file_ids": []string{"111", "222"},
+	})
+	if status != http.StatusOK || env.Code != 0 {
+		t.Fatalf("字符串 qualification_file_ids 应可保存: %d %+v", status, env)
+	}
+	if status, env := h.do(http.MethodPut, "/api/mp/v1/cards/me", tok, map[string]any{
+		"name": "张三", "subject_type_code": "person", "avatar_file_id": avatarID,
+	}); status != http.StatusOK || env.Code != 0 {
+		t.Fatalf("省略资质字段应可保存: %d %+v", status, env)
+	}
+}
+
+// 登录态「全部」：候选之外也要带出已审核内容（回归：游客看得到、登录后内容“消失”）。
+func TestIntegrationFeedAllIncludesContent(t *testing.T) {
+	h := newTestApp(t)
+	_, adminTok := loginAdmin(t, h)
+	ownerID, _ := loginUser(t, h)
+	_, aTok := loginUser(t, h)
+	_, bTok := loginUser(t, h)
+	_, cTok := loginUser(t, h)
+	_, dTok := loginUser(t, h)
+
+	// A 的候选池由 B/C/D 组成（同区域同行业，确保 pool ≥3，不触发 AllActiveDocs 兜底）
+	setCard(t, h, aTok, "张三", "310000", []string{"A01"}, []string{"N1"}, []string{"O1"})
+	setCard(t, h, bTok, "李四", "310000", []string{"A01"}, []string{"O1"}, []string{"N1"})
+	setCard(t, h, cTok, "王五", "310000", []string{"A01"}, []string{"N2"}, []string{"O1"})
+	setCard(t, h, dTok, "赵六", "310000", []string{"A01"}, []string{"N1"}, []string{"O2"})
+	relayAll(t, h)
+	refreshCandidates(t, h)
+
+	// 内容用不同区域/行业，保证不进 A 的候选池（否则测不出“合并”这条路径）
+	_, env := h.do(http.MethodPost, "/api/admin/v1/products", adminTok, map[string]any{
+		"owner_id": fmt.Sprintf("%d", ownerID), "title": "北京钣金产能合作",
+		"region_code": "110000", "industry_codes": []string{"B01"},
+		"need_codes": []string{}, "offer_codes": []string{},
+		"fields": map[string]any{
+			"target_customers": "政府", "target_channels": "代理渠道",
+			"core_strength": "技术优势", "key_points": "关键点", "intro": "产品简介",
+			"carousel_file_ids": []string{},
+		},
+	})
+	var created struct {
+		ID int64 `json:"id,string"`
+	}
+	_ = json.Unmarshal(env.Data, &created)
+	if created.ID == 0 {
+		t.Fatalf("产品入库失败: %+v", env)
+	}
+	if s, e := h.do(http.MethodPost, fmt.Sprintf("/api/admin/v1/contents/%d/review", created.ID), adminTok,
+		map[string]any{"approve": true}); s != http.StatusOK || e.Code != 0 {
+		t.Fatalf("审核通过失败: %d %+v", s, e)
+	}
+
+	status, env := h.do(http.MethodGet, "/api/mp/v1/feed", aTok, nil)
+	if status != http.StatusOK || env.Code != 0 {
+		t.Fatalf("feed 失败: %d %+v", status, env)
+	}
+	var feed struct {
+		Items []struct {
+			Ref string `json:"ref"`
+		} `json:"items"`
+	}
+	_ = json.Unmarshal(env.Data, &feed)
+	want := fmt.Sprintf("content.product:%d", created.ID)
+	foundContent, foundPeople := false, false
+	for _, it := range feed.Items {
+		if it.Ref == want {
+			foundContent = true
+		}
+		if strings.HasPrefix(it.Ref, "user:") || strings.HasPrefix(it.Ref, "org:") {
+			foundPeople = true
+		}
+	}
+	if !foundPeople {
+		t.Fatalf("「全部」应仍包含匹配候选: %+v", feed.Items)
+	}
+	if !foundContent {
+		t.Fatalf("「全部」应包含已审核内容: %+v", feed.Items)
+	}
 }
 
 // 登录 → 补全第二层画像 → 完成度 → 对外名片过滤。
@@ -716,7 +825,7 @@ func TestIntegrationAdminOpsAudited(t *testing.T) {
 	}
 	var cnt int
 	_ = h.app.Pool.QueryRow(context.Background(),
-		`SELECT count(1) FROM sys_audit WHERE action='content:content:takedown'`).Scan(&cnt)
+		`SELECT count(1) FROM sys_audit WHERE action='content:takedown'`).Scan(&cnt)
 	if cnt == 0 {
 		t.Fatal("下架应落审计")
 	}
@@ -1150,6 +1259,146 @@ func fulfillMemberOrder(t *testing.T, h *testApp, orderID int64) {
 	}
 }
 
+// 我的：返回账号 ID 与掩码手机号；昵称可自改（1–20 字，去空白）。
+func TestIntegrationMeNicknameAndPhone(t *testing.T) {
+	h := newTestApp(t)
+	phone := randPhone()
+	_, tok := loginPhone(t, h, phone)
+
+	_, env := h.do(http.MethodGet, "/api/mp/v1/users/me", tok, nil)
+	var me struct {
+		ID          string `json:"id"`
+		Nickname    string `json:"nickname"`
+		PhoneMasked string `json:"phone_masked"`
+	}
+	_ = json.Unmarshal(env.Data, &me)
+	if me.ID == "" || me.PhoneMasked == "" || strings.Contains(me.PhoneMasked, phone) {
+		t.Fatalf("应返回账号 ID 与掩码手机号: %+v", me)
+	}
+
+	status, env := h.do(http.MethodPut, "/api/mp/v1/users/me", tok, map[string]any{"nickname": " 张三丰 "})
+	if status != http.StatusOK || env.Code != 0 {
+		t.Fatalf("改昵称失败: %d %+v", status, env)
+	}
+	_ = json.Unmarshal(env.Data, &me)
+	if me.Nickname != "张三丰" {
+		t.Fatalf("昵称应去空白保存: %+v", me)
+	}
+
+	if s, e := h.do(http.MethodPut, "/api/mp/v1/users/me", tok, map[string]any{"nickname": "   "}); s != http.StatusBadRequest || e.Code != 10011 {
+		t.Fatalf("空昵称应 10011/400: %d %+v", s, e)
+	}
+}
+
+// 内容修改：本人可改；已展示内容修改后回到审核中（前台下线），后台复审通过后重新展示。
+func TestIntegrationContentUpdateResetsToReview(t *testing.T) {
+	h := newTestApp(t)
+	_, tok := loginUser(t, h)
+	_, adminTok := loginAdmin(t, h)
+
+	// 实名后才能提交发布
+	if s, e := h.do(http.MethodPost, "/api/mp/v1/certs", tok, map[string]any{
+		"cert_type": 1, "real_name": "张三", "id_card_no": "110101199003070019", "agreed": true,
+	}); s != http.StatusOK || e.Code != 0 {
+		t.Fatalf("实名失败: %d %+v", s, e)
+	}
+
+	_, env := h.do(http.MethodPost, "/api/mp/v1/contents", tok, map[string]any{
+		"kind": "project", "title": "旧标题",
+		"tagset": map[string]any{"region": "310000", "industry": []string{"A01"}},
+		"fields": map[string]any{"amount_wan": 100, "intro": "旧简介"},
+	})
+	var created struct {
+		ID int64 `json:"id,string"`
+	}
+	_ = json.Unmarshal(env.Data, &created)
+	if created.ID == 0 {
+		t.Fatalf("创建失败: %+v", env)
+	}
+	if s, e := h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/contents/%d/submit", created.ID), tok, nil); s != http.StatusOK || e.Code != 0 {
+		t.Fatalf("提交失败: %d %+v", s, e)
+	}
+
+	// 修改已展示内容 → 回到审核中
+	status, env := h.do(http.MethodPut, fmt.Sprintf("/api/mp/v1/contents/%d", created.ID), tok, map[string]any{
+		"kind": "project", "title": "新标题",
+		"tagset": map[string]any{"region": "310000", "industry": []string{"A01"}},
+		"fields": map[string]any{"amount_wan": 200, "intro": "新简介"},
+	})
+	var updated struct {
+		Status int16  `json:"status"`
+		Title  string `json:"title"`
+	}
+	_ = json.Unmarshal(env.Data, &updated)
+	if status != http.StatusOK || env.Code != 0 || updated.Status != 0 || updated.Title != "新标题" {
+		t.Fatalf("修改后应回到审核中: %d %+v", status, env)
+	}
+
+	// 审核通过 → 重新展示新标题
+	if s, e := h.do(http.MethodPost, fmt.Sprintf("/api/admin/v1/contents/%d/review", created.ID), adminTok,
+		map[string]any{"approve": true}); s != http.StatusOK || e.Code != 0 {
+		t.Fatalf("复审通过失败: %d %+v", s, e)
+	}
+	_, env = h.do(http.MethodGet, fmt.Sprintf("/api/mp/v1/contents/%d", created.ID), "", nil)
+	var got struct {
+		Status int16  `json:"status"`
+		Title  string `json:"title"`
+	}
+	_ = json.Unmarshal(env.Data, &got)
+	if got.Status != 1 || got.Title != "新标题" {
+		t.Fatalf("复审后应展示新内容: %+v", got)
+	}
+
+	// 非本人不能改
+	_, otherTok := loginUser(t, h)
+	if s, _ := h.do(http.MethodPut, fmt.Sprintf("/api/mp/v1/contents/%d", created.ID), otherTok, map[string]any{
+		"kind": "project", "title": "越权", "fields": map[string]any{"amount_wan": 1},
+	}); s != http.StatusForbidden {
+		t.Fatalf("非本人修改应 403: %d", s)
+	}
+}
+
+// 企业/机构认证账号（无个人实名）也应能发布内容：认证主体视为已核验。
+func TestIntegrationEnterpriseCertCanPublish(t *testing.T) {
+	h := newTestApp(t)
+	_, tok := loginUser(t, h)
+	_, adminTok := loginAdmin(t, h)
+
+	_, env := h.do(http.MethodPost, "/api/mp/v1/certs", tok, map[string]any{
+		"cert_type": 4, "agreed": true, "material_file_ids": []int64{1, 2},
+	})
+	var cert struct {
+		ID int64 `json:"id,string"`
+	}
+	_ = json.Unmarshal(env.Data, &cert)
+	if cert.ID == 0 {
+		t.Fatalf("企业认证提交失败: %+v", env)
+	}
+	if s, e := h.do(http.MethodPost, fmt.Sprintf("/api/admin/v1/certs/%d/review", cert.ID), adminTok,
+		map[string]any{"pass": true}); s != http.StatusOK || e.Code != 0 {
+		t.Fatalf("企业认证审核失败: %d %+v", s, e)
+	}
+
+	_, env = h.do(http.MethodPost, "/api/mp/v1/contents", tok, map[string]any{
+		"kind": "project", "title": "企业认证账号发布",
+		"tagset": map[string]any{"region": "310000", "industry": []string{"A01"}},
+		"fields": map[string]any{"amount_wan": 100, "intro": "简介"},
+	})
+	var item struct {
+		ID     int64 `json:"id,string"`
+		Status int16 `json:"status"`
+	}
+	_ = json.Unmarshal(env.Data, &item)
+	if item.ID == 0 {
+		t.Fatalf("创建失败: %+v", env)
+	}
+	status, env := h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/contents/%d/submit", item.ID), tok, nil)
+	_ = json.Unmarshal(env.Data, &item)
+	if status != http.StatusOK || env.Code != 0 || item.Status != 1 {
+		t.Fatalf("企业认证账号应可发布: %d %+v", status, env)
+	}
+}
+
 // 端到端闭环（12.4）：注册 → 补画像 → feed 有匹配 → 详情 → 开通会员 → 联系Ta 建会话 → 发消息 → 未读正确。
 func TestIntegrationClosedLoop(t *testing.T) {
 	h := newTestApp(t)
@@ -1414,6 +1663,95 @@ func TestIntegrationAdminProductLibrary(t *testing.T) {
 	}
 }
 
+// 广场内容类目直读投影：后台审核通过即出现在对应 tab，不依赖候选重算；游客同理；offset 生效。
+func TestIntegrationFeedContentTypeReadsProjection(t *testing.T) {
+	h := newTestApp(t)
+	_, adminTok := loginAdmin(t, h)
+	ownerID, _ := loginUser(t, h)
+	_, viewerTok := loginUser(t, h)
+
+	publish := func(title string) int64 {
+		_, env := h.do(http.MethodPost, "/api/admin/v1/products", adminTok, map[string]any{
+			"owner_id": fmt.Sprintf("%d", ownerID), "title": title,
+			"region_code": "310000", "industry_codes": []string{"A01"},
+			"need_codes": []string{"N1"}, "offer_codes": []string{"O1"},
+			"fields": map[string]any{
+				"target_customers": "政府", "target_channels": "代理渠道",
+				"core_strength": "技术优势", "key_points": "关键点", "intro": "产品简介",
+				"carousel_file_ids": []string{},
+			},
+		})
+		var created struct {
+			ID int64 `json:"id,string"`
+		}
+		_ = json.Unmarshal(env.Data, &created)
+		if created.ID == 0 {
+			t.Fatalf("产品入库失败: %+v", env)
+		}
+		return created.ID
+	}
+	approve := func(id int64) {
+		if status, env := h.do(http.MethodPost, fmt.Sprintf("/api/admin/v1/contents/%d/review", id), adminTok,
+			map[string]any{"approve": true}); status != http.StatusOK || env.Code != 0 {
+			t.Fatalf("审核通过失败: %d %+v", status, env)
+		}
+	}
+	feedRefs := func(tok, query string) []string {
+		status, env := h.do(http.MethodGet, "/api/mp/v1/feed"+query, tok, nil)
+		if status != http.StatusOK || env.Code != 0 {
+			t.Fatalf("feed 失败: %d %+v", status, env)
+		}
+		var feed struct {
+			Items []struct {
+				Ref string `json:"ref"`
+			} `json:"items"`
+		}
+		_ = json.Unmarshal(env.Data, &feed)
+		out := make([]string, 0, len(feed.Items))
+		for _, it := range feed.Items {
+			out = append(out, it.Ref)
+		}
+		return out
+	}
+	contains := func(list []string, want string) bool {
+		for _, x := range list {
+			if x == want {
+				return true
+			}
+		}
+		return false
+	}
+
+	firstID := publish("直读投影产品A")
+	want := fmt.Sprintf("content.product:%d", firstID)
+	// 审核前不应出现在广场内容类目
+	if contains(feedRefs(viewerTok, "?type=content.product"), want) {
+		t.Fatal("审核前不应出现在广场内容类目")
+	}
+
+	approve(firstID)
+	// 关键点：不调用 refreshCandidates，审核通过后应立即可见（登录用户）
+	if refs := feedRefs(viewerTok, "?type=content.product"); !contains(refs, want) {
+		t.Fatalf("审核通过后应立即出现在 content.product 分类: %+v", refs)
+	}
+	// 游客同样可见（PublicFeed 直读投影）
+	if refs := feedRefs("", "?type=content.product"); !contains(refs, want) {
+		t.Fatalf("游客也应可见内容类目: %+v", refs)
+	}
+
+	// offset 生效：第二页首条必须不同于第一页首条（此前 Search 缺 OFFSET，两页会重复）
+	secondID := publish("直读投影产品B")
+	approve(secondID)
+	page1 := feedRefs("", "?type=content.product&limit=1&offset=0")
+	page2 := feedRefs("", "?type=content.product&limit=1&offset=1")
+	if len(page1) != 1 || len(page2) != 1 {
+		t.Fatalf("偏移分页应各返回 1 条: page1=%+v page2=%+v", page1, page2)
+	}
+	if page1[0] == page2[0] {
+		t.Fatalf("offset 未生效，两页返回同一条: %+v", page1)
+	}
+}
+
 // BFF 聚合（5.8）：首屏聚合（卡片+画像进度+未读）与详情聚合。
 func TestIntegrationBFFAggregate(t *testing.T) {
 	h := newTestApp(t)
@@ -1611,9 +1949,80 @@ func TestIntegrationMediaUpload(t *testing.T) {
 	if status != http.StatusBadRequest {
 		t.Fatalf("非法类型应 400: %d %+v", status, env)
 	}
+
+	// 小程序缩略图：multipart 上传 → 取签名 URL → 无 Bearer 也能读回字节 → 篡改签名被拒
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	part, _ := mw.CreateFormFile("file", "a.png")
+	_, _ = part.Write([]byte("\x89PNG\r\n\x1a\nfake-image-bytes"))
+	_ = mw.Close()
+	req, _ := http.NewRequest(http.MethodPost, h.srv.URL+"/api/mp/v1/media/upload", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var up envelope
+	_ = json.NewDecoder(resp.Body).Decode(&up)
+	var upData struct {
+		FileID string `json:"file_id"`
+	}
+	_ = json.Unmarshal(up.Data, &upData)
+	if resp.StatusCode != http.StatusOK || upData.FileID == "" {
+		t.Fatalf("multipart 上传失败: %d %+v", resp.StatusCode, up)
+	}
+
+	_, env = h.do(http.MethodGet, "/api/mp/v1/media/"+upData.FileID, tok, nil)
+	var got struct {
+		URL       string `json:"url"`
+		ExpiresIn int    `json:"expires_in"`
+	}
+	_ = json.Unmarshal(env.Data, &got)
+	if env.Code != 0 || got.URL == "" || got.ExpiresIn <= 0 {
+		t.Fatalf("取图片地址失败: %+v", env)
+	}
+	rawURL := h.srv.URL + "/api/mp/v1" + got.URL
+	rawResp, err := http.Get(rawURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawBody, _ := io.ReadAll(rawResp.Body)
+	rawResp.Body.Close()
+	if rawResp.StatusCode != http.StatusOK || len(rawBody) == 0 {
+		t.Fatalf("签名 URL 应可直接读取: %d", rawResp.StatusCode)
+	}
+	badResp, err := http.Get(strings.Replace(rawURL, "sig=", "sig=bad", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	badResp.Body.Close()
+	if badResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("篡改签名应 403: %d", badResp.StatusCode)
+	}
 }
 
 // 猫立方空间与成员（p3 §1）：创建/邀请加入/移除不可重进/转让/退出/档位上限。
+// 猫蜜未实名：返回 130015（与创建者未实名的 130003 区分），避免小程序把创建者误送实名页。
+func TestIntegrationCubeHoneyNotRealname(t *testing.T) {
+	h := newTestApp(t)
+	_, leaderTok := loginUser(t, h)
+	honeyID, _ := loginUser(t, h)
+
+	if s, env := h.do(http.MethodPost, "/api/mp/v1/certs", leaderTok, map[string]any{
+		"cert_type": 1, "real_name": "张三", "id_card_no": "110101199003070019", "agreed": true,
+	}); s != http.StatusOK || env.Code != 0 {
+		t.Fatalf("创建者实名失败: %d %+v", s, env)
+	}
+	status, env := h.do(http.MethodPost, "/api/mp/v1/cubes", leaderTok, map[string]any{
+		"name": "猫蜜未实名", "honey_user_id": fmt.Sprintf("%d", honeyID),
+	})
+	if status != http.StatusBadRequest || env.Code != 130015 {
+		t.Fatalf("猫蜜未实名应 130015/400: %d %+v", status, env)
+	}
+}
+
 func TestIntegrationCubeSpaces(t *testing.T) {
 	h := newTestApp(t)
 	// 用固定手机号登录，便于成员变更（authz_ver 失效）后重新登录取新令牌
@@ -2458,7 +2867,7 @@ func TestIntegrationCubePlanApportion(t *testing.T) {
 	aPhone, bPhone, cPhone := randPhone(), randPhone(), randPhone()
 	_, aTok := loginPhone(t, h, aPhone)
 	bID, bTok := loginPhone(t, h, bPhone)
-	_, cTok := loginPhone(t, h, cPhone)
+	cID, cTok := loginPhone(t, h, cPhone)
 	for _, tok := range []string{aTok, bTok, cTok} {
 		if s, env := h.do(http.MethodPost, "/api/mp/v1/certs", tok, map[string]any{
 			"cert_type": 1, "real_name": "张三", "id_card_no": "110101199003070019", "agreed": true,
@@ -2556,7 +2965,7 @@ func TestIntegrationCubePlanApportion(t *testing.T) {
 		map[string]any{"group_id": fmt.Sprintf("%d", group.ID)}); s != http.StatusConflict {
 		t.Fatalf("已成团后认筹应 409: %d %+v", s, e)
 	}
-	// B 成为共建成员（role=4）
+	// B 是猫蜜：保留原角色（不被降级为共建）；C 是纯认筹人：应成为共建成员（role=4）
 	_, env = h.do(http.MethodGet, fmt.Sprintf("/api/mp/v1/cubes/%d/members", cube.ID), aTok, nil)
 	var members struct {
 		Items []struct {
@@ -2565,14 +2974,15 @@ func TestIntegrationCubePlanApportion(t *testing.T) {
 		} `json:"items"`
 	}
 	_ = json.Unmarshal(env.Data, &members)
-	found := false
+	roleOf := map[int64]int16{}
 	for _, m := range members.Items {
-		if m.UserID == bID && m.Role == 4 {
-			found = true
-		}
+		roleOf[m.UserID] = m.Role
 	}
-	if !found {
-		t.Fatalf("B 应为共建成员(role=4): %+v", members.Items)
+	if roleOf[bID] != 2 {
+		t.Fatalf("B 已是猫蜜，角色应保持 2: %+v", members.Items)
+	}
+	if roleOf[cID] != 4 {
+		t.Fatalf("C 是认筹人，应成为共建成员(role=4): %+v", members.Items)
 	}
 }
 
@@ -5348,6 +5758,16 @@ func TestIntegrationVerifyCertTypesAndOrgAdmin(t *testing.T) {
 		"cert_type": 4, "agreed": true, "material_file_ids": []int64{},
 	}); s == http.StatusOK && e.Code == 0 {
 		t.Fatal("企业认证缺材料应拒绝")
+	}
+	// 1.1) 个人企业身份缺目标组织 → 100011/400，且不再返回 "verify: ..." 内部原文
+	status, envOrg := h.do(http.MethodPost, "/api/mp/v1/certs", applicantTok, map[string]any{
+		"cert_type": 3, "agreed": true, "material_file_ids": []int64{1},
+	})
+	if status != http.StatusBadRequest || envOrg.Code != 100011 {
+		t.Fatalf("缺目标组织应 100011/400: %d %+v", status, envOrg)
+	}
+	if strings.Contains(envOrg.Message, "verify:") {
+		t.Fatalf("错误文案不应暴露内部前缀: %q", envOrg.Message)
 	}
 	// 2) 企业认证提交（平台审）→ 通过 → 授 verified 徽标 + 申请人成为组织管理员
 	_, env := h.do(http.MethodPost, "/api/mp/v1/certs", applicantTok, map[string]any{

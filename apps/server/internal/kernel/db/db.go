@@ -44,6 +44,21 @@ func (p *Pool) InTx(ctx context.Context, fn func(tx Tx) error) error {
 	return tx.Commit(ctx)
 }
 
+// CloneWithSearchPath 创建独立连接池并设置 search_path（影子表重建用）。
+func (p *Pool) CloneWithSearchPath(ctx context.Context, path string) (*Pool, error) {
+	cfg := p.Config()
+	cfg.ConnConfig.RuntimeParams["search_path"] = path
+	np, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := np.Ping(ctx); err != nil {
+		np.Close()
+		return nil, err
+	}
+	return &Pool{np}, nil
+}
+
 // AdvisoryLock 尝试获取 PG 咨询锁（scheduler 全局单活）。
 func (p *Pool) AdvisoryLock(ctx context.Context, key int64) (bool, error) {
 	var ok bool
@@ -55,4 +70,23 @@ func (p *Pool) AdvisoryLock(ctx context.Context, key int64) (bool, error) {
 func (p *Pool) AdvisoryUnlock(ctx context.Context, key int64) error {
 	_, err := p.Exec(ctx, `SELECT pg_advisory_unlock($1)`, key)
 	return err
+}
+
+// LockConn 在专用物理连接上持有咨询锁；调用方负责 Release（连接关闭即释放锁）。
+// 避免锁随连接池健康检查/连接回收而静默丢失。
+func (p *Pool) LockConn(ctx context.Context, key int64) (*pgxpool.Conn, bool, error) {
+	conn, err := p.Acquire(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	var ok bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, key).Scan(&ok); err != nil {
+		conn.Release()
+		return nil, false, err
+	}
+	if !ok {
+		conn.Release()
+		return nil, false, nil
+	}
+	return conn, true, nil
 }

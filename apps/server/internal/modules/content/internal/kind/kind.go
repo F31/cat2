@@ -26,6 +26,7 @@ type FieldDef struct {
 	Type     FieldType
 	Required bool
 	MaxLen   int  // 文本按字符数
+	MaxItems int  // codes 数组最大数量
 	Member   bool // 会员可见
 }
 
@@ -77,6 +78,18 @@ func Validate(k Kind, fields map[string]any) error {
 		if f.MaxLen > 0 {
 			if s, ok := v.(string); ok && utf8.RuneCountInString(s) > f.MaxLen {
 				return &FieldError{Field: f.Key, Msg: fmt.Sprintf("超长（≤%d字）", f.MaxLen)}
+			}
+		}
+		if f.MaxItems > 0 {
+			switch t := v.(type) {
+			case []any:
+				if len(t) > f.MaxItems {
+					return &FieldError{Field: f.Key, Msg: fmt.Sprintf("最多 %d 项", f.MaxItems)}
+				}
+			case []string:
+				if len(t) > f.MaxItems {
+					return &FieldError{Field: f.Key, Msg: fmt.Sprintf("最多 %d 项", f.MaxItems)}
+				}
 			}
 		}
 	}

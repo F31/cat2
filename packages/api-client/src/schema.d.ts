@@ -3299,6 +3299,11 @@ export interface operations {
                     phone: string;
                     code: string;
                     device?: string;
+                    /**
+                     * @description 注册身份（1个人/2组织），仅注册新用户时生效；登录老用户忽略，缺省 1
+                     * @enum {integer}
+                     */
+                    identity_type?: 1 | 2;
                 };
             };
         };

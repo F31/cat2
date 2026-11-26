@@ -1,5 +1,5 @@
 # 构建阶段（依赖经 vendor/ 入库，构建无需访问模块代理）
-FROM golang:1.26-bookworm AS build
+FROM golang:1.27-bookworm AS build
 WORKDIR /src
 COPY . .
 RUN CGO_ENABLED=0 go build -mod=vendor -o /out/catcube ./cmd/catcube && mkdir -p /out/tmp && chmod 1777 /out/tmp

@@ -16,6 +16,7 @@ var Templates = []domain.Template{
 	{Code: "content.ContentSubmitted.v1", Module: "content", EventCode: "content.ContentSubmitted.v1", TitleTpl: "内容已提交审核", ContentTpl: "「{title}」已提交，审核通过后展示。", Channels: []string{"inapp"}, ReceiverRule: "payload.owner_ref.id", Closeable: true},
 	{Code: "content.ContentPublished.v1", Module: "content", EventCode: "content.ContentPublished.v1", TitleTpl: "内容已通过审核", ContentTpl: "「{title}」已展示。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.owner_ref.id", Closeable: true},
 	{Code: "content.ContentTakenDown.v1", Module: "content", EventCode: "content.ContentTakenDown.v1", TitleTpl: "内容已下架", ContentTpl: "「{title}」已被下架：{reason}。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.owner_ref.id", Closeable: false},
+	{Code: "content.ContentRevisionRejected.v1", Module: "content", EventCode: "content.ContentRevisionRejected.v1", TitleTpl: "修改未通过审核", ContentTpl: "「{title}」的修改未通过：{reason}。你可以在内容详情中选择恢复修改前内容。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.owner_ref.id", Closeable: false},
 	{Code: "content.ContentClosed.v1", Module: "content", EventCode: "content.ContentClosed.v1", TitleTpl: "内容已关闭", ContentTpl: "「{title}」已关闭。", Channels: []string{"inapp"}, ReceiverRule: "payload.owner_ref.id", Closeable: true},
 	// trust
 	{Code: "trust.ModerationPassed.v1", Module: "trust", EventCode: "trust.ModerationPassed.v1", TitleTpl: "内容审核通过", ContentTpl: "你的内容已通过审核。", Channels: []string{"inapp"}, ReceiverRule: "payload.user_id", Closeable: false},
@@ -37,7 +38,7 @@ var Templates = []domain.Template{
 	{Code: "membership.MemberExpired.v1", Module: "membership", EventCode: "membership.MemberExpired.v1", TitleTpl: "会员已到期", ContentTpl: "会员已到期，续费继续享受权益。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.user_id", Closeable: false},
 	{Code: "membership.SubAccountChanged.v1", Module: "membership", EventCode: "membership.SubAccountChanged.v1", TitleTpl: "子账号变更", ContentTpl: "企业版子账号发生变更（{action}）。", Channels: []string{"inapp"}, ReceiverRule: "payload.sub_user_id", Closeable: true},
 	// msg
-	{Code: "msg.MessageSent.v1", Module: "msg", EventCode: "msg.MessageSent.v1", TitleTpl: "新消息", ContentTpl: "你有一条新消息。", Channels: []string{"inapp"}, ReceiverRule: "payload.sender_id", Closeable: true},
+	{Code: "msg.MessageSent.v1", Module: "msg", EventCode: "msg.MessageSent.v1", TitleTpl: "新消息", ContentTpl: "{sender_name} 给你发来新消息：{content}", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.receiver_id", Closeable: true},
 	// cube
 	{Code: "cube.CubeCreated.v1", Module: "cube", EventCode: "cube.CubeCreated.v1", TitleTpl: "猫立方已创建", ContentTpl: "「{name}」已创建，邀请伙伴加入吧。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.leader_id", Closeable: true},
 	{Code: "cube.MemberJoined.v1", Module: "cube", EventCode: "cube.MemberJoined.v1", TitleTpl: "新成员加入", ContentTpl: "有新成员加入你的猫立方。", Channels: []string{"inapp"}, ReceiverRule: "payload.operator_id", Closeable: true},

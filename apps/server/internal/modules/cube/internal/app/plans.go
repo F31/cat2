@@ -25,6 +25,12 @@ const (
 	KeyPlan1Cube   = "cube.plan.1.cube_limit"
 	KeyPlan2Cube   = "cube.plan.2.cube_limit"
 	KeyPlan3Cube   = "cube.plan.3.cube_limit"
+	KeyPlan1Create = "cube.plan.1.create_limit"
+	KeyPlan2Create = "cube.plan.2.create_limit"
+	KeyPlan3Create = "cube.plan.3.create_limit"
+	KeyPlan1Join   = "cube.plan.1.join_limit"
+	KeyPlan2Join   = "cube.plan.2.join_limit"
+	KeyPlan3Join   = "cube.plan.3.join_limit"
 	KeyPlan1Member = "cube.plan.1.member_limit"
 	KeyPlan2Member = "cube.plan.2.member_limit"
 	KeyPlan3Member = "cube.plan.3.member_limit"
@@ -35,9 +41,15 @@ var Schemas = []settings.Schema{
 	{Key: KeyPlan1Price, Type: settings.TypeFen, Default: "0", Description: "基础档价格（分，免费）"},
 	{Key: KeyPlan2Price, Type: settings.TypeFen, Default: "99900", Description: "进阶档年费（分）"},
 	{Key: KeyPlan3Price, Type: settings.TypeFen, Default: "299900", Description: "高阶档年费（分）"},
-	{Key: KeyPlan1Cube, Type: settings.TypeInt, Default: "1", Description: "基础档可加入立方数"},
-	{Key: KeyPlan2Cube, Type: settings.TypeInt, Default: "3", Description: "进阶档可加入立方数"},
-	{Key: KeyPlan3Cube, Type: settings.TypeInt, Default: "0", Description: "高阶档可加入立方数（0=不限）"},
+	{Key: KeyPlan1Cube, Type: settings.TypeInt, Default: "1", Description: "基础档可加入立方数（兼容旧配置）"},
+	{Key: KeyPlan2Cube, Type: settings.TypeInt, Default: "3", Description: "进阶档可加入立方数（兼容旧配置）"},
+	{Key: KeyPlan3Cube, Type: settings.TypeInt, Default: "0", Description: "高阶档可加入立方数（兼容旧配置，0=不限）"},
+	{Key: KeyPlan1Create, Type: settings.TypeInt, Default: "1", Description: "基础档可创建猫立方数量（0=不限）"},
+	{Key: KeyPlan2Create, Type: settings.TypeInt, Default: "3", Description: "进阶档可创建猫立方数量（0=不限）"},
+	{Key: KeyPlan3Create, Type: settings.TypeInt, Default: "0", Description: "高阶档可创建猫立方数量（0=不限）"},
+	{Key: KeyPlan1Join, Type: settings.TypeInt, Default: "1", Description: "基础档可加入猫立方数量（不含自己创建，0=不限）"},
+	{Key: KeyPlan2Join, Type: settings.TypeInt, Default: "3", Description: "进阶档可加入猫立方数量（0=不限）"},
+	{Key: KeyPlan3Join, Type: settings.TypeInt, Default: "0", Description: "高阶档可加入猫立方数量（0=不限）"},
 	{Key: KeyPlan1Member, Type: settings.TypeInt, Default: "10", Description: "基础档单立方成员上限"},
 	{Key: KeyPlan2Member, Type: settings.TypeInt, Default: "50", Description: "进阶档单立方成员上限"},
 	{Key: KeyPlan3Member, Type: settings.TypeInt, Default: "0", Description: "高阶档单立方成员上限（0=不限）"},
@@ -47,8 +59,10 @@ var Schemas = []settings.Schema{
 func (s *Service) Plans(ctx context.Context) []contract.Plan {
 	out := make([]contract.Plan, 0, 3)
 	for _, t := range domain.DefaultTiers {
+		t = s.planTier(ctx, t.Level)
 		out = append(out, contract.Plan{
-			Level: t.Level, Name: t.Name, CubeLimit: t.CubeLimit, MemberLimit: t.MemberLimit, PriceFen: t.PriceFen,
+			Level: t.Level, Name: t.Name, CubeLimit: t.CubeLimit, CreateLimit: t.CreateLimit, JoinLimit: t.JoinLimit,
+			MemberLimit: t.MemberLimit, PriceFen: t.PriceFen,
 		})
 	}
 	return out
@@ -95,6 +109,25 @@ func (s *Service) planTier(ctx context.Context, level int16) domain.PlanTier {
 		if v, ok := read(KeyPlan1Member); ok {
 			t.MemberLimit = int(v)
 		}
+	}
+	// 创建/加入分开统计（新键优先；旧 cube_limit 作为创建上限兼容）
+	var createKey, joinKey string
+	switch level {
+	case 2:
+		createKey, joinKey = KeyPlan2Create, KeyPlan2Join
+	case 3:
+		createKey, joinKey = KeyPlan3Create, KeyPlan3Join
+	default:
+		createKey, joinKey = KeyPlan1Create, KeyPlan1Join
+	}
+	if v, ok := read(createKey); ok {
+		t.CreateLimit = int(v)
+		t.CubeLimit = int(v)
+	} else {
+		t.CreateLimit = t.CubeLimit
+	}
+	if v, ok := read(joinKey); ok {
+		t.JoinLimit = int(v)
 	}
 	return t
 }
@@ -241,6 +274,7 @@ func (s *Service) HandleApportionFormed(ctx context.Context, payload []byte) err
 		InitiatorID   int64           `json:"initiator_id,string"`
 		TargetN       int             `json:"target_n"`
 		PledgedCount  int             `json:"pledged_count"`
+		PledgerIDs    []int64         `json:"pledger_ids"`
 		PriceSnapshot json.RawMessage `json:"price_snapshot"`
 	}
 	if err := json.Unmarshal(payload, &p); err != nil {
@@ -257,16 +291,37 @@ func (s *Service) HandleApportionFormed(ctx context.Context, payload []byte) err
 	_ = json.Unmarshal(p.PriceSnapshot, &snap)
 	expire := time.Now().UTC().AddDate(1, 0, 0)
 	err = s.pool.InTx(ctx, func(tx db.Tx) error {
+		seen := make(map[int64]bool)
+		add := func(uid int64) error {
+			if uid == 0 || seen[uid] {
+				return nil
+			}
+			seen[uid] = true
+			// 已是有效成员则保持原角色（避免把猫王/猫蜜降级为共建成员）
+			if m, ok, err := s.repo.GetMember(ctx, cubeID, uid); err != nil {
+				return err
+			} else if ok && m.Status != 2 {
+				return nil
+			}
+			return s.repo.AddMember(ctx, tx, int64(ids.New()), cubeID, uid, contract.RoleCoBuild, 0)
+		}
+		// 发起时快照里的成员
 		for _, idStr := range snap.MemberIDs {
 			uid, err := strconv.ParseInt(idStr, 10, 64)
 			if err != nil {
 				continue
 			}
-			if err := s.repo.AddMember(ctx, tx, int64(ids.New()), cubeID, uid, contract.RoleCoBuild, 0); err != nil {
+			if err := add(uid); err != nil {
 				return err
 			}
 		}
-		return nil
+		// 实际认筹人 + 发起人（成团后都应有共建身份）
+		for _, uid := range p.PledgerIDs {
+			if err := add(uid); err != nil {
+				return err
+			}
+		}
+		return add(p.InitiatorID)
 	})
 	if err != nil {
 		return err
@@ -387,7 +442,8 @@ func (s *Service) LinkRequests(ctx context.Context, cubeID int64) ([]LinkReq, er
 	out := make([]LinkReq, 0, len(rows))
 	for _, l := range rows {
 		out = append(out, LinkReq{ID: l.ID, CubeID: l.CubeID, ContentProjectID: l.ContentProjectID,
-			InitiatorID: l.InitiatorID, TargetRole: l.TargetRole, Status: l.Status, CreatedAt: l.CreatedAt})
+			ContentProjectTitle: l.ContentProjectTitle,
+			InitiatorID:         l.InitiatorID, TargetRole: l.TargetRole, Status: l.Status, CreatedAt: l.CreatedAt})
 	}
 	return out, nil
 }

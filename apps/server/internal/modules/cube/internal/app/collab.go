@@ -495,7 +495,8 @@ func (s *Service) platformStatus(ctx context.Context, contentID int64) string {
 
 func toProject(p infra.Project) contract.Project {
 	return contract.Project{ID: p.ID, CubeID: p.CubeID, Type: p.Type, ContentProjectID: deref(p.ContentProject),
-		Name: p.Name, RelatedRef: p.RelatedRef, RelatedCustomer: p.RelatedCustomer, LeaderID: p.LeaderID,
+		ContentProjectTitle: p.ContentProjectTitle,
+		Name:                p.Name, RelatedRef: p.RelatedRef, RelatedCustomer: p.RelatedCustomer, LeaderID: p.LeaderID,
 		Participants: p.Participants, Progress: p.Progress, TodoCount: p.TODO, Status: p.Status,
 		SourceRef: p.SourceRef, CreatedAt: p.CreatedAt}
 }

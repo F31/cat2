@@ -106,6 +106,11 @@ func RequestIDMiddleware(next http.Handler) http.Handler {
 			id = time.Now().Format("20060102150405") + "-" + itoa(seq)
 		}
 		w.Header().Set("X-Request-ID", id)
+		// API 响应禁止缓存（含个人信息/令牌相关数据），避免浏览器或中间代理留存
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Pragma", "no-cache")
+		}
 
 		// 提取上游 W3C trace context，起 server span（no-op 时不产生 span）
 		pctx := otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header))

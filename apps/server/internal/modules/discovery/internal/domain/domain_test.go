@@ -38,6 +38,12 @@ func TestIndustryAndRegionFactors(t *testing.T) {
 	if regionFactor("310000", "310000") != 1 || regionFactor("310000", "310100") != 0.5 || regionFactor("310000", "110000") != 0 {
 		t.Fatal("区域因子不符")
 	}
+	if industryFactor([]string{"01"}, []string{"011"}) != 0.8 {
+		t.Fatal("行业父子级应 0.8")
+	}
+	if regionFactor("310100", "310105") != 0.8 {
+		t.Fatal("同区县应 0.8")
+	}
 	if identityFactor(TypeUser, TypeOrg) != 1 || identityFactor(TypeUser, TypeUser) != 0.5 {
 		t.Fatal("身份因子不符")
 	}

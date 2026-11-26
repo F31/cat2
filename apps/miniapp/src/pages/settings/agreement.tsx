@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import Taro, { useRouter } from '@tarojs/taro'
 import { View, Text } from '@tarojs/components'
 import { CONSENT_VERSION } from '../../utils/agreement'
@@ -54,7 +55,7 @@ export default function Agreement() {
   const type = useRouter().params.type === 'privacy' ? 'privacy' : 'terms'
   Taro.setNavigationBarTitle({ title: type === 'privacy' ? '隐私协议' : '使用须知' })
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <View className="detail-block">
         <Text className="detail-block__body" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>
           {type === 'privacy' ? PRIVACY : TERMS}

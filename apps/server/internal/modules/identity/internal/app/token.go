@@ -2,13 +2,17 @@
 package app
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -20,13 +24,49 @@ type TokenService struct {
 	accessTTL time.Duration
 }
 
-// NewTokenService 生成开发用密钥对（生产经启动配置注入）。
-func NewTokenService() (*TokenService, error) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+// NewTokenService 使用注入的 RSA 私钥（PEM，PKCS#1/PKCS#8）；为空时生成临时密钥（仅开发）。
+// 生产必须注入同一把密钥，否则多副本之间签发的 token 互相验不过、重启即失效。
+func NewTokenService(privateKeyPEM []byte) (*TokenService, error) {
+	key, err := loadOrGenerateKey(privateKeyPEM)
 	if err != nil {
 		return nil, err
 	}
 	return &TokenService{key: key, issuer: "catcube", accessTTL: 2 * time.Hour}, nil
+}
+
+// loadOrGenerateKey 解析 PEM 私钥；未配置时生成临时密钥（开发态）。
+func loadOrGenerateKey(pemBytes []byte) (*rsa.PrivateKey, error) {
+	if len(bytes.TrimSpace(pemBytes)) == 0 {
+		return rsa.GenerateKey(rand.Reader, 2048)
+	}
+	block, _ := pem.Decode(pemBytes)
+	if block == nil {
+		return nil, fmt.Errorf("token: 私钥不是合法 PEM")
+	}
+	key, err := parseRSAPrivateKey(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	if key.N.BitLen() < 2048 {
+		return nil, fmt.Errorf("token: RSA 私钥长度不足 2048 位")
+	}
+	return key, nil
+}
+
+// parseRSAPrivateKey 兼容 PKCS#1（RSA PRIVATE KEY）与 PKCS#8（PRIVATE KEY）。
+func parseRSAPrivateKey(der []byte) (*rsa.PrivateKey, error) {
+	if k, err := x509.ParsePKCS1PrivateKey(der); err == nil {
+		return k, nil
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(der)
+	if err != nil {
+		return nil, fmt.Errorf("token: 私钥解析失败（需 PKCS#1/PKCS#8 RSA）: %w", err)
+	}
+	k, ok := parsed.(*rsa.PrivateKey)
+	if !ok {
+		return nil, fmt.Errorf("token: 私钥不是 RSA 类型")
+	}
+	return k, nil
 }
 
 // AccessTTL Access 有效期（秒数由 ExpiresIn 输出）。

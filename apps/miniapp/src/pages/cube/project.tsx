@@ -1,6 +1,7 @@
+import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow, useRouter } from '@tarojs/taro'
-import { View, Text, Button, Input } from '@tarojs/components'
+import { View, Text, Button, Input, Picker } from '@tarojs/components'
 import type { CubeLinkRequest, CubeMember, CubeProject, CubeTask, CubeResearch } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
@@ -29,6 +30,8 @@ export default function CubeProjectPage() {
   const [taskTitle, setTaskTitle] = useState('')
   const [taskAssignee, setTaskAssignee] = useState('')
   const [linkId, setLinkId] = useState('')
+  const [linkTitle, setLinkTitle] = useState('')
+  const [myProjects, setMyProjects] = useState<Array<{ id: string; title: string }>>([])
   const [rejecting, setRejecting] = useState<CubeTask | null>(null)
   const [rejectReason, setRejectReason] = useState('')
 
@@ -37,9 +40,24 @@ export default function CubeProjectPage() {
     setError(false)
     try {
       await ensureLogin()
-      const [res, ms] = await Promise.all([api.cubeProjects(id, type), api.cubeMembers(id)])
-      setProjects(res.items ?? [])
+      const [res, ms, mine] = await Promise.all([
+        api.cubeProjects(id, type),
+        api.cubeMembers(id),
+        api.myContents('project').catch(() => ({ items: [] as Record<string, unknown>[] })),
+      ])
+      const list = res.items ?? []
+      setProjects(list)
       setMembers((ms.items ?? []).filter((m) => m.status === 0))
+      setMyProjects(
+        (mine.items ?? [])
+          .filter((x) => Number(x.status) === 1)
+          .map((x) => ({ id: String(x.id), title: String(x.title || `项目 ${x.id}`) })),
+      )
+      const pid = router.params.pid
+      if (pid) {
+        const hit = list.find((p) => p.id === pid)
+        if (hit) await openProject(hit)
+      }
     } catch {
       setError(true)
     } finally {
@@ -139,13 +157,14 @@ export default function CubeProjectPage() {
 
   const requestLink = async () => {
     if (!linkId.trim()) {
-      Taro.showToast({ title: '请输入平台项目 ID', icon: 'none' })
+      Taro.showToast({ title: '请选择平台项目', icon: 'none' })
       return
     }
     try {
       const r = await api.requestCubeLink(id, linkId.trim())
       Taro.showToast({ title: r.direct ? '已关联平台项目' : '已提交引入申请', icon: 'success' })
       setLinkId('')
+      setLinkTitle('')
       if (current) void openProject(current)
     } catch {
       Taro.showToast({ title: '关联失败（无权限或项目不存在）', icon: 'none' })
@@ -173,10 +192,20 @@ export default function CubeProjectPage() {
   }
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       {!current ? (
         <StateView loading={loading} error={error} onRetry={() => void loadProjects()}>
           <View className="menu">
+            <View className="detail-block">
+              <Text className="detail-block__title">{type === 1 ? '研究项目流程' : '承接项目流程'}</Text>
+              <Text className="detail-block__body">
+                1. 新建{type === 1 ? '研究' : '承接'}项目并明确目标{'\n'}
+                2. 在项目内拆分任务、指定负责人{'\n'}
+                3. 记录研究结论或阶段进展{'\n'}
+                4. {type === 1 ? '形成决策后' : '确认合作后'}关联平台项目或提交重点客户报备{'\n'}
+                5. 完成后关闭项目并保留过程记录
+              </Text>
+            </View>
             <View className="menu__item">
               <FormField label={type === 1 ? '新建研究项目' : '新建承接项目'} value={newName} onChange={setNewName} />
               <Button className="btn-primary" size="mini" onClick={() => void create()}>
@@ -184,7 +213,7 @@ export default function CubeProjectPage() {
               </Button>
             </View>
             {projects.map((p) => (
-              <View key={p.id} className="menu__item menu__row" onClick={() => void openProject(p)}>
+              <View key={p.id} className="menu__item menu__row" onClick={() => Taro.navigateTo({ url: `/pages/cube/project-detail?id=${id}&type=${type}&pid=${p.id}` })}>
                 <Text>{p.name}</Text>
                 <Text className="row-tag">
                   {p.status === 1 ? '已关闭' : '进行中'}
@@ -201,7 +230,7 @@ export default function CubeProjectPage() {
             <Text className="detail-head__type">{current.status === 1 ? '已关闭' : '进行中'} · 进度 {current.progress}%</Text>
           </View>
           {current.source_ref ? <Text className="form-field__label">来源：{current.source_ref}</Text> : null}
-          {current.content_project_id ? <Text className="form-field__label">平台项目：{current.content_project_id}</Text> : null}
+          {current.content_project_id ? <Text className="form-field__label">平台项目：{current.content_project_title || '已关联'}</Text> : null}
           <View className="detail-actions">
             <Button className="btn-secondary" size="mini" onClick={() => void openChat()}>
               项目群
@@ -276,18 +305,41 @@ export default function CubeProjectPage() {
           <View className="detail-block">
             <Text className="detail-block__title">平台项目关联 / 引入申请</Text>
             {current.content_project_id ? (
-              <Text className="detail-block__body">已关联平台项目 {current.content_project_id}</Text>
+              <Text className="detail-block__body">已关联平台项目{current.content_project_title ? `：${current.content_project_title}` : ''}</Text>
             ) : (
               <>
-                <FormField label="平台项目 ID" value={linkId} onChange={setLinkId} placeholder="输入 content.project 的数字 ID" />
-                <Button className="btn-secondary" size="mini" onClick={() => void requestLink()}>
+                {myProjects.length > 0 ? (
+                  <View className="form-field">
+                    <View className="form-field__head"><Text className="form-field__label">选择我的平台项目</Text></View>
+                    <Picker
+                      mode="selector"
+                      range={myProjects.map((p) => p.title)}
+                      value={Math.max(0, myProjects.findIndex((p) => p.id === linkId))}
+                      onChange={(e) => {
+                        const p = myProjects[Number(e.detail.value)]
+                        if (p) {
+                          setLinkId(p.id)
+                          setLinkTitle(p.title)
+                        }
+                      }}
+                    >
+                      <View className="org-picker">
+                        <Text>{linkTitle || '选择要关联/引入的平台项目'}</Text>
+                        <Text className="org-picker__arrow">›</Text>
+                      </View>
+                    </Picker>
+                  </View>
+                ) : (
+                  <Text className="form-field__label">暂无已发布的平台项目，请先在广场发布项目后再关联。</Text>
+                )}
+                <Button className="btn-secondary" size="mini" disabled={!linkId} onClick={() => void requestLink()}>
                   关联 / 申请引入
                 </Button>
               </>
             )}
             {links.map((l) => (
               <View key={l.id} className="menu__row" style={{ padding: '8px 0' }}>
-                <Text>引入申请 {l.content_project_id} · {l.status === 0 ? '待确认' : l.status === 1 ? '已同意' : '已拒绝'}</Text>
+                <Text>引入申请：{l.content_project_title || '平台项目'} · {l.status === 0 ? '待确认' : l.status === 1 ? '已同意' : '已拒绝'}</Text>
                 {l.status === 0 ? (
                   <View className="menu__row-extra">
                     <Text className="row-action" onClick={() => void decideLink(l, false)}>拒绝</Text>

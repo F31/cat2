@@ -34,7 +34,6 @@ func defaultAdminMenus() []menu.Item {
 		content("content.contents", "content.review", "内容列表", "/contents", "content", 1),
 		content("content.products", "", "产品库", "/products", "content", 3),
 		content("trust.reviews", "content.review", "审核队列", "/reviews", "trust", 2),
-		content("verify.certs", "content.review", "认证审核", "/verify-certs", "verify", 3),
 		content("verify.badges", "content.review", "认证标识", "/badges", "verify", 4),
 		content("content.base", "", "内容配置", "/m/content/base", "content", 2),
 		content("dict.taxonomy", "content.base", "主体类型与选项", "/dict", "dict", 1),
@@ -56,7 +55,10 @@ func defaultAdminMenus() []menu.Item {
 		operation("ops.membership_pricing", "operation.channel", "会员价格", "/membership-pricing", "ops", 4),
 		operation("operation.orgs", "", "组织管理", "/organizations", "ops", 2),
 		operation("membership.members", "", "会员管理", "/members", "ops", 3),
-		operation("operation.tools", "", "运营工具", "/m/operation/tools", "ops", 4),
+		operation("verify.center", "", "猫平方认证", "/m/verify/center", "verify", 5),
+		operation("verify.personal", "verify.center", "个人认证", "/verify-personal", "verify", 1),
+		operation("verify.org", "verify.center", "组织认证", "/verify-org-cert", "verify", 2),
+		operation("operation.tools", "", "运营工具", "/m/operation/tools", "ops", 6),
 		operation("ops.governance", "operation.tools", "代操作", "/governance", "ops", 1),
 		operation("ai.prompts", "operation.tools", "AI 提示词与用量", "/ai-prompts", "ai", 2),
 
@@ -69,6 +71,8 @@ func defaultAdminMenus() []menu.Item {
 		system("ops.sms_settings", "system.config", "短信网关", "/sms-settings", "ops", 2),
 		system("ops.ai_gateway_settings", "system.config", "AI 网关", "/ai-gateway-settings", "ops", 3),
 		system("system.miniapp", "system.config", "小程序设置", "/miniapp-settings", "ops", 4),
+		system("ops.ocr_settings", "system.config", "OCR 接入", "/ocr-settings", "ops", 5),
+		system("ops.feedback", "system.ops", "用户反馈", "/feedback", "ops", 5),
 		system("system.ops", "", "运维工具", "/m/system/ops", "ops", 3),
 		system("ops.audits", "system.ops", "日志审计", "/audits", "ops", 1),
 		system("ops.feature_flags", "system.ops", "特性开关", "/feature-flags", "ops", 2),
@@ -79,13 +83,15 @@ func defaultAdminMenus() []menu.Item {
 		switch items[i].Key {
 		case "ops.rbac":
 			items[i].RequiredPerm = "ops:rbac:manage"
-		case "ops.system_settings", "ops.sms_settings", "ops.ai_gateway_settings", "ops.feature_flags", "ops.channel_settings", "ops.membership_pricing":
+		case "ops.system_settings", "ops.sms_settings", "ops.ai_gateway_settings", "ops.feature_flags", "ops.feedback", "ops.channel_settings", "ops.membership_pricing":
 			items[i].RequiredPerm = "ops:settings:read"
 		case "system.miniapp":
 			items[i].SuperOnly = true
+		case "ops.ocr_settings":
+			items[i].SuperOnly = true
 		case "operation.orgs":
 			items[i].RequiredPerm = "governance:org:manage"
-		case "verify.certs":
+		case "verify.certs", "verify.realname", "verify.qualification", "verify.person_org", "verify.institution", "verify.enterprise", "verify.personal", "verify.org":
 			items[i].RequiredPerm = "verify:cert:review"
 		case "verify.badges":
 			items[i].RequiredPerm = "verify:badge:set"
@@ -111,7 +117,7 @@ func seedAdminMenus(ctx context.Context, pool *db.Pool) error {
 	// 结构迁移：为已知页面补齐二级分类 parent（已有运营调整的排序/标签保留）。
 	parentOf := map[string]string{
 		"content.contents": "content.review", "trust.reviews": "content.review",
-		"verify.certs": "content.review", "verify.badges": "content.review",
+		"verify.certs": "verify.personal", "verify.badges": "content.review",
 		"dict.taxonomy": "content.base", "profile.templates": "content.base",
 		"channel.operators": "operation.channel", "channel.settlements": "operation.channel",
 		"ops.channel_settings": "operation.channel", "ops.membership_pricing": "operation.channel",
@@ -125,6 +131,29 @@ func seedAdminMenus(ctx context.Context, pool *db.Pool) error {
 		if _, err := pool.Exec(ctx, `UPDATE sys_admin_menu SET parent_key=$2 WHERE key=$1`, key, parent); err != nil {
 			return err
 		}
+	}
+	// 认证审核迁入「运营管理 → 猫平方认证 → 个人认证 → 实名认证」。
+	// 认证菜单收敛：个人认证/组织认证作为两个页签入口，不再保留三级子菜单。
+	if _, err := pool.Exec(ctx, `
+		DELETE FROM sys_admin_menu WHERE key IN
+			('verify.certs','verify.realname','verify.qualification','verify.person_org','verify.institution','verify.enterprise')`); err != nil {
+		return err
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE sys_admin_menu SET label='个人认证', path='/verify-personal',
+			group_key='operation', group_label='运营管理', group_order=5,
+			parent_key='verify.center', item_order=1, module='verify',
+			required_perm='verify:cert:review'
+		WHERE key='verify.personal'`); err != nil {
+		return err
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE sys_admin_menu SET label='组织认证', path='/verify-org-cert',
+			group_key='operation', group_label='运营管理', group_order=5,
+			parent_key='verify.center', item_order=2, module='verify',
+			required_perm='verify:cert:review'
+		WHERE key='verify.org'`); err != nil {
+		return err
 	}
 	// 一级「圈子与立方」更名为「广场」。
 	if _, err := pool.Exec(ctx, `UPDATE sys_admin_menu SET group_label='广场' WHERE group_key='collab'`); err != nil {
@@ -171,5 +200,14 @@ func seedAdminMenus(ctx context.Context, pool *db.Pool) error {
 		WHERE key IN ('ops.system_settings','ops.sms_settings','ops.ai_gateway_settings','system.miniapp')`); err != nil {
 		return err
 	}
-	return menu.New(pool).Seed(ctx, defaultAdminMenus())
+	if err := menu.New(pool).Seed(ctx, defaultAdminMenus()); err != nil {
+		return err
+	}
+	// 用户反馈归入「运维工具」（历史库已种在系统配置下，启动时纠正）。
+	if _, err := pool.Exec(ctx, `
+		UPDATE sys_admin_menu SET parent_key='system.ops', item_order=5
+		 WHERE key='ops.feedback'`); err != nil {
+		return err
+	}
+	return nil
 }

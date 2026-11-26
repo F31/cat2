@@ -11,11 +11,13 @@ import (
 
 // 事件 Topic。
 const (
-	EventContentSubmitted = "content.ContentSubmitted.v1"
-	EventContentPublished = "content.ContentPublished.v1"
-	EventContentTakenDown = "content.ContentTakenDown.v1"
-	EventContentClosed    = "content.ContentClosed.v1"
-	EventSignupCreated    = "content.SignupCreated.v1"
+	EventContentSubmitted        = "content.ContentSubmitted.v1"
+	EventContentPublished        = "content.ContentPublished.v1"
+	EventContentTakenDown        = "content.ContentTakenDown.v1"
+	EventContentRevisionPending  = "content.ContentRevisionPending.v1"
+	EventContentRevisionRejected = "content.ContentRevisionRejected.v1"
+	EventContentClosed           = "content.ContentClosed.v1"
+	EventSignupCreated           = "content.SignupCreated.v1"
 )
 
 // SignupPayload 活动/会议报名事件（供圈子「报名即入圈」等订阅方使用）。
@@ -33,6 +35,8 @@ type ContentPayload struct {
 	Kind             string              `json:"kind"`
 	OwnerRef         OwnerRef            `json:"owner_ref"`
 	Title            string              `json:"title"`
+	Summary          string              `json:"summary,omitempty"`
+	Meta             map[string]string   `json:"meta,omitempty"`
 	CoverFileID      int64               `json:"cover_file_id,string,omitempty"`
 	RegionCode       string              `json:"region_code,omitempty"`
 	TagSet           dictcontract.TagSet `json:"tagset"`

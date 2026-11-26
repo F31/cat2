@@ -4,12 +4,17 @@ package media
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"catcube/internal/kernel/db"
@@ -29,11 +34,21 @@ type Module struct {
 	pool     *db.Pool
 	storage  ports.Storage
 	authUser func(ctx context.Context, token string) (int64, error)
+	// signKey 小程序侧图片读取链接的签名密钥（<Image> 无法带 Authorization 头，改用短时签名 URL）。
+	signKey []byte
+	// urlLimit 防止单账号批量枚举文件 ID 取签名 URL；窗口内计数。
+	urlMu    sync.Mutex
+	urlLimit map[int64]*urlWindow
+}
+
+type urlWindow struct {
+	start time.Time
+	count int
 }
 
 // New 构造媒体模块；authUser 由装配根注入，避免共享层直接依赖高阶 identity 模块。
-func New(pool *db.Pool, storage ports.Storage, authUser func(ctx context.Context, token string) (int64, error)) *Module {
-	return &Module{pool: pool, storage: storage, authUser: authUser}
+func New(pool *db.Pool, storage ports.Storage, authUser func(ctx context.Context, token string) (int64, error), signKey []byte) *Module {
+	return &Module{pool: pool, storage: storage, authUser: authUser, signKey: signKey, urlLimit: make(map[int64]*urlWindow)}
 }
 
 func (m *Module) Name() string        { return "media" }
@@ -43,8 +58,11 @@ func (m *Module) DependsOn() []string { return nil }
 // Register 注册上传接口与孤儿清理任务。
 func (m *Module) Register(r *module.Registry) error {
 	r.Routes = append(r.Routes,
-		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/media/uploads", Handler: m.handleUpload},
+		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/media/uploads", Handler: m.auth(m.handleUpload)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/media/upload", Handler: m.auth(m.handleUserUpload)},
+		// 小程序展示：先取短时签名 URL，再由 <Image> 直接加载（<Image> 不支持自定义请求头）
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/media/{id}", Handler: m.auth(m.handleUserURL)},
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/media/{id}/raw", Handler: m.handleUserRaw},
 		// 后台：组织资质等材料上传与访问（运营管理）
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/media/uploads", Handler: m.handleAdminUpload, Admin: true},
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/media/upload", Handler: m.handleAdminMultipartUpload, Admin: true},
@@ -141,17 +159,42 @@ func (m *Module) Bind(ctx context.Context, fileID int64, ownerRef string) error 
 	if err != nil {
 		return err
 	}
-	_, err = m.pool.Exec(ctx,
-		`UPDATE med_file SET ref_count=ref_count+1, owner_ref=$2::jsonb WHERE id=$1`, fileID, raw)
-	return err
+	tag, err := m.pool.Exec(ctx,
+		`UPDATE med_file SET ref_count=ref_count+1, status=1, owner_ref=$2::jsonb
+		 WHERE id=$1 AND (owner_ref IS NULL OR owner_ref->>'ref'=$3)`, fileID, raw, ownerRef)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("media: 文件不属于当前主体")
+	}
+	return nil
 }
 
-// Unbind 引用计数 -1，归零置孤儿待清理。
-func (m *Module) Unbind(ctx context.Context, fileID int64, _ string) error {
+// Own 设置私有材料归属，不改变引用计数。
+func (m *Module) Own(ctx context.Context, fileID int64, ownerRef string) error {
+	raw, err := json.Marshal(map[string]string{"ref": ownerRef})
+	if err != nil {
+		return err
+	}
+	tag, err := m.pool.Exec(ctx,
+		`UPDATE med_file SET owner_ref=$2::jsonb
+		 WHERE id=$1 AND (owner_ref IS NULL OR owner_ref->>'ref'=$3)`, fileID, raw, ownerRef)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("media: 文件不属于当前主体")
+	}
+	return nil
+}
+
+// Unbind 引用计数 -1，归零置孤儿待清理；只允许原绑定主体解绑。
+func (m *Module) Unbind(ctx context.Context, fileID int64, ownerRef string) error {
 	_, err := m.pool.Exec(ctx,
 		`UPDATE med_file SET ref_count=ref_count-1,
 			status=CASE WHEN ref_count-1<=0 THEN 0 ELSE status END
-		 WHERE id=$1 AND ref_count>0`, fileID)
+		 WHERE id=$1 AND ref_count>0 AND (owner_ref IS NULL OR owner_ref->>'ref'=$2)`, fileID, ownerRef)
 	return err
 }
 
@@ -219,6 +262,101 @@ func (m *Module) BlobExists(ctx context.Context, fileID int64) bool {
 	return err == nil && n > 0
 }
 
+// 小程序图片 URL 有效期（<Image> 加载期间够用；过期由前端重新申请）。
+const userMediaURLTTL = 10 * time.Minute
+
+func (m *Module) signMediaURL(fileID, exp int64) string {
+	mac := hmac.New(sha256.New, m.signKey)
+	_, _ = fmt.Fprintf(mac, "%d|%d", fileID, exp)
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func (m *Module) verifyMediaURL(fileID, exp int64, sig string) bool {
+	if sig == "" || time.Now().Unix() > exp {
+		return false
+	}
+	return hmac.Equal([]byte(sig), []byte(m.signMediaURL(fileID, exp)))
+}
+
+// handleUserURL 取图片短时访问地址（登录态接口；返回可被 <Image> 直接加载的签名 URL）。
+func (m *Module) handleUserURL(w http.ResponseWriter, req *http.Request) {
+	id, err := strconv.ParseInt(req.PathValue("id"), 10, 64)
+	if err != nil || id == 0 {
+		writeMediaErr(w, http.StatusBadRequest, 1, "参数错误")
+		return
+	}
+	if !m.allowURL(mediaUserID(req)) {
+		writeMediaErr(w, http.StatusTooManyRequests, 429, "请求过于频繁")
+		return
+	}
+	var ownerRef *string
+	if err := m.pool.QueryRow(req.Context(), `SELECT owner_ref->>'ref' FROM med_file WHERE id=$1`, id).Scan(&ownerRef); err != nil {
+		writeMediaErr(w, http.StatusNotFound, 404, "文件不存在")
+		return
+	}
+	// 已绑定到 user:<id> 的私有文件（资质、证件材料等）只允许本人取 URL。
+	if ownerRef != nil && strings.HasPrefix(*ownerRef, "user:") {
+		ownerID, _ := strconv.ParseInt(strings.TrimPrefix(*ownerRef, "user:"), 10, 64)
+		if ownerID == 0 || ownerID != mediaUserID(req) {
+			slog.Warn("media private access denied", "viewer", mediaUserID(req), "owner", ownerID, "file_id", id)
+			writeMediaErr(w, http.StatusForbidden, 403, "无权访问该文件")
+			return
+		}
+		slog.Info("media private access", "viewer", mediaUserID(req), "file_id", id)
+	}
+	exp := time.Now().Add(userMediaURLTTL).Unix()
+	writeMediaData(w, map[string]any{
+		"url":        fmt.Sprintf("/media/%d/raw?exp=%d&sig=%s", id, exp, m.signMediaURL(id, exp)),
+		"expires_in": int(userMediaURLTTL.Seconds()),
+	})
+}
+
+// handleUserRaw 校验签名后输出图片字节（无 Bearer：供 <Image> 直接加载）。
+func (m *Module) handleUserRaw(w http.ResponseWriter, req *http.Request) {
+	id, err := strconv.ParseInt(req.PathValue("id"), 10, 64)
+	exp, perr := strconv.ParseInt(req.URL.Query().Get("exp"), 10, 64)
+	if err != nil || id == 0 || perr != nil || !m.verifyMediaURL(id, exp, req.URL.Query().Get("sig")) {
+		writeMediaErr(w, http.StatusForbidden, 403, "链接已失效")
+		return
+	}
+	mime, data, err := m.readFile(req.Context(), id)
+	if err != nil {
+		writeMediaErr(w, http.StatusNotFound, 404, "文件不存在")
+		return
+	}
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	_, _ = io.Copy(w, bytes.NewReader(data))
+}
+
+// readFile 读文件：优先本地落库（med_blob），否则回源对象存储。
+func (m *Module) readFile(ctx context.Context, fileID int64) (string, []byte, error) {
+	if mime, data, err := m.Raw(ctx, fileID); err == nil {
+		return mime, data, nil
+	}
+	var mime, bucket, key string
+	if err := m.pool.QueryRow(ctx, `SELECT mime, bucket, object_key FROM med_file WHERE id=$1`, fileID).
+		Scan(&mime, &bucket, &key); err != nil {
+		return "", nil, err
+	}
+	if m.storage == nil {
+		return "", nil, fmt.Errorf("media: 文件不存在")
+	}
+	rc, err := m.storage.Open(ctx, bucket, key)
+	if err != nil {
+		return "", nil, err
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(io.LimitReader(rc, maxSizeBytes+1))
+	if err != nil {
+		return "", nil, err
+	}
+	if int64(len(data)) > maxSizeBytes {
+		return "", nil, fmt.Errorf("media: 文件过大")
+	}
+	return mime, data, nil
+}
+
 func (m *Module) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		h := req.Header.Get("Authorization")
@@ -230,12 +368,37 @@ func (m *Module) auth(next http.HandlerFunc) http.HandlerFunc {
 			writeMediaErr(w, http.StatusUnauthorized, 2, "未登录")
 			return
 		}
-		if _, err := m.authUser(req.Context(), strings.TrimPrefix(h, "Bearer ")); err != nil {
+		uid, err := m.authUser(req.Context(), strings.TrimPrefix(h, "Bearer "))
+		if err != nil || uid <= 0 {
 			writeMediaErr(w, http.StatusUnauthorized, 2, "登录已失效")
 			return
 		}
-		next(w, req)
+		next(w, req.WithContext(context.WithValue(req.Context(), mediaUserKey{}, uid)))
 	}
+}
+
+type mediaUserKey struct{}
+
+func mediaUserID(req *http.Request) int64 {
+	v, _ := req.Context().Value(mediaUserKey{}).(int64)
+	return v
+}
+
+// allowURL 单账号每分钟最多取 120 个签名 URL，降低批量枚举风险。
+func (m *Module) allowURL(uid int64) bool {
+	m.urlMu.Lock()
+	defer m.urlMu.Unlock()
+	now := time.Now()
+	w := m.urlLimit[uid]
+	if w == nil || now.Sub(w.start) >= time.Minute {
+		m.urlLimit[uid] = &urlWindow{start: now, count: 1}
+		return true
+	}
+	if w.count >= 120 {
+		return false
+	}
+	w.count++
+	return true
 }
 
 func (m *Module) handleUserUpload(w http.ResponseWriter, req *http.Request) {

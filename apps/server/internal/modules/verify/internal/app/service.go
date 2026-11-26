@@ -3,8 +3,10 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"catcube/internal/kernel/db"
@@ -17,6 +19,7 @@ import (
 	"catcube/internal/modules/verify/internal/infra"
 	"catcube/internal/ports"
 	"catcube/internal/shared/entityref"
+	mediacontract "catcube/internal/shared/media/contract"
 	"catcube/pkg/ids"
 	"catcube/pkg/mask"
 )
@@ -29,6 +32,7 @@ type Repo interface {
 	InsertPending(ctx context.Context, tx db.Tx, c infra.Cert, reviewerType int16, extra []byte) error
 	DecideCert(ctx context.Context, tx db.Tx, id, reviewerID int64, status int16, reason string) (bool, error)
 	PendingCerts(ctx context.Context, reviewerType int16, orgID int64, limit int) ([]infra.Cert, error)
+	AdminCerts(ctx context.Context, certType, status int16, limit int) ([]infra.Cert, error)
 	InsertAffiliation(ctx context.Context, tx db.Tx, a infra.Affiliation) error
 	GetAffiliation(ctx context.Context, id int64) (infra.Affiliation, error)
 	GetAffiliationByUserOrg(ctx context.Context, userID, orgID int64) (infra.Affiliation, error)
@@ -47,6 +51,7 @@ type Repo interface {
 	OrgAdminsOf(ctx context.Context, orgID int64) ([]infra.OrgAdmin, error)
 	ActiveOrgAdmin(ctx context.Context, orgID, userID int64) (bool, error)
 	LatestRealname(ctx context.Context, userID int64) (infra.Cert, error)
+	LatestApprovedRealname(ctx context.Context, userID int64) (infra.Cert, error)
 	LatestApprovedRealnames(ctx context.Context, userIDs []int64) ([]infra.Cert, error)
 	CertsOf(ctx context.Context, userID int64) ([]infra.Cert, error)
 	GrantBadge(ctx context.Context, tx db.Tx, subjectType string, subjectID int64, code string) error
@@ -65,6 +70,9 @@ type Options struct {
 	Identity     idcontract.Facade
 	Encrypt      *sensitive.Encryptor
 	ManualReview bool
+	Media        mediacontract.Facade
+	OCR          ports.OCR
+	OCRReject    bool
 }
 
 // Service 认证应用服务。
@@ -77,12 +85,15 @@ type Service struct {
 	enc          *sensitive.Encryptor
 	engine       *statemachine.Engine
 	manualReview bool
+	media        mediacontract.Facade
+	ocr          ports.OCR
+	ocrReject    bool
 }
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, verify: o.Verify,
 		identity: o.Identity, enc: o.Encrypt, engine: statemachine.NewEngine(nil),
-		manualReview: o.ManualReview}
+		manualReview: o.ManualReview, media: o.Media, ocr: o.OCR, ocrReject: o.OCRReject}
 }
 
 // Certify 提交认证（一期仅实名）：状态机校验 → 二要素实时核验 → 落库/授标/发事件 → 回写 identity。
@@ -201,10 +212,17 @@ func (s *Service) certifyManual(ctx context.Context, userID int64, in contract.C
 	if len(in.MaterialFileIDs) != 2 {
 		return contract.Cert{}, ErrIDCardMaterials
 	}
+	// 姓名变更会由 profile 重置实名状态（0）；此时允许已通过用户重新提交认证。
+	realnameReset := false
+	if brief, berr := s.identity.UserBrief(ctx, userID); berr == nil {
+		realnameReset = brief.RealnameStatus != 1
+	}
 	if latest, err := s.repo.LatestRealname(ctx, userID); err == nil {
 		switch latest.Status {
 		case contract.CertApproved:
-			return contract.Cert{}, domain.ErrAlreadyVerified
+			if !realnameReset {
+				return contract.Cert{}, domain.ErrAlreadyVerified
+			}
 		case contract.CertPending:
 			return contract.Cert{}, ErrCertPending
 		}
@@ -227,16 +245,96 @@ func (s *Service) certifyManual(ctx context.Context, userID int64, in contract.C
 		RealNameEnc: nameEnc, IDNoEnc: idEnc, MaterialIDs: in.MaterialFileIDs,
 		Status: contract.CertPending,
 	}
+	extra := map[string]string{}
+	for k, v := range in.Extra {
+		extra[k] = v
+	}
+	if s.ocr != nil && s.media != nil && len(in.MaterialFileIDs) > 0 {
+		ocrExtra, mismatch := s.precheckIDCard(ctx, in.MaterialFileIDs[0], in.RealName, in.IDCardNo)
+		for k, v := range ocrExtra {
+			extra[k] = v
+		}
+		if mismatch && s.ocrReject {
+			return contract.Cert{}, ErrIDCardMismatch
+		}
+	}
+	if len(extra) > 0 {
+		rec.Extra = extra
+	}
 	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
 		return s.repo.Insert(ctx, tx, rec)
 	}); err != nil {
 		return contract.Cert{}, err
+	}
+	// 身份证/资质材料属于用户私有文件：记录归属，公开媒体接口不能越权读取。
+	if s.media != nil {
+		for _, id := range in.MaterialFileIDs {
+			_ = s.media.Own(ctx, id, fmt.Sprintf("user:%d", userID))
+		}
 	}
 	// 审核中：identity 先回到未实名（不授予权益），审核通过后再置为已实名。
 	if err := s.identity.MarkRealname(ctx, userID, 0); err != nil {
 		return contract.Cert{}, err
 	}
 	return toContract(rec), nil
+}
+
+// precheckIDCard 对身份证正面做 OCR 预检：姓名/证件号一致性 + 质量警告。
+// 只写比对结果与质量标记，不落 OCR 姓名/证件号明文。
+func (s *Service) precheckIDCard(ctx context.Context, fileID int64, realName, idNo string) (map[string]string, bool) {
+	extra := map[string]string{"ocr_status": "error"}
+	_, data, err := s.media.Raw(ctx, fileID)
+	if err != nil || len(data) == 0 {
+		slog.Warn("verify OCR: 读取身份证图片失败", "err", err)
+		return extra, false
+	}
+	res, err := s.ocr.Recognize(ctx, ports.OCRRequest{
+		ImageBase64: base64.StdEncoding.EncodeToString(data),
+		CardSide:    "FRONT",
+		Purpose:     "cert",
+	})
+	if err != nil {
+		if errors.Is(err, ports.ErrOCRDisabled) {
+			return nil, false
+		}
+		slog.Warn("verify OCR: 识别失败", "err", err)
+		return extra, false
+	}
+	ocrName := normalizeName(res.Fields["name"])
+	ocrID := strings.ToUpper(strings.TrimSpace(res.Fields["id_card_no"]))
+	if ocrName == "" || ocrID == "" {
+		slog.Warn("verify OCR: 未识别到姓名/证件号")
+		return extra, false
+	}
+	nameMatch := ocrName == normalizeName(realName)
+	idMatch := ocrID == strings.ToUpper(strings.TrimSpace(idNo))
+	status := "match"
+	if !nameMatch || !idMatch {
+		status = "mismatch"
+	}
+	extra["ocr_status"] = status
+	extra["ocr_name_match"] = boolText(nameMatch)
+	extra["ocr_id_match"] = boolText(idMatch)
+	if q := res.Fields["quality"]; q != "" {
+		extra["ocr_quality"] = q
+	}
+	if w := res.Fields["warnings"]; w != "" {
+		extra["ocr_warnings"] = w
+	}
+	slog.Info("verify OCR 预检完成", "status", status, "name_match", nameMatch, "id_match", idMatch,
+		"quality", extra["ocr_quality"])
+	return extra, !nameMatch || !idMatch
+}
+
+func normalizeName(s string) string {
+	return strings.ReplaceAll(strings.TrimSpace(s), " ", "")
+}
+
+func boolText(v bool) string {
+	if v {
+		return "true"
+	}
+	return "false"
 }
 
 // CertsOf 认证记录。
@@ -285,7 +383,7 @@ func (s *Service) RealnameDetail(ctx context.Context, certID int64) (contract.Re
 	}
 	out := contract.RealnameDetail{
 		CertID: c.ID, UserID: c.UserID, MaterialFileIDs: c.MaterialIDs,
-		Status: c.Status, SubmittedAt: c.SubmitterAt,
+		Status: c.Status, SubmittedAt: c.SubmitterAt, Extra: c.Extra,
 	}
 	if s.enc != nil {
 		if raw, derr := s.enc.Decrypt(c.RealNameEnc); derr == nil {
@@ -344,6 +442,22 @@ func (s *Service) IsRealname(ctx context.Context, userID int64) (bool, error) {
 		return false, err
 	}
 	return c.Status == contract.CertApproved, nil
+}
+
+// CurrentRealName 最近一条已通过实名的真实姓名；无记录或未通过返回空串。
+func (s *Service) CurrentRealName(ctx context.Context, userID int64) (string, error) {
+	c, err := s.repo.LatestApprovedRealname(ctx, userID)
+	if errors.Is(err, infra.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil || s.enc == nil {
+		return "", nil
+	}
+	raw, err := s.enc.Decrypt(c.RealNameEnc)
+	if err != nil {
+		return "", nil
+	}
+	return strings.TrimSpace(string(raw)), nil
 }
 
 // Extract 实现 trust.ReviewSubjectProvider（认证材料，一期实名无材料）。

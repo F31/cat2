@@ -44,6 +44,18 @@ func (r *Repo) Resolve(ctx context.Context, code string) (contract.Option, error
 	return o, err
 }
 
+// UpdateOption 后台编辑字典选项（名称/排序/启用状态）。
+func (r *Repo) UpdateOption(ctx context.Context, code, label string, sort int, enabled bool) error {
+	status := 0
+	if enabled {
+		status = 1
+	}
+	_, err := r.pool.Exec(ctx,
+		`UPDATE dct_taxonomy_option SET label=$2, sort=$3, status=$4, updated_at=now() WHERE code=$1`,
+		code, label, sort, status)
+	return err
+}
+
 // FieldDefs 字段池。
 func (r *Repo) FieldDefs(ctx context.Context) ([]contract.FieldDef, error) {
 	rows, err := r.pool.Query(ctx, `SELECT field, label, value_type FROM dct_field_def ORDER BY field`)

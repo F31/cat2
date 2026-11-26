@@ -14,14 +14,23 @@ const (
 
 // ReviewTask 审核任务（统一队列）。
 type ReviewTask struct {
-	ID          int64  `json:"id,string"`
-	Source      int16  `json:"source"`
-	SubjectType string `json:"subject_type"`
-	SubjectID   int64  `json:"subject_id,string"`
-	RiskLevel   int16  `json:"risk_level"`
-	Status      int16  `json:"status"` // 0待审/1通过/2驳回/3已关闭
-	Reason      string `json:"reason,omitempty"`
-	SLAOverdue  bool   `json:"sla_overdue"`
+	ID           int64  `json:"id,string"`
+	Source       int16  `json:"source"`
+	SubjectType  string `json:"subject_type"`
+	SubjectID    int64  `json:"subject_id,string"`
+	SubjectTitle string `json:"subject_title,omitempty"`
+	RiskLevel    int16  `json:"risk_level"`
+	Status       int16  `json:"status"` // 0待审/1通过/2驳回/3已关闭
+	Reason       string `json:"reason,omitempty"`
+	SLAOverdue   bool   `json:"sla_overdue"`
+}
+
+// ReviewDetail 审核任务详情（对象素材 + 归属人）。
+type ReviewDetail struct {
+	Task         ReviewTask `json:"task"`
+	Text         string     `json:"text,omitempty"`
+	ImageFileIDs []string   `json:"image_file_ids,omitempty"`
+	OwnerID      int64      `json:"owner_id,string,omitempty"`
 }
 
 // Verdict 复核结论。
@@ -68,6 +77,8 @@ type Facade interface {
 	ResolveReview(ctx context.Context, taskID, reviewerID int64, confirmed bool, reason string) (Verdict, error)
 	// ReviewQueue 待审队列（按 SLA 到期排序）。
 	ReviewQueue(ctx context.Context, limit int) ([]ReviewTask, error)
+	// ReviewDetail 审核任务详情（任务 + 对象文本/图片 + 归属人）。
+	ReviewDetail(ctx context.Context, taskID int64) (ReviewDetail, error)
 	// ViolationPoints 累计违规分。
 	ViolationPoints(ctx context.Context, userID int64) (int, error)
 	// SLAMetrics 队列指标。

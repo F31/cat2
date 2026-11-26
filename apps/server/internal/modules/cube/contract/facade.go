@@ -109,21 +109,22 @@ type InviteTicket struct {
 
 // Project 立方内项目（引用 + 本地状态）。
 type Project struct {
-	ID               int64     `json:"id,string"`
-	CubeID           int64     `json:"cube_id,string"`
-	Type             int16     `json:"type"` // 1研究/2承接
-	ContentProjectID int64     `json:"content_project_id,string,omitempty"`
-	Name             string    `json:"name"`
-	RelatedRef       string    `json:"related_ref,omitempty"`
-	RelatedCustomer  string    `json:"related_customer,omitempty"`
-	LeaderID         int64     `json:"leader_id,string"`
-	Participants     []string  `json:"participants"`
-	Progress         int16     `json:"progress"`
-	TodoCount        int       `json:"todo_count"`
-	Status           int16     `json:"status"` // 0进行中/1已关闭
-	SourceRef        string    `json:"source_ref,omitempty"`
-	PlatformStatus   string    `json:"platform_status,omitempty"` // active/taken_down（平台项目下架显示）
-	CreatedAt        time.Time `json:"created_at"`
+	ID                  int64     `json:"id,string"`
+	CubeID              int64     `json:"cube_id,string"`
+	Type                int16     `json:"type"` // 1研究/2承接
+	ContentProjectID    int64     `json:"content_project_id,string,omitempty"`
+	ContentProjectTitle string    `json:"content_project_title,omitempty"`
+	Name                string    `json:"name"`
+	RelatedRef          string    `json:"related_ref,omitempty"`
+	RelatedCustomer     string    `json:"related_customer,omitempty"`
+	LeaderID            int64     `json:"leader_id,string"`
+	Participants        []string  `json:"participants"`
+	Progress            int16     `json:"progress"`
+	TodoCount           int       `json:"todo_count"`
+	Status              int16     `json:"status"` // 0进行中/1已关闭
+	SourceRef           string    `json:"source_ref,omitempty"`
+	PlatformStatus      string    `json:"platform_status,omitempty"` // active/taken_down（平台项目下架显示）
+	CreatedAt           time.Time `json:"created_at"`
 }
 
 // Task 任务（四态；project_id=0 表示内部工作安排）。
@@ -264,19 +265,30 @@ type Plan struct {
 	Level       int16  `json:"level"`
 	Name        string `json:"name"`
 	CubeLimit   int    `json:"cube_limit"`
+	CreateLimit int    `json:"create_limit"`
+	JoinLimit   int    `json:"join_limit"`
 	MemberLimit int    `json:"member_limit"`
 	PriceFen    int64  `json:"price_fen"`
 }
 
+// CubeQuota 用户创建/加入猫立方的独立配额。
+type CubeQuota struct {
+	Created     int `json:"created"`
+	Joined      int `json:"joined"`
+	CreateLimit int `json:"create_limit"`
+	JoinLimit   int `json:"join_limit"`
+}
+
 // LinkReq 平台项目引入申请。
 type LinkReq struct {
-	ID               int64     `json:"id,string"`
-	CubeID           int64     `json:"cube_id,string"`
-	ContentProjectID int64     `json:"content_project_id,string"`
-	InitiatorID      int64     `json:"initiator_id,string"`
-	TargetRole       int16     `json:"target_role"` // 1 项目方确认 / 2 猫蜜确认
-	Status           int16     `json:"status"`      // 0 待确认 / 1 已同意 / 2 已拒绝
-	CreatedAt        time.Time `json:"created_at"`
+	ID                  int64     `json:"id,string"`
+	CubeID              int64     `json:"cube_id,string"`
+	ContentProjectID    int64     `json:"content_project_id,string"`
+	ContentProjectTitle string    `json:"content_project_title,omitempty"`
+	InitiatorID         int64     `json:"initiator_id,string"`
+	TargetRole          int16     `json:"target_role"` // 1 项目方确认 / 2 猫蜜确认
+	Status              int16     `json:"status"`      // 0 待确认 / 1 已同意 / 2 已拒绝
+	CreatedAt           time.Time `json:"created_at"`
 }
 
 // Apportion 分摊组。

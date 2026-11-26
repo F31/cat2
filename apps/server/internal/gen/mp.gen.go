@@ -237,6 +237,24 @@ func (e AiPublishDraftJSONBodyKind) Valid() bool {
 	}
 }
 
+// Defines values for PhoneLoginJSONBodyIdentityType.
+const (
+	PhoneLoginJSONBodyIdentityTypeN1 PhoneLoginJSONBodyIdentityType = 1
+	PhoneLoginJSONBodyIdentityTypeN2 PhoneLoginJSONBodyIdentityType = 2
+)
+
+// Valid indicates whether the value is a known member of the PhoneLoginJSONBodyIdentityType enum.
+func (e PhoneLoginJSONBodyIdentityType) Valid() bool {
+	switch e {
+	case PhoneLoginJSONBodyIdentityTypeN1:
+		return true
+	case PhoneLoginJSONBodyIdentityTypeN2:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WechatLoginJSONBodyIdentityType.
 const (
 	WechatLoginJSONBodyIdentityTypeN1 WechatLoginJSONBodyIdentityType = 1
@@ -1563,13 +1581,19 @@ type AiSearchJSONBody struct {
 type PhoneLoginJSONBody struct {
 	Code   string  `json:"code"`
 	Device *string `json:"device,omitempty"`
-	Phone  string  `json:"phone"`
+
+	// IdentityType 注册身份（1个人/2组织），仅注册新用户时生效；登录老用户忽略，缺省 1
+	IdentityType *PhoneLoginJSONBodyIdentityType `json:"identity_type,omitempty"`
+	Phone        string                          `json:"phone"`
 }
 
 // PhoneLoginParams defines parameters for PhoneLogin.
 type PhoneLoginParams struct {
 	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
+
+// PhoneLoginJSONBodyIdentityType defines parameters for PhoneLogin.
+type PhoneLoginJSONBodyIdentityType int
 
 // SendPhoneCodeJSONBody defines parameters for SendPhoneCode.
 type SendPhoneCodeJSONBody struct {

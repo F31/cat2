@@ -8,6 +8,7 @@ export default function Dashboard() {
   const [core, setCore] = useState<Record<string, number>>({})
   const [groups, setGroups] = useState<Record<string, Record<string, number>>>({})
   const [funnel, setFunnel] = useState<Array<{ key: string; label: string; users: number; conversion: number }>>([])
+  const [match, setMatch] = useState<{ impressions: number; unique_users: number; unique_refs: number; clicks: number; ctr: number; buckets?: Array<{ bucket: number; impressions: number; clicks: number; ctr: number }> } | null>(null)
 
   useEffect(() => {
     adminApi
@@ -24,6 +25,10 @@ export default function Dashboard() {
     adminApi
       .dashboardFunnel(7)
       .then((r) => setFunnel(r.steps ?? []))
+      .catch(() => undefined)
+    adminApi
+      .discoveryMetrics()
+      .then(setMatch)
       .catch(() => undefined)
   }, [])
 
@@ -47,6 +52,51 @@ export default function Dashboard() {
             <Statistic title="平均复核耗时（秒）" value={metrics?.avg_review_seconds ?? 0} />
           </Card>
         </Col>
+      </Row>
+      <Row gutter={16} style={{ marginTop: 16 }}>
+        <Col span={8}>
+          <Card>
+            <Statistic title="24h 匹配曝光" value={match?.impressions ?? 0} />
+          </Card>
+        </Col>
+        <Col span={8}>
+          <Card>
+            <Statistic title="24h 曝光用户" value={match?.unique_users ?? 0} />
+          </Card>
+        </Col>
+        <Col span={8}>
+          <Card>
+            <Statistic title="24h 曝光对象" value={match?.unique_refs ?? 0} />
+          </Card>
+        </Col>
+      </Row>
+      <Row gutter={16} style={{ marginTop: 16 }}>
+        <Col span={12}>
+          <Card>
+            <Statistic title="24h 匹配点击" value={match?.clicks ?? 0} />
+          </Card>
+        </Col>
+        <Col span={12}>
+          <Card>
+            <Statistic title="24h 匹配 CTR" value={((match?.ctr ?? 0) * 100).toFixed(2)} suffix="%" />
+          </Card>
+        </Col>
+      </Row>
+      <Row gutter={16} style={{ marginTop: 16 }}>
+        {[0, 1].map((bucket) => {
+          const b = match?.buckets?.find((x) => x.bucket === bucket)
+          return (
+            <Col span={12} key={bucket}>
+              <Card>
+                <Statistic
+                  title={`${bucket === 0 ? '对照组' : '实验组'} CTR`}
+                  value={((b?.ctr ?? 0) * 100).toFixed(2)}
+                  suffix={`% · 曝光 ${b?.impressions ?? 0} · 点击 ${b?.clicks ?? 0}`}
+                />
+              </Card>
+            </Col>
+          )
+        })}
       </Row>
       <Row gutter={16} style={{ marginTop: 16 }}>
         <Col span={6}>

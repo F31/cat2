@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -36,6 +37,7 @@ type Deps struct {
 	Encryptor      *sensitive.Encryptor
 	EntityRegistry *entityref.Registry
 	Audit          *audit.Recorder
+	RealName       app.RealNameProvider
 }
 
 // Module profile 模块。
@@ -52,14 +54,27 @@ func (m *Module) Rank() module.Rank   { return module.RankR1 }
 func (m *Module) DependsOn() []string { return []string{"dict", "media", "identity"} }
 
 // Register 注册路由、事件订阅与扩展点。
+func (m *Module) handleIdentityTypeChanged(ctx context.Context, e eventbus.Event) error {
+	var p struct {
+		UserID       int64 `json:"user_id,string"`
+		IdentityType int16 `json:"identity_type"`
+	}
+	if err := json.Unmarshal(e.Payload, &p); err != nil || p.UserID == 0 || (p.IdentityType != 1 && p.IdentityType != 2) {
+		return nil
+	}
+	return m.svc.SyncIdentityType(ctx, p.UserID, p.IdentityType)
+}
+
 func (m *Module) Register(r *module.Registry) error {
 	m.store = infra.NewStore(m.deps.Pool)
 	m.svc = app.New(app.Options{
 		Repo: m.store, Pool: m.deps.Pool, Bus: m.deps.Bus, Media: m.deps.Media,
 		Dict: m.deps.Dict, Identity: m.deps.Identity, Encrypt: m.deps.Encryptor,
+		RealName: m.deps.RealName,
 	})
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cards/me", Handler: m.auth(m.handleGetMe)},
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cards/me/contact", Handler: m.auth(m.handleMyContact)},
 		module.Route{Method: http.MethodPut, Path: "/api/mp/v1/cards/me", Handler: m.auth(m.handlePutMe)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cards/me/completion", Handler: m.auth(m.handleCompletion)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/cards/me/share", Handler: m.auth(m.handleShare)},
@@ -81,6 +96,9 @@ func (m *Module) Register(r *module.Registry) error {
 	// 订阅认证通过（verify R2 事件，topic 字面量，不 import 高阶 contract）：锁定认证主体字段
 	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
 		Topic: "verify.CertificationApproved.v1", Handler: m.svc.HandleCertificationApproved,
+	})
+	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
+		Topic: "identity.IdentityTypeChanged.v1", Handler: m.handleIdentityTypeChanged,
 	})
 	// 扩展点：EntityResolver（user/org）
 	if m.deps.EntityRegistry != nil {
@@ -172,6 +190,8 @@ func (m *Module) handleGetMe(w http.ResponseWriter, req *http.Request) {
 func (m *Module) handlePutMe(w http.ResponseWriter, req *http.Request) {
 	var in app.UpdateInput
 	if err := json.NewDecoder(req.Body).Decode(&in); err != nil {
+		// 记录具体字段/类型，便于定位「参数错误」是哪个 file_id 不匹配
+		slog.Warn("profile: 名片参数解析失败", "user_id", userIDFrom(req.Context()), "err", err)
 		writeErr(w, codeParamInvalid, "参数错误")
 		return
 	}
@@ -281,6 +301,17 @@ func (m *Module) handleShare(w http.ResponseWriter, req *http.Request) {
 	})
 }
 
+// handleMyContact 本人联系方式（仅本人可见；用于名片预览/分享页展示自己的手机号）。
+func (m *Module) handleMyContact(w http.ResponseWriter, req *http.Request) {
+	uid := userIDFrom(req.Context())
+	phone, err := m.svc.ContactPhone(req.Context(), uid)
+	if err != nil {
+		writeCardErr(w, err)
+		return
+	}
+	writeData(w, map[string]any{"phone": phone})
+}
+
 // handlePublicCard 他人名片（游客可访问；按对外展示设置过滤）。
 func (m *Module) handlePublicCard(w http.ResponseWriter, req *http.Request) {
 	refType, id, err := parseRef(req.PathValue("ref"))
@@ -292,10 +323,31 @@ func (m *Module) handlePublicCard(w http.ResponseWriter, req *http.Request) {
 		writeErr(w, codeParamInvalid, "参数错误")
 		return
 	}
+	viewerID := int64(0)
+	if token := bearer(req); token != "" {
+		if uid, ver, aerr := m.deps.Identity.Authenticate(req.Context(), token); aerr == nil {
+			if brief, berr := m.deps.Identity.UserBrief(req.Context(), uid); berr == nil &&
+				brief.AuthzVer == ver && (brief.Status == 0 || brief.Status == 1) {
+				viewerID = uid
+			}
+		}
+	}
 	card, err := m.svc.PublicCard(req.Context(), id)
 	if err != nil {
 		writeCardErr(w, err)
 		return
+	}
+	if viewerID == 0 {
+		// 游客仅看摘要：供需、优势、背景、核心能力等完整资料需登录。
+		card.NeedCodes = nil
+		card.OfferCodes = nil
+		card.AdvantageField = ""
+		card.Background = ""
+		card.TargetCustomers = ""
+		card.TargetChannels = ""
+		card.CoreStrength = ""
+		card.OrgHonor = ""
+		card.OrgDelivery = ""
 	}
 	writeData(w, card)
 }
@@ -372,7 +424,7 @@ func writeCardErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrInvalidTag):
 		writeErr(w, codeTagInvalid, "标签非法")
 	case errors.Is(err, domain.ErrFieldLocked):
-		writeErr(w, codeFieldLocked, "认证信息不可自行修改，请走撤销重申请")
+		writeErr(w, codeFieldLocked, "姓名等实名信息需与身份证一致；修改请先重新实名认证")
 	default:
 		writeErr(w, codeInternal, "服务错误")
 	}

@@ -31,6 +31,32 @@ jobs:
       - name: logscan 自检
         run: cd tools/logscan && go test ./...
 
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: catcube
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+      - name: 集成测试（真实 PostgreSQL）
+        env:
+          CATCUBE_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/catcube?sslmode=disable
+        run: cd apps/server && go test -tags=integration ./internal/app/... -count=1 -timeout=20m
+
   contract:
     runs-on: ubuntu-latest
     steps:

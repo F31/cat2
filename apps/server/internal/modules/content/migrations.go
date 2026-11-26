@@ -72,6 +72,39 @@ CREATE TABLE IF NOT EXISTS cnt_event (
 	intro text
 );
 
+ALTER TABLE cnt_item ADD COLUMN IF NOT EXISTS summary text;
+ALTER TABLE cnt_item ADD COLUMN IF NOT EXISTS search_meta jsonb;
+ALTER TABLE cnt_item ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+ALTER TABLE cnt_item ADD COLUMN IF NOT EXISTS pending_action varchar(16) NOT NULL DEFAULT '';
+ALTER TABLE cnt_item ADD COLUMN IF NOT EXISTS prev_snapshot jsonb;
+
+-- 原型 12/13/11/10 字段扩展（保留旧列兼容历史数据）。
+ALTER TABLE cnt_project ADD COLUMN IF NOT EXISTS project_type varchar(64);
+ALTER TABLE cnt_project ADD COLUMN IF NOT EXISTS cooperation_mode varchar(64);
+ALTER TABLE cnt_project ADD COLUMN IF NOT EXISTS budget_text varchar(128);
+ALTER TABLE cnt_project ADD COLUMN IF NOT EXISTS demander varchar(256);
+ALTER TABLE cnt_project ADD COLUMN IF NOT EXISTS undertaker varchar(256);
+ALTER TABLE cnt_project ADD COLUMN IF NOT EXISTS image_file_ids jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE cnt_project ADD COLUMN IF NOT EXISTS cooperation_demand text;
+
+ALTER TABLE cnt_product ADD COLUMN IF NOT EXISTS category varchar(64);
+ALTER TABLE cnt_product ADD COLUMN IF NOT EXISTS brand varchar(128);
+ALTER TABLE cnt_product ADD COLUMN IF NOT EXISTS spec varchar(128);
+ALTER TABLE cnt_product ADD COLUMN IF NOT EXISTS unit_price_text varchar(128);
+ALTER TABLE cnt_product ADD COLUMN IF NOT EXISTS supply_cycle varchar(64);
+ALTER TABLE cnt_product ADD COLUMN IF NOT EXISTS application_scenario text;
+ALTER TABLE cnt_product ADD COLUMN IF NOT EXISTS agency_policy text;
+
+ALTER TABLE cnt_meeting ADD COLUMN IF NOT EXISTS theme varchar(128);
+ALTER TABLE cnt_meeting ADD COLUMN IF NOT EXISTS host varchar(256);
+ALTER TABLE cnt_meeting ADD COLUMN IF NOT EXISTS cover_file_id bigint;
+ALTER TABLE cnt_meeting ADD COLUMN IF NOT EXISTS attendee_target varchar(256);
+ALTER TABLE cnt_meeting ADD COLUMN IF NOT EXISTS agenda text;
+
+ALTER TABLE cnt_event ADD COLUMN IF NOT EXISTS event_type varchar(64);
+ALTER TABLE cnt_event ADD COLUMN IF NOT EXISTS host varchar(256);
+ALTER TABLE cnt_event ADD COLUMN IF NOT EXISTS ticketing_plan text;
+
 -- 活动/会议报名：以 (item_id,user_id) 幂等，取消保留记录便于审计/再次报名。
 CREATE TABLE IF NOT EXISTS cnt_signup (
 	item_id bigint NOT NULL,

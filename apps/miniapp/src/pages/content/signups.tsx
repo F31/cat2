@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import { useDidShow, useRouter } from '@tarojs/taro'
 import { View, Text } from '@tarojs/components'
@@ -32,7 +33,7 @@ export default function ContentSignups() {
   })
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <View className="detail-block">
         <Text className="detail-block__title">报名人数：{items.length}</Text>
         <Text className="form-field__label">仅主办方可见；名单按报名时间排序。</Text>

@@ -142,8 +142,11 @@ func Pay(t *testing.T, p ports.Pay) {
 	if _, _, err := p.VerifyNotify(ctx, nil, []byte(`{"out_trade_no":"SUITE-1","sign":"bad"}`)); err == nil {
 		t.Fatal("验签失败应报错")
 	}
-	if err := p.Refund(ctx, "SUITE-1", "RF-1", 100, 100); err != nil {
+	if _, err := p.Refund(ctx, "SUITE-1", "RF-1", 100, 100); err != nil {
 		t.Fatalf("Refund: %v", err)
+	}
+	if _, _, err := p.QueryRefund(ctx, "RF-1"); err != nil {
+		t.Fatalf("QueryRefund: %v", err)
 	}
 }
 

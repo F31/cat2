@@ -45,6 +45,18 @@ export interface LoginResult {
   tokens: Tokens
 }
 
+/** 当前用户摘要（/users/me；id 与 user_id 语义不同：这里是账号 ID）。 */
+export interface Me {
+  id: string
+  nickname?: string
+  avatar_file_id?: string
+  status: number
+  identity_type?: number
+  authz_ver?: number
+  phone_masked?: string
+  realname_status?: number
+}
+
 export interface Completion {
   complete: boolean
   missing: string[]
@@ -54,6 +66,7 @@ export interface Completion {
 export interface Card {
   user_id: string
   subject_type_code?: string
+  org_type_code?: string
   identity_type: number
   name: string
   avatar_file_id?: string
@@ -66,9 +79,19 @@ export interface Card {
   target_customers?: string
   target_channels?: string
   core_strength?: string
+  org_honor?: string
+  org_delivery?: string
+  company?: string
+  job_title?: string
+  association?: string
+  identity_tag?: string
+  qualification_file_ids?: string[]
   intro?: string
   profile_tier?: number
   has_contact?: boolean
+  contact_phone?: string
+  realname_required?: boolean
+  visibility_settings?: Record<string, boolean>
 }
 
 export interface MatchReason {
@@ -80,11 +103,27 @@ export interface DiscoveryCard {
   ref: string
   type: string
   title: string
+  summary?: string
+  meta?: Record<string, unknown>
+  industry?: string[]
+  owner_name?: string
+  owner_id?: string
+  owner_org?: string
+  owner_sub?: string
+  owner_extra?: string
+  owner_association?: string
+  owner_identity?: string
+  owner_advantage?: string
+  avatar?: string
   cover?: string
+  images?: string[]
+  published_at?: string
   region?: string
   score: number
   member_level: number
   verified: boolean
+  need?: string[]
+  offer?: string[]
   reason?: MatchReason[]
 }
 
@@ -96,6 +135,14 @@ export interface UnreadData {
 
 export interface FeedData {
   items: DiscoveryCard[]
+  profile_progress: Completion
+  unread: UnreadData
+}
+
+export interface HomeFeedData {
+  recommended: DiscoveryCard[]
+  latest: DiscoveryCard[]
+  next_offset: number
   profile_progress: Completion
   unread: UnreadData
 }
@@ -123,9 +170,11 @@ export interface ContentItem {
   kind: string
   owner_ref: { type: string; id: string }
   title: string
+  summary?: string
   cover_file_id?: string
   region_code?: string
   status: number
+  pending_action?: string
   reject_reason?: string
   published_at?: string | null
   fields: Record<string, unknown>
@@ -139,6 +188,7 @@ export interface Affiliation {
   id: string
   user_id: string
   org_id: string
+  org_name?: string
   role?: string
   is_primary: boolean
   status: number
@@ -243,11 +293,35 @@ export interface DetailData {
   card?: Card
   content?: ContentItem
   owner?: Card
+  works?: ContentItem[]
   badges?: { code: string; label: string; level: number }[]
   member?: Member
   following: boolean
   from_circle?: { id: string; name: string; status: number; joined: boolean; can_join: boolean }
   preview_only?: boolean
+}
+
+export interface ObjectDetailData {
+  object_type: string
+  object_id: string
+  ref: string
+  title: string
+  summary?: string
+  cover?: string
+  region?: string
+  owner?: { type: string; ref: string; id: string; name?: string }
+  fields: Record<string, unknown>
+  media?: string[]
+  status: number
+  published_at?: string
+  badges?: { code: string; label: string; level: number }[]
+  member?: Member
+  following: boolean
+  actions: string[]
+  permissions: Record<string, boolean>
+  card?: Card
+  content?: ContentItem
+  circle?: Record<string, unknown>
 }
 
 export interface Session {
@@ -267,6 +341,7 @@ export interface Message {
   session_id: string
   seq: number
   sender_id: string
+  sender_name?: string
   msg_type: number
   content: string
   created_at: string
@@ -301,6 +376,7 @@ export interface MembershipQuote {
   original_fen: number
   discount_rate: number
   total_fen: number
+  test_mode?: boolean
 }
 
 export interface Member {
@@ -340,6 +416,7 @@ export interface Cert {
   reject_reason?: string
   submitted_at: string
   reviewed_at?: string | null
+  extra?: Record<string, string>
 }
 
 export interface CertifyInput {
@@ -348,7 +425,7 @@ export interface CertifyInput {
   id_card_no?: string
   agreed: boolean
   target_org_id?: string
-  material_file_ids?: number[]
+  material_file_ids?: string[]
   extra?: Record<string, string>
 }
 
@@ -387,6 +464,7 @@ export interface CubeProject {
   cube_id: string
   type: number
   content_project_id?: string
+  content_project_title?: string
   name: string
   related_ref?: string
   related_customer?: string
@@ -441,8 +519,17 @@ export interface CubePlan {
   level: number
   name: string
   cube_limit: number
+  create_limit: number
+  join_limit: number
   member_limit: number
   price_fen: number
+}
+
+export interface CubeQuota {
+  created: number
+  joined: number
+  create_limit: number
+  join_limit: number
 }
 
 export interface CubeApportion {
@@ -513,6 +600,7 @@ export interface CubeLinkRequest {
   id: string
   cube_id: string
   content_project_id: string
+  content_project_title?: string
   initiator_id: string
   target_role: number
   status: number
@@ -581,6 +669,20 @@ export interface DictItem {
   name: string
   parent_code?: string | null
   sort: number
+  has_children?: boolean
+}
+
+export interface FeedbackItem {
+  id: string
+  user_id: string
+  category: string
+  content: string
+  contact?: string
+  image_file_ids?: string[]
+  status: number
+  reply?: string
+  created_at: string
+  updated_at: string
 }
 
 export interface SearchParams {
@@ -591,6 +693,7 @@ export interface SearchParams {
   need?: string[]
   offer?: string[]
   limit?: number
+  cursor?: string
 }
 
 export interface ClientOptions {
@@ -643,11 +746,22 @@ export function createClient(opts: ClientOptions) {
     smsCode(phone: string) {
       return call<{ sent: boolean }>('POST', '/auth/phone/code', { phone })
     },
-    smsLogin(phone: string, code: string, device?: string) {
-      return call<LoginResult>('POST', '/auth/phone', { phone, code, device })
+    smsLogin(phone: string, code: string, device?: string, identityType?: 1 | 2) {
+      return call<LoginResult>('POST', '/auth/phone', {
+        phone,
+        code,
+        device,
+        identity_type: identityType,
+      })
     },
     me() {
-      return call<{ user_id: string; status: number }>('GET', '/users/me')
+      return call<Me>('GET', '/users/me')
+    },
+    updateMe(nickname: string) {
+      return call<Me>('PUT', '/users/me', { nickname })
+    },
+    setIdentity(identityType: 1 | 2) {
+      return call<{ identity_type: number }>('PUT', '/users/me/identity', { identity_type: identityType })
     },
     deactivate() {
       return call<Record<string, never>>('POST', '/users/me/deactivate')
@@ -656,6 +770,9 @@ export function createClient(opts: ClientOptions) {
     // ---- 名片 ----
     getMyCard() {
       return call<Card>('GET', '/cards/me')
+    },
+    myContact() {
+      return call<{ phone: string }>('GET', '/cards/me/contact')
     },
     updateMyCard(patch: Partial<Card> & { visibility_settings?: Record<string, boolean>; contact_phone?: string }) {
       return call<Card>('PUT', '/cards/me', patch)
@@ -668,6 +785,9 @@ export function createClient(opts: ClientOptions) {
     },
 
     // ---- 广场 / 搜索 / 聚合 ----
+    getHomeFeed(offset = 0, limit = 20) {
+      return call<HomeFeedData>('GET', `/feed/home${qs({ limit, offset })}`)
+    },
     getFeed(limit = 20, offset = 0, type?: string) {
       return call<FeedData>('GET', `/feed${qs({ limit, offset, type })}`)
     },
@@ -675,7 +795,7 @@ export function createClient(opts: ClientOptions) {
       return call<FeedData>('POST', `/feed/refresh${qs({ limit, offset, type })}`)
     },
     search(p: SearchParams) {
-      return call<{ items: DiscoveryCard[] }>(
+      return call<{ items: DiscoveryCard[]; next_cursor?: string }>(
         'GET',
         `/search${qs({
           q: p.q,
@@ -685,11 +805,18 @@ export function createClient(opts: ClientOptions) {
           need: p.need?.join(','),
           offer: p.offer?.join(','),
           limit: p.limit,
+          cursor: p.cursor,
         })}`,
       )
     },
     getDetail(ref: string) {
       return call<DetailData>('GET', `/aggregate/detail${qs({ ref })}`)
+    },
+    getObjectDetail(ref: string) {
+      return call<ObjectDetailData>('GET', `/objects/detail${qs({ ref })}`)
+    },
+    listObjects(params: { type?: string; limit?: number; offset?: number } = {}) {
+      return call<{ items: DiscoveryCard[] }>('GET', `/objects${qs({ type: params.type, limit: params.limit, offset: params.offset })}`)
     },
     contactOf(ref: string) {
       return call<{ ref: string; phone: string }>('GET', `/aggregate/contact${qs({ ref })}`)
@@ -780,9 +907,16 @@ export function createClient(opts: ClientOptions) {
       )
     },
 
+    trackMatchClick(ref: string) {
+      return call<{ ok: boolean }>('POST', `/matches/${encodeURIComponent(ref)}/click`, {})
+    },
+
     // ---- 内容 ----
     publishContent(body: Record<string, unknown>) {
       return call<Record<string, unknown>>('POST', '/contents', body)
+    },
+    updateContent(id: string, body: Record<string, unknown>) {
+      return call<Record<string, unknown>>('PUT', `/contents/${id}`, body)
     },
     submitContent(id: string) {
       return call<Record<string, unknown>>('POST', `/contents/${id}/submit`)
@@ -795,6 +929,9 @@ export function createClient(opts: ClientOptions) {
     },
     closeContent(id: string) {
       return call<Record<string, unknown>>('POST', `/contents/${id}/close`)
+    },
+    restoreContent(id: string) {
+      return call<Record<string, unknown>>('POST', `/contents/${id}/restore`)
     },
     signupContent(id: string) {
       return call<SignupState>('POST', `/contents/${id}/signup`)
@@ -845,6 +982,9 @@ export function createClient(opts: ClientOptions) {
     listSessions() {
       return call<{ items: Session[] }>('GET', '/sessions')
     },
+    sessionUnread() {
+      return call<{ unread: number }>('GET', '/sessions/unread')
+    },
     sendMessage(sessionId: string, content: string, msgType = 1) {
       return call<Message>('POST', `/sessions/${sessionId}/messages`, { msg_type: msgType, content })
     },
@@ -863,7 +1003,7 @@ export function createClient(opts: ClientOptions) {
       return call<MembershipQuote>('GET', `/membership/quote${qs({ level, years })}`)
     },
     openMembership(level: number, years: number) {
-      return call<{ order_id: string; amount_fen: number; original_fen: number }>(
+      return call<{ order_id: string; amount_fen: number; original_fen: number; test_mode?: boolean }>(
         'POST',
         '/membership/orders',
         { level, years },
@@ -898,8 +1038,20 @@ export function createClient(opts: ClientOptions) {
     },
 
     // ---- 字典 ----
-    listDict(dimension: string, parentCode?: string) {
-      return call<{ items: DictItem[] }>('GET', `/dict/${dimension}${qs({ parent_code: parentCode })}`)
+    listDict(dimension: string, parentCode?: string, q?: string) {
+      return call<{ items: DictItem[] }>('GET', `/dict/${dimension}${qs({ parent_code: parentCode, q })}`)
+    },
+    recentDict(dimension: string) {
+      return call<{ items: DictItem[] }>('GET', `/dict/${dimension}/recent`)
+    },
+    touchDictRecent(dimension: string, codes: string[]) {
+      return call<{ items: DictItem[] }>('POST', `/dict/${dimension}/recent`, { codes })
+    },
+    createFeedback(body: { category: string; content: string; contact?: string; image_file_ids?: string[] }) {
+      return call<FeedbackItem>('POST', '/feedback', body)
+    },
+    myFeedback() {
+      return call<{ items: FeedbackItem[] }>('GET', '/feedback')
     },
 
     // ---- 认证 ----
@@ -914,10 +1066,16 @@ export function createClient(opts: ClientOptions) {
     createUpload(filename: string, contentType: string, size: number) {
       return call<UploadTicket>('POST', '/media/uploads', { filename, content_type: contentType, size })
     },
+    mediaURL(id: string) {
+      return call<{ url: string; expires_in: number }>('GET', `/media/${encodeURIComponent(id)}`)
+    },
 
     // ---- 猫立方 ----
     listCubes() {
       return call<{ items: Cube[] }>('GET', '/cubes')
+    },
+    cubeQuota() {
+      return call<CubeQuota>('GET', '/cubes/quota')
     },
     cubeHome() {
       return call<{ cubes: Cube[]; todo_count: number; unread: number }>('GET', '/aggregate/cube-home')
@@ -932,7 +1090,7 @@ export function createClient(opts: ClientOptions) {
       return call<{ updated: boolean }>('PUT', `/cubes/${id}`, body)
     },
     lookupCubeHoney(phone: string) {
-      return call<{ found: boolean; user_id?: string; nickname?: string }>('GET', `/cubes/honey-lookup${qs({ phone })}`)
+      return call<{ found: boolean; user_id?: string; nickname?: string; realname?: boolean }>('GET', `/cubes/honey-lookup${qs({ phone })}`)
     },
     ensureCubeChat(id: string) {
       return call<{ session_id: string; title: string }>('POST', `/cubes/${id}/chat`)

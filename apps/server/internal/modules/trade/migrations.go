@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS trd_order (
 	pay_expire_at timestamptz NOT NULL,
 	paid_at timestamptz,
 	closed_at timestamptz,
+	deleted_at timestamptz,
 	idempotency_key varchar(128),
 	version int NOT NULL DEFAULT 1,
 	created_at timestamptz NOT NULL DEFAULT now(),
@@ -22,6 +23,8 @@ CREATE TABLE IF NOT EXISTS trd_order (
 CREATE UNIQUE INDEX IF NOT EXISTS uq_trd_order_idem ON trd_order(idempotency_key) WHERE idempotency_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_trd_order_buyer ON trd_order(buyer_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_trd_order_expire ON trd_order(status, pay_expire_at);
+ALTER TABLE trd_order ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+CREATE INDEX IF NOT EXISTS idx_trd_order_deleted ON trd_order(deleted_at);
 
 CREATE TABLE IF NOT EXISTS trd_payment (
 	id bigint PRIMARY KEY,

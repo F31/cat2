@@ -9,7 +9,9 @@ CREATE TABLE IF NOT EXISTS dsc_search_doc (
 	doc_ref text PRIMARY KEY,                 -- EntityRef type:id，如 user:123 / content.project:456
 	doc_type varchar(32) NOT NULL,            -- user/org/content.project/content.product/content.meeting/content.event
 	subject_id bigint NOT NULL,
+	owner_ref text,                           -- 内容/名片归属实体，如 user:123 / org:456
 	title text NOT NULL DEFAULT '',
+	search_text text NOT NULL DEFAULT '',     -- 标题 + 正文/地点/时间等可搜索文本
 	cover text,
 	region_code text,
 	industry text[] NOT NULL DEFAULT '{}',
@@ -28,6 +30,19 @@ CREATE INDEX IF NOT EXISTS idx_dsc_doc_industry ON dsc_search_doc USING gin (ind
 CREATE INDEX IF NOT EXISTS idx_dsc_doc_need ON dsc_search_doc USING gin (need);
 CREATE INDEX IF NOT EXISTS idx_dsc_doc_offer ON dsc_search_doc USING gin (offer);
 CREATE INDEX IF NOT EXISTS idx_dsc_doc_title_trgm ON dsc_search_doc USING gin (title gin_trgm_ops);
+ALTER TABLE dsc_search_doc ADD COLUMN IF NOT EXISTS search_text text NOT NULL DEFAULT '';
+ALTER TABLE dsc_search_doc ADD COLUMN IF NOT EXISTS summary text NOT NULL DEFAULT '';
+ALTER TABLE dsc_search_doc ADD COLUMN IF NOT EXISTS meta jsonb;
+ALTER TABLE dsc_search_doc ADD COLUMN IF NOT EXISTS owner_ref text;
+CREATE INDEX IF NOT EXISTS idx_dsc_doc_owner ON dsc_search_doc(owner_ref, active);
+
+DROP VIEW IF EXISTS obj_object;
+CREATE OR REPLACE VIEW obj_object AS
+SELECT doc_ref AS ref, doc_type AS object_type, subject_id, title, summary, meta, cover,
+       region_code AS region, industry, need, offer, member_level, verified, active,
+       search_doc_version, last_active_at
+FROM dsc_search_doc;
+CREATE INDEX IF NOT EXISTS idx_dsc_doc_search_text_trgm ON dsc_search_doc USING gin (search_text gin_trgm_ops);
 
 CREATE TABLE IF NOT EXISTS dsc_match_candidates (
 	user_id bigint NOT NULL,
@@ -44,4 +59,23 @@ CREATE TABLE IF NOT EXISTS dsc_projection_meta (
 	name text PRIMARY KEY,
 	last_rebuilt_at timestamptz
 );
+
+CREATE TABLE IF NOT EXISTS dsc_exposure (
+	user_id bigint NOT NULL,
+	doc_ref text NOT NULL,
+	shown_at timestamptz NOT NULL DEFAULT now(),
+	PRIMARY KEY (user_id, doc_ref)
+);
+CREATE INDEX IF NOT EXISTS idx_dsc_exposure_user_time ON dsc_exposure(user_id, shown_at DESC);
+ALTER TABLE dsc_exposure ADD COLUMN IF NOT EXISTS bucket smallint NOT NULL DEFAULT -1;
+
+CREATE TABLE IF NOT EXISTS dsc_click (
+	user_id bigint NOT NULL,
+	doc_ref text NOT NULL,
+	bucket smallint NOT NULL DEFAULT -1,
+	clicked_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE dsc_click ADD COLUMN IF NOT EXISTS bucket smallint NOT NULL DEFAULT -1;
+CREATE INDEX IF NOT EXISTS idx_dsc_click_time ON dsc_click(clicked_at DESC);
+CREATE INDEX IF NOT EXISTS idx_dsc_click_ref ON dsc_click(doc_ref, clicked_at DESC);
 `

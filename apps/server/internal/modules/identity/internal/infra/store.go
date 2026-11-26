@@ -65,9 +65,35 @@ func (s *Store) FindUserByPhoneHMAC(ctx context.Context, hmac []byte) (User, err
 	return scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM idn_user WHERE phone_hmac=$1`, hmac))
 }
 
+// FindUserByOpenID 按微信 openid 查用户（静默登录：老用户免手机号授权）。
+func (s *Store) FindUserByOpenID(ctx context.Context, openID string) (User, error) {
+	return scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM idn_user WHERE wechat_openid=$1`, openID))
+}
+
 // UserByID 按 ID 查用户。
 func (s *Store) UserByID(ctx context.Context, id int64) (User, error) {
 	return scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM idn_user WHERE id=$1`, id))
+}
+
+// UsersByIDs 批量查用户（后台列表展示姓名/手机号，避免逐行请求）。
+func (s *Store) UsersByIDs(ctx context.Context, ids []int64) ([]User, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+userCols+` FROM idn_user WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]User, 0, len(ids))
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
 }
 
 // AdminUser 后台用户列表项。
@@ -141,6 +167,18 @@ func (s *Store) AdminSearchUsers(ctx context.Context, f AdminUserFilter) ([]Admi
 // SetStatus 后台封禁/解封。
 func (s *Store) SetStatus(ctx context.Context, userID int64, status int16) error {
 	_, err := s.pool.Exec(ctx, `UPDATE idn_user SET status=$2, updated_at=now() WHERE id=$1`, userID, status)
+	return err
+}
+
+// UpdateNickname 用户自改昵称（非敏感字段，幂等覆盖）。
+func (s *Store) UpdateNickname(ctx context.Context, userID int64, nickname string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE idn_user SET nickname=$2, updated_at=now() WHERE id=$1`, userID, nickname)
+	return err
+}
+
+// UpdateIdentity 注册后首次选择入驻身份（个人/组织）。
+func (s *Store) UpdateIdentity(ctx context.Context, userID int64, identityType int16) error {
+	_, err := s.pool.Exec(ctx, `UPDATE idn_user SET identity_type=$2, updated_at=now() WHERE id=$1`, userID, identityType)
 	return err
 }
 
@@ -272,20 +310,6 @@ func (s *Store) FailuresSinceLastSuccess(ctx context.Context, phoneHMAC []byte) 
 		  AND a.created_at > COALESCE((SELECT max(created_at) FROM idn_login_attempt
 		      WHERE phone_hmac=$1 AND success=true), 'epoch'::timestamptz)`, phoneHMAC).Scan(&n)
 	return n, err
-}
-
-// SaveSMSCode 保存验证码哈希（同手机号历史未用码即作废）。
-func (s *Store) SaveSMSCode(ctx context.Context, phoneHMAC, codeHash []byte, ttl time.Duration) error {
-	return s.pool.InTx(ctx, func(tx db.Tx) error {
-		if _, err := tx.Exec(ctx,
-			`UPDATE idn_sms_code SET used_at=now() WHERE phone_hmac=$1 AND used_at IS NULL`, phoneHMAC); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `
-			INSERT INTO idn_sms_code (phone_hmac, code_hash, expires_at, created_at)
-			VALUES ($1,$2,now()+$3::interval,now())`, phoneHMAC, codeHash, ttl.String())
-		return err
-	})
 }
 
 // ConsumeSMSCode 校验并作废验证码（原子：命中即置 used_at）。

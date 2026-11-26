@@ -25,8 +25,17 @@ export default function StateView({
 }: StateViewProps) {
   if (loading) {
     return (
-      <View className="state">
-        <Text className="state__text">{loadingText}</Text>
+      <View className="skeleton-list">
+        {[0, 1, 2].map((i) => (
+          <View className="skeleton-card" key={i}>
+            <View className="skeleton-avatar" />
+            <View className="skeleton-lines">
+              <View className="skeleton-line skeleton-line--title" />
+              <View className="skeleton-line skeleton-line--sub" />
+              <View className="skeleton-line skeleton-line--body" />
+            </View>
+          </View>
+        ))}
       </View>
     )
   }

@@ -47,4 +47,16 @@ CREATE TABLE IF NOT EXISTS dct_field_def (
 	label varchar(64) NOT NULL,
 	value_type varchar(16) NOT NULL
 );
+
+-- 用户维度“最近使用”：跨设备 Top3（区域/行业等选择器）
+CREATE TABLE IF NOT EXISTS dct_user_recent (
+	user_id bigint NOT NULL,
+	dimension varchar(32) NOT NULL,
+	code varchar(64) NOT NULL,
+	name varchar(128) NOT NULL,
+	use_count int NOT NULL DEFAULT 1,
+	last_used_at timestamptz NOT NULL DEFAULT now(),
+	PRIMARY KEY (user_id, dimension, code)
+);
+CREATE INDEX IF NOT EXISTS idx_dct_user_recent ON dct_user_recent(user_id, dimension, use_count DESC, last_used_at DESC);
 `

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -28,7 +29,11 @@ type Doc struct {
 	Ref         string
 	Type        string
 	SubjectID   int64
+	Owner       string
 	Title       string
+	Summary     string
+	Meta        map[string]any
+	SearchText  string
 	Cover       string
 	Region      string
 	Industry    []string
@@ -39,6 +44,7 @@ type Doc struct {
 	Active      bool
 	Version     int
 	LastActive  time.Time
+	Score       float64
 }
 
 // Candidate 匹配候选（含回填展示信息）。
@@ -57,14 +63,26 @@ type Candidate struct {
 
 // Filter 搜索过滤条件。
 type Filter struct {
-	Keyword  string
-	Type     string
-	Region   string
-	Industry []string
-	Need     []string
-	Offer    []string
-	Limit    int
-	Offset   int
+	Keyword string
+	Type    string
+	// TypePrefix 按类型前缀过滤（如 "content." 取全部内容类目；与 Type 互斥使用）。
+	TypePrefix string
+	// ExcludeTypes 排除的类型（如广场排除 circle/demand）。
+	ExcludeTypes []string
+	Region       string
+	Industry     []string
+	Need         []string
+	Offer        []string
+	Limit        int
+	Offset       int
+	Cursor       *SearchCursor
+}
+
+// SearchCursor 搜索 keyset 游标：相关度 + 活跃时间 + ref，三者共同保证稳定翻页。
+type SearchCursor struct {
+	Score      float64
+	LastActive time.Time
+	Ref        string
 }
 
 // Store discovery 仓储。
@@ -72,12 +90,12 @@ type Store struct{ pool *db.Pool }
 
 func NewStore(pool *db.Pool) *Store { return &Store{pool: pool} }
 
-const docCols = `doc_ref, doc_type, subject_id, title, COALESCE(cover,''), COALESCE(region_code,''),
-	industry, need, offer, member_level, verified, active, search_doc_version, last_active_at`
+const docCols = `doc_ref, doc_type, subject_id, COALESCE(owner_ref,''), title, COALESCE(summary,''), COALESCE(meta,'{}'::jsonb), COALESCE(search_text,''), COALESCE(cover,''), COALESCE(region_code,''),
+	COALESCE(industry,'{}'::text[]), COALESCE(need,'{}'::text[]), COALESCE(offer,'{}'::text[]), member_level, verified, active, search_doc_version, last_active_at`
 
 func scanDoc(row pgx.Row) (Doc, error) {
 	var d Doc
-	err := row.Scan(&d.Ref, &d.Type, &d.SubjectID, &d.Title, &d.Cover, &d.Region,
+	err := row.Scan(&d.Ref, &d.Type, &d.SubjectID, &d.Owner, &d.Title, &d.Summary, &d.Meta, &d.SearchText, &d.Cover, &d.Region,
 		&d.Industry, &d.Need, &d.Offer, &d.MemberLevel, &d.Verified, &d.Active, &d.Version, &d.LastActive)
 	return d, err
 }
@@ -86,17 +104,21 @@ func scanDoc(row pgx.Row) (Doc, error) {
 func (s *Store) UpsertDoc(ctx context.Context, d Doc) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `
 		INSERT INTO dsc_search_doc
-			(doc_ref, doc_type, subject_id, title, cover, region_code, industry, need, offer,
-			 member_level, verified, active, search_doc_version, last_active_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,now(),now())
+			(doc_ref, doc_type, subject_id, owner_ref, title, cover, region_code, industry, need, offer,
+			 member_level, verified, active, search_doc_version, last_active_at, updated_at, search_text, summary, meta)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,now(),now(),$15,$16,$17)
 		ON CONFLICT (doc_ref) DO UPDATE SET
 			doc_type=EXCLUDED.doc_type, subject_id=EXCLUDED.subject_id, title=EXCLUDED.title,
+			owner_ref=COALESCE(NULLIF(EXCLUDED.owner_ref,''), dsc_search_doc.owner_ref),
 			cover=EXCLUDED.cover, region_code=EXCLUDED.region_code, industry=EXCLUDED.industry,
 			need=EXCLUDED.need, offer=EXCLUDED.offer, active=EXCLUDED.active,
+			search_text=EXCLUDED.search_text,
+			summary=CASE WHEN EXCLUDED.summary='' THEN dsc_search_doc.summary ELSE EXCLUDED.summary END,
+			meta=COALESCE(EXCLUDED.meta, dsc_search_doc.meta),
 			search_doc_version=EXCLUDED.search_doc_version, last_active_at=now(), updated_at=now()
 		WHERE EXCLUDED.search_doc_version >= dsc_search_doc.search_doc_version`,
-		d.Ref, d.Type, d.SubjectID, d.Title, d.Cover, d.Region,
-		arr(d.Industry), arr(d.Need), arr(d.Offer), d.MemberLevel, d.Verified, d.Active, d.Version)
+		d.Ref, d.Type, d.SubjectID, d.Owner, d.Title, d.Cover, d.Region,
+		arr(d.Industry), arr(d.Need), arr(d.Offer), d.MemberLevel, d.Verified, d.Active, d.Version, d.SearchText, d.Summary, d.Meta)
 	return tag.RowsAffected() > 0, err
 }
 
@@ -140,14 +162,15 @@ func (s *Store) GetDoc(ctx context.Context, ref string) (Doc, error) {
 }
 
 // CandidatePool 召回候选：供给∩我需求 / 需求∩我供给 / 行业 / 区域。
-func (s *Store) CandidatePool(ctx context.Context, my domain.Profile, excludeRef string, limit int) ([]Doc, error) {
+func (s *Store) CandidatePool(ctx context.Context, my domain.Profile, excludeRefs []string, limit int) ([]Doc, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT `+docCols+` FROM dsc_search_doc
-		 WHERE active=true AND doc_ref<>$1
-		   AND (offer && $2 OR need && $3 OR industry && $4 OR (region_code<>'' AND region_code=$5))
+		 WHERE active=true AND NOT (doc_ref = ANY($1))
+		   AND (COALESCE(owner_ref,'')='' OR NOT (owner_ref = ANY($1)))
+		   AND (offer && $2 OR need && $3 OR industry && $4 OR (region_code<>'' AND $5<>'' AND left(region_code, 2)=left($5, 2)))
 		 ORDER BY last_active_at DESC
 		 LIMIT $6`,
-		excludeRef, arr(my.Need), arr(my.Offer), arr(my.Industry), my.Region, limit)
+		arr(excludeRefs), arr(my.Need), arr(my.Offer), arr(my.Industry), my.Region, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -276,32 +299,93 @@ func (s *Store) ListCandidatesFiltered(ctx context.Context, userID int64, typ st
 }
 
 // Search 关键词 + 标签检索（pg_trgm；标签与关键词独立可用）。
+// 关键词只查投影列，避免查询期对内容子表做 EXISTS 全表扫描。
 func (s *Store) Search(ctx context.Context, f Filter) ([]Doc, error) {
+	kw := escapeLike(f.Keyword)
+	var cScore *float64
+	var cTime *time.Time
+	cRef := ""
+	if f.Cursor != nil {
+		cScore = &f.Cursor.Score
+		cTime = &f.Cursor.LastActive
+		cRef = f.Cursor.Ref
+	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT `+docCols+` FROM dsc_search_doc
+		SELECT `+docCols+`, similarity(title || ' ' || search_text,$2) AS rank_score FROM dsc_search_doc
 		 WHERE active=true
 		   AND ($1='' OR doc_type=$1)
-		   AND ($2='' OR title % $2)
-		   AND ($3='' OR region_code=$3)
+		   AND ($2='' OR title ILIKE '%'||$2||'%' ESCAPE '\' OR search_text ILIKE '%'||$2||'%' ESCAPE '\')
+		   AND ($3='' OR left(region_code, 2)=left($3, 2))
 		   AND (cardinality($4::text[])=0 OR industry && $4)
 		   AND (cardinality($5::text[])=0 OR need && $5)
 		   AND (cardinality($6::text[])=0 OR offer && $6)
-		 ORDER BY (CASE WHEN $2<>'' THEN similarity(title,$2) ELSE 0 END) DESC, last_active_at DESC
-		 LIMIT $7`,
-		f.Type, f.Keyword, f.Region, arr(f.Industry), arr(f.Need), arr(f.Offer), f.Limit)
+		   AND ($9='' OR left(doc_type, length($9))=$9)
+		   AND (cardinality($10::text[])=0 OR NOT (doc_type = ANY($10)))
+		   AND ($11::float8 IS NULL OR
+		        (similarity(title || ' ' || search_text,$2), last_active_at, doc_ref) <
+		        ($11::float8, $12::timestamptz, $13::text))
+		 ORDER BY rank_score DESC, last_active_at DESC, doc_ref DESC
+		 LIMIT $7 OFFSET $8`,
+		f.Type, kw, f.Region, arr(f.Industry), arr(f.Need), arr(f.Offer), f.Limit, f.Offset, f.TypePrefix, arr(f.ExcludeTypes),
+		cScore, cTime, cRef)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []Doc
 	for rows.Next() {
-		d, err := scanDoc(rows)
-		if err != nil {
+		var d Doc
+		if err := rows.Scan(&d.Ref, &d.Type, &d.SubjectID, &d.Owner, &d.Title, &d.Summary, &d.Meta, &d.SearchText,
+			&d.Cover, &d.Region, &d.Industry, &d.Need, &d.Offer, &d.MemberLevel, &d.Verified, &d.Active, &d.Version,
+			&d.LastActive, &d.Score); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
 	}
 	return out, rows.Err()
+}
+
+// escapeLike 转义 LIKE 元字符，防止用户输入 %/_ 变成全表匹配。
+func escapeLike(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `%`, `\%`)
+	s = strings.ReplaceAll(s, `_`, `\_`)
+	return s
+}
+
+// HiddenRefs 返回最近 7 天已曝光过的 ref（按输入过滤）。
+func (s *Store) HiddenRefs(ctx context.Context, userID int64, refs []string) (map[string]bool, error) {
+	out := make(map[string]bool, len(refs))
+	if userID == 0 || len(refs) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT doc_ref FROM dsc_exposure
+		WHERE user_id=$1 AND doc_ref = ANY($2) AND shown_at > now() - interval '7 days'`, userID, refs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		out[ref] = true
+	}
+	return out, rows.Err()
+}
+
+// MarkExposed 记录本次曝光（7 天冷却由读取侧过滤）。
+func (s *Store) MarkExposed(ctx context.Context, userID int64, refs []string, bucket int16) error {
+	if userID == 0 || len(refs) == 0 {
+		return nil
+	}
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO dsc_exposure(user_id, doc_ref, bucket)
+		SELECT $1, unnest($2::text[]), $3
+		ON CONFLICT (user_id, doc_ref) DO UPDATE SET shown_at=now(), bucket=EXCLUDED.bucket`, userID, refs, bucket)
+	return err
 }
 
 // DeleteUser 注销：删除该用户的文档与候选。
@@ -327,6 +411,34 @@ func (s *Store) Reset(ctx context.Context) error {
 	_, err := s.pool.Exec(ctx, `INSERT INTO dsc_projection_meta(name, last_rebuilt_at) VALUES('search', now())
 		ON CONFLICT (name) DO UPDATE SET last_rebuilt_at=now()`)
 	return err
+}
+
+// ListObjects 统一对象列表（obj_object 视图）。
+func (s *Store) ListObjects(ctx context.Context, typ string, limit, offset int) ([]Doc, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT ref, object_type, subject_id, title, COALESCE(summary,''), COALESCE(meta,'{}'::jsonb), COALESCE(cover,''), COALESCE(region,''),
+			COALESCE(industry,'{}'::text[]), COALESCE(need,'{}'::text[]), COALESCE(offer,'{}'::text[]), member_level, verified, active, search_doc_version, last_active_at
+		FROM obj_object
+		WHERE active=true AND ($1='' OR object_type=$1)
+		ORDER BY last_active_at DESC
+		LIMIT $2 OFFSET $3`, typ, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Doc, 0, limit)
+	for rows.Next() {
+		var d Doc
+		if err := rows.Scan(&d.Ref, &d.Type, &d.SubjectID, &d.Title, &d.Summary, &d.Meta, &d.Cover, &d.Region,
+			&d.Industry, &d.Need, &d.Offer, &d.MemberLevel, &d.Verified, &d.Active, &d.Version, &d.LastActive); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
 }
 
 func arr(a []string) []string {

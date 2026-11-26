@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Button, Form, Input, InputNumber, Space, Switch, message } from 'antd'
+import { Button, Form, Input, InputNumber, Select, Space, Switch, message } from 'antd'
 import { adminApi, type SettingItem } from '../api/admin'
 
 const MASK = '******'
@@ -45,9 +45,24 @@ export default function SettingsForm({ items, onSaved }: { items: SettingItem[];
   return (
     <Form form={form} layout="vertical" initialValues={initial} key={items.map((i) => i.key).join(',')}>
       {items.map((it) => (
-        <Form.Item key={it.key} name={it.key} label={`${it.description ?? it.key}（${it.key}）`}>
+        <Form.Item
+          key={it.key}
+          name={it.key}
+          label={`${it.description ?? it.key}（${it.key}）`}
+          extra={it.key === 'system.test_mode' ? '测试模式：不发起真实支付，点击开通直接生效；生产模式：走正常支付流程。' : undefined}
+        >
           {isBool(it) ? (
-            <Switch />
+            it.key === 'system.test_mode' ? (
+              <Select
+                style={{ width: 280 }}
+                options={[
+                  { value: true, label: '测试模式（直接开通，不支付）' },
+                  { value: false, label: '生产模式（正常支付）' },
+                ]}
+              />
+            ) : (
+              <Switch checkedChildren="开" unCheckedChildren="关" />
+            )
           ) : isNum(it) ? (
             <InputNumber style={{ width: 240 }} min={0} />
           ) : it.sensitive ? (

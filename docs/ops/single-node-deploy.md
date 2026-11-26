@@ -20,7 +20,17 @@ vi deploy/compose/.env.single
 chmod 600 deploy/compose/.env.single
 ```
 
-必填：`POSTGRES_PASSWORD`、`REDIS_PASSWORD`、`IDENTITY_ENC_KEY`、`BLIND_KEY`、`WECHAT_APPID/SECRET`。
+必填：`POSTGRES_PASSWORD`、`REDIS_PASSWORD`、`IDENTITY_ENC_KEY`、`BLIND_KEY`、`MODERATION=wechat`，以及 **JWT 签名私钥**（`JWT_KEY_FILE`，默认 `/run/secrets/jwt_private_key.pem`）：
+
+```bash
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
+  -out deploy/compose/secrets/jwt_private_key.pem
+sudo chown 65532:65532 deploy/compose/secrets/jwt_private_key.pem   # 容器以非 root 运行
+chmod 600 deploy/compose/secrets/jwt_private_key.pem
+```
+
+> 多副本必须共用同一把 JWT 私钥，否则 A 实例签发的 token 在 B 实例验不过；更换私钥会让所有 Access Token 立即失效（用户需重新登录）。
+
 真实收款还需：`WECHAT_PAY_MCHID`、`WECHAT_PAY_SERIAL_NO`、`WECHAT_PAY_API_V3_KEY`、`WECHAT_PAY_NOTIFY_URL`，以及挂载到 `deploy/compose/secrets/` 的商户私钥和微信支付平台证书。
 密码只用 `A-Z a-z 0-9`（避免连接串转义问题）。生产必须保持 `CATCUBE_SMS_DEV_CODE` 为空（compose 已固定为 `""`）。
 
@@ -63,6 +73,8 @@ docker exec -i compose-db-1 psql -U catcube -d catcube \
 - `miniapp.env_version`：小程序码环境（`release`/`trial`/`develop`）
 
 保存后立即生效：微信登录、手机号获取、小程序码都按新配置重建客户端；未配置时回退 env `CATCUBE_WECHAT_APPID/SECRET`，仍为空则使用开发态实现。
+
+短信网关页顶部提供「发送测试短信」：输入手机号会**真实发送 1 条**（产生费用），用于验证 SecretId/SecretKey、签名与模板是否匹配；失败会直接显示腾讯云错误码（如 `AuthFailure.SignatureFailure` 表示密钥不匹配、`FailedOperation.TemplateParamSetNotMatchApprovedTemplate` 表示模板变量个数不符）。测试发送不会生成可用于登录的验证码。
 
 ### 3.2 微信支付 V3（真实收款）
 
@@ -161,3 +173,57 @@ docker compose --env-file deploy/compose/.env.single -f deploy/compose/docker-co
 - 组织认证审批需要 `verify:cert:review`；组织维护/成员辅助加入需要 `governance:org:manage`（默认授予运营角色，超管隐含全部）。
 - 未配置对象存储时，上传落 `/data/oss` 持久卷并可由后台读取；导出下载走受令牌保护的 `/api/admin/v1/exports/{id}/raw`。生产仍建议接入 OSS。
 - `catcube seed` 会导入六类主体配置；历史 `gov_service` 仅停用不删除。
+
+## 11. 新增域名（多域名共用同一后台）
+
+同一台机器可以给管理后台挂多个域名（各自独立证书），共用 `/var/www/catcube-admin` 与同一 API。
+
+前置条件：
+
+1. 新域名的 DNS **A 记录指向本机公网 IP**（apex 域名要单独加 `@` 记录，不能只加 `www`）。
+2. 域名已在国内完成 **ICP 备案**（腾讯云主机 80/443 对未备案域名会被拦截）；未备案时只能先用 443 + 自签/其他方式临时验证。
+3. 能用 root SSH 登录服务器，仓库已 clone 到服务器（或把 `deploy/` 与 `docs/` 拷上去）。
+
+执行（以 `bjmpf.com` 为例）：
+
+```bash
+cd /path/to/cat2
+sudo ACME_EMAIL=ops@example.com DOMAIN=bjmpf.com bash deploy/scripts/add-domain.sh
+# 80 端口被备案拦截时改用 ALPN（会短暂停止 Nginx，所有站点约 10-30s 不可用）：
+sudo ACME_EMAIL=ops@example.com DOMAIN=bjmpf.com ACME_MODE=alpn bash deploy/scripts/add-domain.sh
+```
+
+脚本做的事：
+
+- 先安装 `deploy/nginx/catcube-bjmpf-http.conf`（HTTP 可访问 + ACME 校验）；
+- 用 acme.sh 签发 `bjmpf.com` + `www.bjmpf.com` 证书到 `/etc/letsencrypt/live/bjmpf.com/`；
+- 安装 `deploy/nginx/catcube-bjmpf.conf`（HTTPS、只代理 `/api/admin`，SPA 兜底），`nginx -t` 后 reload；
+- 用 `curl --resolve` 在本机校验 `/readyz`，并打印证书 subject/issuer；
+- 失败时保留原站点配置不动（脚本只新增 `catcube-<domain>.conf`，不改 `catcube.conf`）。
+
+回滚：
+
+```bash
+sudo rm -f /etc/nginx/sites-enabled/catcube-bjmpf.com.conf
+sudo rm -f /etc/nginx/sites-available/catcube-bjmpf.com.conf
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+注意：
+
+- `bjmpf.com` 已同时开放管理端 `/api/admin` 与小程序接口 `/api/mp`（同一后端、同一 SPA）。
+- 小程序生产地址已切到 `https://bjmpf.com/api/mp/v1`（`apps/miniapp/src/services/request.ts`）；**旧版本仍走 `cat2.mindbase.fun`**，所以微信后台服务器域名要同时保留两个域名，直到新版本全量。
+- 支付回调地址（`WECHAT_PAY_NOTIFY_URL`）仍指向 `cat2.mindbase.fun`，改域名需同步微信支付商户平台配置，否则回调失败。
+- 证书续期沿用 acme.sh 的 cron（`/etc/cron.d/acme.sh`），新增域名不需要额外配置。
+
+### 11.1 小程序切换到新域名（checklist）
+
+1. 微信公众平台 → 开发管理 → 开发设置 → 服务器域名：
+   - request / uploadFile / downloadFile 同时填 `https://bjmpf.com;https://cat2.mindbase.fun`；
+   - socket/udp/tcp 留空（当前无实时推送）。
+2. 后台 → 系统设置 → 小程序设置：
+   - `miniapp.appid` / `miniapp.secret` 指向当前使用的小程序（测试号或正式号）；
+   - 测试号联调期间 `miniapp.env_version` 填 `develop`（测试号无正式版，填 `release` 会导致小程序码生成失败）；正式发布后改回 `release`。
+3. 重新构建并上传：`pnpm install && pnpm --filter miniapp build:weapp`，用微信开发者工具打开 `apps/miniapp/dist` 上传体验版。
+4. 回归清单：微信登录/手机号一键、短信验证码注册、feed、发布与图片上传、圈子名片小程序码、支付下单与回调。
+5. 全量后再从服务器域名里移除 `cat2.mindbase.fun`（可选），并把支付回调迁到新域名。

@@ -198,6 +198,9 @@ func noticeRef(payload map[string]any, eventID string) string {
 	if id := nestedID(payload, "cube_id"); id != 0 {
 		return "cube:" + itoa(id)
 	}
+	if id := nestedID(payload, "session_id"); id != 0 {
+		return "session:" + itoa(id)
+	}
 	return eventID
 }
 

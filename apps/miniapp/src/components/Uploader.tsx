@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Taro from '@tarojs/taro'
-import { View, Text } from '@tarojs/components'
+import { Image, Text, View } from '@tarojs/components'
 import { uploadMedia } from '../services/request'
+import { mediaURL } from '../services/media'
 import { ensureLogin } from '../services/auth'
 
 export interface UploaderProps {
@@ -20,9 +21,34 @@ function contentTypeOf(path: string): string | null {
   return null
 }
 
-// 图片上传：申请预签名 → 上传 → 回填 file_id（JPG/PNG ≤5MB）。
+// 图片上传：申请预签名 → 上传 → 回填 file_id（JPG/PNG ≤5MB），并以缩略图预览。
 export default function Uploader({ label, value, max = 1, onChange }: UploaderProps) {
   const [busy, setBusy] = useState(false)
+  const [urls, setUrls] = useState<Record<string, string>>({})
+
+  // 已上传但本地没有预览的（如从服务端回填的历史图片）→ 换签名 URL
+  useEffect(() => {
+    const missing = value.filter((id) => !urls[id])
+    if (missing.length === 0) return
+    let alive = true
+    void Promise.all(
+      missing.map((id) =>
+        mediaURL(id)
+          .then((url) => [id, url] as const)
+          .catch(() => null),
+      ),
+    ).then((pairs) => {
+      if (!alive) return
+      setUrls((prev) => {
+        const next = { ...prev }
+        for (const pair of pairs) if (pair) next[pair[0]] = pair[1]
+        return next
+      })
+    })
+    return () => {
+      alive = false
+    }
+  }, [value, urls])
 
   const pick = async () => {
     if (value.length >= max) {
@@ -34,6 +60,7 @@ export default function Uploader({ label, value, max = 1, onChange }: UploaderPr
       await ensureLogin()
       const chosen = await Taro.chooseImage({ count: max - value.length })
       const ids = [...value]
+      const previews: Record<string, string> = {}
       for (const file of chosen.tempFiles ?? []) {
         const path = file.path
         const contentType = contentTypeOf(path) ?? file.type
@@ -47,7 +74,9 @@ export default function Uploader({ label, value, max = 1, onChange }: UploaderPr
         }
         const fileID = await uploadMedia(path)
         ids.push(fileID)
+        previews[fileID] = path // 先用本地临时文件立即出图，避免等远端
       }
+      setUrls((prev) => ({ ...prev, ...previews }))
       onChange(ids)
     } catch {
       Taro.showToast({ title: '上传失败，请重试', icon: 'none' })
@@ -58,13 +87,32 @@ export default function Uploader({ label, value, max = 1, onChange }: UploaderPr
 
   const remove = (id: string) => onChange(value.filter((v) => v !== id))
 
+  const preview = (id: string) => {
+    const list = value.map((v) => urls[v]).filter((u): u is string => !!u)
+    if (!list.length) return
+    void Taro.previewImage({ current: urls[id], urls: list })
+  }
+
   return (
     <View className="form-field">
       <Text className="form-field__label">{label}</Text>
       <View className="uploader">
         {value.map((id) => (
-          <View key={id} className="uploader__item" onClick={() => remove(id)}>
-            <Text className="uploader__hint">已上传</Text>
+          <View key={id} className="uploader__item">
+            {urls[id] ? (
+              <Image className="uploader__thumb" src={urls[id]} mode="aspectFill" onClick={() => preview(id)} />
+            ) : (
+              <Text className="uploader__hint">已上传</Text>
+            )}
+            <Text
+              className="uploader__del"
+              onClick={(e) => {
+                e.stopPropagation()
+                remove(id)
+              }}
+            >
+              ×
+            </Text>
           </View>
         ))}
         {value.length < max ? (

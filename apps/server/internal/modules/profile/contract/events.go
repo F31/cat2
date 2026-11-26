@@ -28,6 +28,7 @@ type ProfileUpdatedPayload struct {
 	UserID           int64        `json:"user_id,string"`
 	SubjectTypeCode  string       `json:"subject_type_code,omitempty"`
 	Name             string       `json:"name,omitempty"`
+	Intro            string       `json:"intro,omitempty"`
 	ProfileTier      int16        `json:"profile_tier"`
 	SearchDocVersion int          `json:"search_doc_version"`
 	Match            MatchProfile `json:"match_profile"`

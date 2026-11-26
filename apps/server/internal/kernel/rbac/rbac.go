@@ -27,6 +27,7 @@ const (
 	PermUserRead       = "governance:user:read"
 	PermUserRestrict   = "governance:user:restrict"
 	PermModeration     = "content:moderation:decide"
+	PermRestore        = "content:restore:decide"
 	PermCertReview     = "verify:cert:review"
 	PermBadgeSet       = "verify:badge:set"
 	PermBroadcast      = "notice:announcement:broadcast"
@@ -78,7 +79,7 @@ var builtinRoles = []Role{
 // defaultPerms 默认权限矩阵（decision-checklist-13 §2.2 种子；超管隐含全部，不列）。
 var defaultPerms = map[string][]string{
 	RoleOps: {
-		PermUserRead, PermUserRestrict, PermModeration, PermCertReview, PermBadgeSet, PermBroadcast,
+		PermUserRead, PermUserRestrict, PermModeration, PermRestore, PermCertReview, PermBadgeSet, PermBroadcast,
 		PermOrderRead, PermCommissionSet, PermOperatorFeeSet, PermExportCreate, PermAuditRead, PermSettingsRead, PermSettingsSet,
 		PermJobRun, PermDashboardRead, PermRBACManage, PermOrgManage,
 	},
@@ -95,7 +96,7 @@ var defaultPerms = map[string][]string{
 // permLabels 权限点中文名（后台展示）。
 var permLabels = map[string]string{
 	PermUserRead: "用户查看/检索", PermUserRestrict: "用户封禁/限制",
-	PermModeration: "内容审核处置", PermCertReview: "认证审核", PermBadgeSet: "标识配置/授予",
+	PermModeration: "内容审核处置", PermRestore: "恢复上架审核", PermCertReview: "认证审核", PermBadgeSet: "标识配置/授予",
 	PermBroadcast: "定向公告", PermMemberAdjust: "会员人工调整", PermOrderRead: "订单查看",
 	PermRefundApprove: "订单退款",
 	PermCommissionSet: "佣金规则配置", PermOperatorFeeSet: "代理费/保证金口径配置",
@@ -108,7 +109,7 @@ var permLabels = map[string]string{
 // Registry 全部权限点（按定义顺序，稳定）。
 func Registry() []PermDef {
 	order := []string{
-		PermUserRead, PermUserRestrict, PermModeration, PermCertReview, PermBadgeSet, PermBroadcast,
+		PermUserRead, PermUserRestrict, PermModeration, PermRestore, PermCertReview, PermBadgeSet, PermBroadcast,
 		PermMemberAdjust, PermOrderRead, PermRefundApprove, PermCommissionSet, PermOperatorFeeSet, PermOperatorReview,
 		PermSettleCreate, PermSettleReview, PermSettlePay, PermExportCreate, PermAuditRead,
 		PermSettingsRead, PermSettingsSet, PermJobRun, PermDashboardRead, PermRBACManage, PermOrgManage,
@@ -191,7 +192,7 @@ func (s *Store) Seed(ctx context.Context) error {
 // IsSuper 是否超管（引导态 `idn_user.admin_role>0`）。
 func (s *Store) IsSuper(ctx context.Context, userID int64) (bool, error) {
 	var role int16
-	if err := s.pool.QueryRow(ctx, `SELECT admin_role FROM idn_user WHERE id=$1`, userID).Scan(&role); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT admin_role FROM idn_user WHERE id=$1 AND status IN (0,1)`, userID).Scan(&role); err != nil {
 		return false, nil
 	}
 	return role > 0, nil

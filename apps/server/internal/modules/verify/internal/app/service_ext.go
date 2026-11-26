@@ -17,6 +17,7 @@ import (
 // 扩展领域错误（映射到 10xxxx）。
 var (
 	ErrMaterialsRequired = errors.New("verify: 该认证类型需上传材料（每类最多 3 项）")
+	ErrIDCardMismatch    = errors.New("verify: 姓名/证件号与身份证照片识别结果不一致，请核对后重新提交")
 	ErrNoPermission      = errors.New("verify: 无审核权限")
 	ErrCertNotPending    = errors.New("verify: 认证不在待审核状态")
 	ErrAffNotFound       = errors.New("verify: 归属记录不存在或已处理")
@@ -47,10 +48,17 @@ func (s *Service) CertifyFor(ctx context.Context, userID int64, in contract.Cert
 	if len(in.MaterialFileIDs) == 0 || len(in.MaterialFileIDs) > maxMaterials {
 		return contract.Cert{}, ErrMaterialsRequired
 	}
+	// 所有非实名认证均以通过实名认证为前提。
+	if ok, err := s.IsRealname(ctx, userID); err != nil || !ok {
+		return contract.Cert{}, ErrRealnameRequired
+	}
 	reviewerType := contract.ReviewerPlatform
 	if in.CertType == contract.CertPersonEnterprise {
 		if in.TargetOrgID == 0 {
 			return contract.Cert{}, ErrOrgIDRequired
+		}
+		if err := s.requireOrgReady(ctx, in.TargetOrgID); err != nil {
+			return contract.Cert{}, err
 		}
 		reviewerType = contract.ReviewerOrg
 	}
@@ -71,6 +79,11 @@ func (s *Service) CertifyFor(ctx context.Context, userID int64, in contract.Cert
 		return s.repo.InsertPending(ctx, tx, rec, reviewerType, extra)
 	}); err != nil {
 		return contract.Cert{}, err
+	}
+	if s.media != nil {
+		for _, id := range in.MaterialFileIDs {
+			_ = s.media.Own(ctx, id, fmt.Sprintf("user:%d", userID))
+		}
 	}
 	return toContract(rec), nil
 }
@@ -157,6 +170,28 @@ func (s *Service) ReviewCert(ctx context.Context, certID, reviewerID int64, revi
 	return nil
 }
 
+// AdminCerts 后台认证列表（按类型/状态），实名类解密姓名。
+func (s *Service) AdminCerts(ctx context.Context, certType, status int16, limit int) ([]contract.Cert, error) {
+	rows, err := s.repo.AdminCerts(ctx, certType, status, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contract.Cert, 0, len(rows))
+	for _, c := range rows {
+		item := toContract(c)
+		if c.CertType == 1 && len(c.RealNameEnc) > 0 && s.enc != nil {
+			if raw, derr := s.enc.Decrypt(c.RealNameEnc); derr == nil {
+				if item.Extra == nil {
+					item.Extra = map[string]string{}
+				}
+				item.Extra["real_name"] = string(raw)
+			}
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
 // PendingCerts 待审列表（平台/组织视角）。
 func (s *Service) PendingCerts(ctx context.Context, reviewerType int16, orgID int64, limit int) ([]contract.Cert, error) {
 	rows, err := s.repo.PendingCerts(ctx, reviewerType, orgID, limit)
@@ -165,7 +200,17 @@ func (s *Service) PendingCerts(ctx context.Context, reviewerType int16, orgID in
 	}
 	out := make([]contract.Cert, 0, len(rows))
 	for _, c := range rows {
-		out = append(out, toContract(c))
+		item := toContract(c)
+		// 实名类认证：列表直接展示姓名（解密后写入 extra.real_name，仅认证审核权限可见）。
+		if c.CertType == 1 && len(c.RealNameEnc) > 0 && s.enc != nil {
+			if raw, derr := s.enc.Decrypt(c.RealNameEnc); derr == nil {
+				if item.Extra == nil {
+					item.Extra = map[string]string{}
+				}
+				item.Extra["real_name"] = string(raw)
+			}
+		}
+		out = append(out, item)
 	}
 	return out, nil
 }
@@ -297,7 +342,9 @@ func (s *Service) VerifyAffiliation(ctx context.Context, affID, reviewerID int64
 	}
 	ok, err := s.repo.ActiveOrgAdmin(ctx, a.OrgID, reviewerID)
 	if err != nil || !ok {
-		return ErrNoPermission
+		if !s.canReviewAsCertifiedOrg(ctx, a.OrgID, reviewerID) {
+			return ErrNoPermission
+		}
 	}
 	status := contract.AffRejected
 	event := domain.AffEventReject
@@ -347,7 +394,9 @@ func (s *Service) SetPrimaryAffiliation(ctx context.Context, userID, affID int64
 func (s *Service) PendingAffiliations(ctx context.Context, orgID, reviewerID int64, limit int) ([]contract.Affiliation, error) {
 	ok, err := s.repo.ActiveOrgAdmin(ctx, orgID, reviewerID)
 	if err != nil || !ok {
-		return nil, ErrNoPermission
+		if !s.canReviewAsCertifiedOrg(ctx, orgID, reviewerID) {
+			return nil, ErrNoPermission
+		}
 	}
 	rows, err := s.repo.PendingAffiliations(ctx, orgID, limit)
 	if err != nil {
@@ -358,6 +407,22 @@ func (s *Service) PendingAffiliations(ctx context.Context, orgID, reviewerID int
 		out = append(out, toAffiliation(a))
 	}
 	return out, nil
+}
+
+// canReviewAsCertifiedOrg 已通过企业/机构认证的组织账号，或已通过个人企业身份认证的成员，可核验该组织归属。
+func (s *Service) canReviewAsCertifiedOrg(ctx context.Context, orgID, reviewerID int64) bool {
+	if reviewerID == orgID {
+		for _, t := range []int16{contract.CertEnterprise, contract.CertInstitution} {
+			if c, err := s.repo.LatestOfType(ctx, reviewerID, t); err == nil && c.Status == contract.CertApproved {
+				return true
+			}
+		}
+	}
+	if c, err := s.repo.LatestOfType(ctx, reviewerID, contract.CertPersonEnterprise); err == nil &&
+		c.Status == contract.CertApproved && c.TargetOrgID == orgID {
+		return true
+	}
+	return false
 }
 
 // OverdueAffiliations 超期未核验归属（平台代处理队列；默认 >7 天）。
@@ -464,6 +529,6 @@ func (s *Service) IsOrgAdmin(ctx context.Context, orgID, userID int64) (bool, er
 func jsonMarshal(v any) ([]byte, error) { return json.Marshal(v) }
 
 func toAffiliation(a infra.Affiliation) contract.Affiliation {
-	return contract.Affiliation{ID: a.ID, UserID: a.UserID, OrgID: a.OrgID, Role: a.Role,
+	return contract.Affiliation{ID: a.ID, UserID: a.UserID, OrgID: a.OrgID, OrgName: a.OrgName, Role: a.Role,
 		IsPrimary: a.IsPrimary, Status: a.Status, RejectReason: a.RejectReason}
 }

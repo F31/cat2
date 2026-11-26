@@ -41,11 +41,15 @@ func NewStore(pool *db.Pool) *Store { return &Store{pool: pool} }
 // Insert 写认证记录（调用方提供 id，便于与事件同事务）。
 func (s *Store) Insert(ctx context.Context, tx db.Tx, c Cert) error {
 	material, _ := json.Marshal(c.MaterialIDs)
+	extra := []byte(`{}`)
+	if len(c.Extra) > 0 {
+		extra, _ = json.Marshal(c.Extra)
+	}
 	_, err := tx.Exec(ctx, `
-		INSERT INTO vfy_certification (id, user_id, cert_type, target_org_id, material_file_ids,
+		INSERT INTO vfy_certification (id, user_id, cert_type, target_org_id, material_file_ids, extra,
 			real_name_enc, id_no_enc, status, reject_reason, reviewer_type, submitted_at, reviewed_at, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,1,now(),now(),now(),now())`,
-		c.ID, c.UserID, c.CertType, nullID(c.TargetOrgID), material,
+		VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,1,now(),now(),now(),now())`,
+		c.ID, c.UserID, c.CertType, nullID(c.TargetOrgID), material, extra,
 		c.RealNameEnc, c.IDNoEnc, c.Status, nullStr(c.RejectReason))
 	return err
 }
@@ -103,6 +107,18 @@ func (s *Store) LatestApprovedRealnames(ctx context.Context, userIDs []int64) ([
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// LatestApprovedRealname 某账号最近一条已通过实名记录。
+func (s *Store) LatestApprovedRealname(ctx context.Context, userID int64) (Cert, error) {
+	rows, err := s.LatestApprovedRealnames(ctx, []int64{userID})
+	if err != nil {
+		return Cert{}, err
+	}
+	if len(rows) == 0 {
+		return Cert{}, ErrNotFound
+	}
+	return rows[0], nil
 }
 
 // CertsOf 某账号全部认证记录（新→旧）。

@@ -68,9 +68,23 @@ export default function ChannelOperators() {
 
   const refund = async () => {
     if (!fees) return
+    const reason = String(form.getFieldValue('refund_reason') ?? '').trim()
+    if (!reason) {
+      message.warning('请填写退款原因')
+      return
+    }
+    const ok = await Modal.confirm({
+      title: '确认保证金退款',
+      content: `运营商：${fees.op.name}\n退款金额：¥${yuan(fees.data.guarantee_fen)}\n原因：${reason}`,
+      okText: '确认退款',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+    })
+    if (!ok) return
     try {
-      await adminApi.channelRefundGuarantee(fees.op.id, '退网')
+      await adminApi.channelRefundGuarantee(fees.op.id, reason)
       message.success('保证金已退款（台账）')
+      form.setFieldValue('refund_reason', '')
       void openFees(fees.op)
     } catch (e) {
       message.error(e instanceof Error ? e.message : '退款失败')
@@ -153,6 +167,9 @@ export default function ChannelOperators() {
           </Form.Item>
           <Form.Item name="guarantee_fen" label="保证金（分，新增登记会入台账）">
             <InputNumber min={0} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="refund_reason" label="退款原因（退款前必填）">
+            <Input placeholder="如：合同到期退网" />
           </Form.Item>
         </Form>
         <div style={{ marginTop: 8, color: '#888' }}>

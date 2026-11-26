@@ -35,6 +35,8 @@ type Config struct {
 	// 敏感数据密钥（hex，64 位十六进制=32 字节）
 	IdentityEncKey string // 字段加密（手机号/证件号）
 	BlindKey       string // 盲索引（phone_hmac）独立密钥
+	// JWTPrivateKey Access Token 签名私钥（PEM，PKCS#1/PKCS#8 RSA ≥2048；生产必配）
+	JWTPrivateKey string
 
 	// 对象存储 / CDN（未配置时本地回退，开发态）
 	OSSEndpoint string
@@ -69,6 +71,12 @@ type Config struct {
 	// RealnameManualReview true=实名认证走「证件材料 + 运营审核」；false=开发态二要素直通
 	RealnameManualReview bool
 
+	// 腾讯云身份证 OCR 预检（未配置则跳过 OCR，仍走人工审核）
+	TencentOCRSecretID  string
+	TencentOCRSecretKey string
+	TencentOCRRegion    string
+	OCRMismatchReject   bool // OCR 姓名/证件号不一致时直接驳回（默认 true）
+
 	// OpenTelemetry（p1 §5.6 / p6 §5.1）：默认关闭；启用后经 OTLP gRPC 导出到 Collector
 	OTelEnabled     bool
 	OTelService     string
@@ -102,8 +110,13 @@ func FromEnv() Config {
 		WeChatPayNotifyURL:      getenv("CATCUBE_WECHAT_PAY_NOTIFY_URL", ""),
 		IdentityEncKey:          getenv("CATCUBE_IDENTITY_ENC_KEY", ""),
 		BlindKey:                getenv("CATCUBE_BLIND_KEY", ""),
+		JWTPrivateKey:           getenvOrFile("CATCUBE_JWT_KEY", "CATCUBE_JWT_KEY_FILE"),
 		DevSMSCode:              getenv("CATCUBE_SMS_DEV_CODE", ""),
 		RealnameManualReview:    getenvBool("CATCUBE_REALNAME_MANUAL_REVIEW", true),
+		TencentOCRSecretID:      getenv("CATCUBE_OCR_SECRET_ID", ""),
+		TencentOCRSecretKey:     getenv("CATCUBE_OCR_SECRET_KEY", ""),
+		TencentOCRRegion:        getenv("CATCUBE_OCR_REGION", "ap-beijing"),
+		OCRMismatchReject:       getenvBool("CATCUBE_OCR_MISMATCH_REJECT", true),
 		DrainSeconds:            getenvInt("CATCUBE_DRAIN_SECONDS", 5),
 		Moderation:              getenv("CATCUBE_MODERATION", ""),
 		ModerationCallbackToken: getenv("CATCUBE_MODERATION_CALLBACK_TOKEN", ""),

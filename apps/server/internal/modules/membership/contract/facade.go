@@ -21,6 +21,7 @@ type Quote struct {
 	OriginalFen  int64 `json:"original_fen"`  // 原价=单价×年限
 	DiscountRate int   `json:"discount_rate"` // 折扣系数万分比（10000=无折扣）
 	TotalFen     int64 `json:"total_fen"`     // 折后价
+	TestMode     bool  `json:"test_mode"`     // 测试模式：不发起真实支付
 }
 
 // Member 会员状态。
@@ -33,11 +34,12 @@ type Member struct {
 
 // SubAccount 子账号。
 type SubAccount struct {
-	ID        int64     `json:"id,string"`
-	MasterID  int64     `json:"master_id,string"`
-	SubUserID int64     `json:"sub_user_id,string"`
-	Status    int16     `json:"status"`
-	InvitedAt time.Time `json:"invited_at"`
+	ID          int64     `json:"id,string"`
+	MasterID    int64     `json:"master_id,string"`
+	SubUserID   int64     `json:"sub_user_id,string"`
+	SubUserName string    `json:"sub_user_name,omitempty"`
+	Status      int16     `json:"status"`
+	InvitedAt   time.Time `json:"invited_at"`
 }
 
 // Facade membership 对外接口。
@@ -67,4 +69,5 @@ type OrderResult struct {
 	OrderID     int64 `json:"order_id,string"`
 	AmountFen   int64 `json:"amount_fen"`
 	OriginalFen int64 `json:"original_fen"`
+	TestMode    bool  `json:"test_mode"`
 }

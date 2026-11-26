@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import { useEffect, useState } from 'react'
 import Taro from '@tarojs/taro'
 import { View, Text, Input, Button } from '@tarojs/components'
@@ -93,7 +94,7 @@ export default function ChannelCenter() {
   const showCenter = operator?.status === 1
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       {operator ? (
         <View className="support-head">
           <Text className="support-head__title">{operator.name}</Text>

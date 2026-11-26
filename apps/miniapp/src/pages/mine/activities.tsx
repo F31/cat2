@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
 import { View, Text } from '@tarojs/components'
@@ -37,7 +38,7 @@ export default function MyActivities() {
   }
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <StateView
         loading={loading}
         error={error}

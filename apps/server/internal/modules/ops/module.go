@@ -85,6 +85,12 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/feature-flags", Handler: m.auth(m.handleFlags), Admin: true, Perm: "ops:settings:read"},
 		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/feature-flags/{key}", Handler: m.auth(m.handleSetFlag), Admin: true, Perm: "ops:settings:set"},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/flags", Handler: m.auth(m.handleMyFlags)},
+		// 用户反馈（Bug/需求/体验）：小程序提交与我的列表；后台查看与处理
+		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/feedback", Handler: m.auth(m.handleFeedbackCreate)},
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/feedback", Handler: m.auth(m.handleFeedbackMine)},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/feedback", Handler: m.auth(m.handleAdminFeedbackList), Admin: true, Perm: "ops:settings:read"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/feedback", Handler: m.auth(m.handleAdminFeedbackCreate), Admin: true, Perm: "ops:settings:set"},
+		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/feedback/{id}", Handler: m.auth(m.handleAdminFeedbackUpdate), Admin: true, Perm: "ops:settings:set"},
 	)
 	r.Settings = append(r.Settings, Schemas...)
 	r.Jobs = append(r.Jobs,
@@ -106,9 +112,14 @@ func (m *Module) Register(r *module.Registry) error {
 		audit.Point{Action: "discovery:weight:set", Path: "/api/admin/v1/settings/{key}", Required: true, LogFailed: true, Module: "discovery"},
 		audit.Point{Action: "membership:price:set", Path: "/api/admin/v1/settings/{key}", Required: true, LogFailed: true, Module: "membership"},
 		audit.Point{Action: "ops:miniapp:set", Path: "/api/admin/v1/settings/{key}", Required: true, LogFailed: true, Module: "ops"},
+		audit.Point{Action: "ops:feedback:handle", Path: "/api/admin/v1/feedback/{id}", Required: true, LogFailed: true, Module: "ops"},
+		audit.Point{Action: "ops:feedback:create", Path: "/api/admin/v1/feedback", Required: true, LogFailed: true, Module: "ops"},
 	)
 	return nil
 }
+
+// Migrations 运维域迁移（反馈表）。
+func (m *Module) Migrations() string { return migrations }
 
 func (m *Module) handleList(w http.ResponseWriter, req *http.Request) {
 	events, err := m.deps.Outbox.ListDead(req.Context())
@@ -128,6 +139,8 @@ func (m *Module) handleList(w http.ResponseWriter, req *http.Request) {
 
 // Schemas 治理配置声明。
 var Schemas = []settings.Schema{
+	{Key: "system.test_mode", Type: settings.TypeBool, Default: "0",
+		Description: "测试模式：会员开通不发起真实支付，点击立即开通后直接生效（上线前务必关闭）"},
 	{Key: "audit.retention_days", Type: settings.TypeInt, Default: "180", Description: "审计留存天数（资金/合规类建议 ≥1095）"},
 	{Key: "audit.denied_surge_threshold", Type: settings.TypeInt, Default: "50", Description: "5 分钟内 denied 审计告警阈值"},
 
@@ -152,10 +165,22 @@ var Schemas = []settings.Schema{
 	// 主管理员口令哈希：DB 覆盖 env；只能通过「修改密码」接口写入
 	{Key: settings.AdminPasswordHashKey, Type: settings.TypeString, Default: "", Description: "后台主管理员口令哈希（内部）", Sensitive: true, Hidden: true},
 
-	// 系统设置 · 短信网关
-	{Key: "sms.gateway.provider", Type: settings.TypeString, Default: "dev", Description: "短信网关供应商（dev=日志模拟）"},
-	{Key: "sms.gateway.endpoint", Type: settings.TypeString, Default: "", Description: "短信网关接入地址"},
-	{Key: "sms.gateway.sign", Type: settings.TypeString, Default: "", Description: "短信签名"},
+	// 系统设置 · 短信网关（后台热配置；新增供应商只需扩展 sms.provider 分支）
+	{Key: "sms.provider", Type: settings.TypeString, Default: "disabled",
+		Description: "短信网关：disabled=关闭 / dev=本地模拟不发送 / tencent=腾讯云 SendSms"},
+	{Key: "sms.sign", Type: settings.TypeString, Default: "", Description: "短信签名内容（腾讯云控制台审核通过，国内必填）"},
+	{Key: "sms.template.login", Type: settings.TypeString, Default: "2755965",
+		Description: "登录验证码模板 ID（内容：验证码为 {1}，有效期 {2} 分钟）"},
+	{Key: "sms.template.params", Type: settings.TypeString, Default: "code,ttl",
+		Description: "模板变量顺序：code=验证码，ttl=有效期分钟（逗号分隔，对应 {1}{2}…）"},
+	{Key: "sms.daily_limit.phone", Type: settings.TypeInt, Default: "10", Description: "单手机号每日验证码上限（0=不限）"},
+	{Key: "sms.daily_limit.ip", Type: settings.TypeInt, Default: "20", Description: "单 IP 每日验证码上限（0=不限）"},
+	{Key: "sms.tencent.secret_id", Type: settings.TypeString, Default: "", Description: "腾讯云 SecretId（CAM 密钥）", Sensitive: true},
+	{Key: "sms.tencent.secret_key", Type: settings.TypeString, Default: "", Description: "腾讯云 SecretKey", Sensitive: true},
+	{Key: "sms.tencent.sdk_app_id", Type: settings.TypeString, Default: "", Description: "短信 SdkAppId（控制台应用 ID，如 1400xxxxxx）"},
+	{Key: "sms.tencent.region", Type: settings.TypeString, Default: "ap-guangzhou", Description: "短信接口地域（如 ap-guangzhou）"},
+	{Key: "sms.tencent.endpoint", Type: settings.TypeString, Default: "https://sms.tencentcloudapi.com",
+		Description: "短信接口地址（一般无需修改；私有网关/测试可改）"},
 
 	// 系统设置 · AI 网关（ADR-003）
 	{Key: "ai.gateway.enabled", Type: settings.TypeBool, Default: "false", Description: "是否启用独立 AI 网关（安全围栏）"},
@@ -401,10 +426,10 @@ func (m *Module) handleSetSetting(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	op := userIDFrom(req.Context())
-	if strings.HasPrefix(key, "miniapp.") {
+	if strings.HasPrefix(key, "miniapp.") || key == "ocr.secret_id" || key == "ocr.secret_key" {
 		super, err := m.deps.RBAC.IsSuper(req.Context(), op)
 		if err != nil || !super {
-			writeErr(w, 3, "仅超级管理员可修改小程序设置")
+			writeErr(w, 3, "仅超级管理员可修改该配置")
 			return
 		}
 	}
@@ -618,6 +643,8 @@ func writeErr(w http.ResponseWriter, code int, message string) {
 		status = http.StatusBadRequest
 	case 2:
 		status = http.StatusUnauthorized
+	case 429:
+		status = http.StatusTooManyRequests
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

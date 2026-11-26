@@ -19,8 +19,9 @@ export default defineConfig(async (merge) => {
     cache: { enable: false },
     mini: {
       // 编译 workspace 内 TS 源码包（@catcube/* 经 pnpm 软链，默认被当作 node_modules 跳过）
+      // 同时匹配 Windows 分隔符与 node_modules 内的软链路径，否则本机构建报 "no loaders"
       compile: {
-        include: [(filename: string) => filename.includes('/packages/')],
+        include: [(filename: string) => /[\\/]packages[\\/]/.test(filename) || /[\\/]@catcube[\\/]/.test(filename)],
       },
       postcss: {
         pxtransform: { enable: true, config: {} },

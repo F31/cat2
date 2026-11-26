@@ -46,7 +46,7 @@ func (r *Runner) RunOnce(ctx context.Context, name string) (bool, error) {
 
 // Start 启动循环；单活：拿不到咨询锁的实例空转待命。
 func (r *Runner) Start(ctx context.Context) {
-	locked, err := r.pool.AdvisoryLock(ctx, r.lockKey)
+	conn, locked, err := r.pool.LockConn(ctx, r.lockKey)
 	if err != nil {
 		slog.Error("scheduler 咨询锁失败", "err", err)
 		return
@@ -56,7 +56,27 @@ func (r *Runner) Start(ctx context.Context) {
 		<-ctx.Done()
 		return
 	}
-	defer r.pool.AdvisoryUnlock(context.Background(), r.lockKey)
+	defer conn.Release() // 连接释放即释放 session 咨询锁
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	// 专用连接心跳：连接失效时锁已释放，必须停止本实例任务，避免双活。
+	go func() {
+		t := time.NewTicker(20 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-t.C:
+				if err := conn.Ping(runCtx); err != nil {
+					slog.Error("scheduler 锁连接失效，停止任务", "err", err)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
 
 	var wg sync.WaitGroup
 	for _, j := range r.jobs {
@@ -67,10 +87,10 @@ func (r *Runner) Start(ctx context.Context) {
 			defer ticker.Stop()
 			for {
 				select {
-				case <-ctx.Done():
+				case <-runCtx.Done():
 					return
 				case <-ticker.C:
-					if err := j.Run(ctx); err != nil {
+					if err := j.Run(runCtx); err != nil {
 						slog.Error("scheduler 任务失败", "job", j.Name, "err", err)
 					}
 				}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"catcube/internal/kernel/audit"
+	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/settings"
 	"catcube/internal/kernel/statemachine"
@@ -93,30 +94,36 @@ func (m *Module) accrueOnOrderPaid(ctx context.Context, e eventbus.Event) error 
 		"ratio_bp": ratio, "kind": kind, "scope": p.BizType, "base_fen": p.AmountFen,
 	})
 	id := int64(ids.New())
-	if _, err := m.deps.Pool.Exec(ctx, `
-		INSERT INTO chn_commission (id, operator_id, user_id, order_id, biz_type, base_fen, ratio_bp, ratio_snapshot, amount_fen, month, status)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,0)`,
-		id, operatorID, p.BuyerID, p.OrderID, p.BizType, p.AmountFen, int(ratio), snap, amount, month); err != nil {
-		return err
-	}
-	// 保底任务：付费会员累计
-	if _, err := m.deps.Pool.Exec(ctx, `
-		INSERT INTO chn_annual_target (operator_id, year, paid_member_count)
-		VALUES ($1,$2,1)
-		ON CONFLICT (operator_id, year) DO UPDATE SET paid_member_count = chn_annual_target.paid_member_count + 1, updated_at=now()`,
-		operatorID, time.Now().Year()); err != nil {
-		return err
-	}
-	if m.deps.Bus != nil {
-		payload, _ := json.Marshal(map[string]any{
-			"operator_id": operatorID, "user_id": p.BuyerID, "order_id": p.OrderID,
-			"amount_fen": amount, "month": month,
-		})
-		_ = m.deps.Bus.Publish(ctx, nil, eventbus.Event{
-			ID: ids.New().String(), Topic: "channel.CommissionAccrued.v1", Payload: payload, SpaceID: 1,
-		})
-	}
-	return nil
+	payload, _ := json.Marshal(map[string]any{
+		"operator_id": operatorID, "user_id": p.BuyerID, "order_id": p.OrderID,
+		"amount_fen": amount, "month": month,
+	})
+	return m.deps.Pool.InTx(ctx, func(tx db.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			INSERT INTO chn_commission (id, operator_id, user_id, order_id, biz_type, base_fen, ratio_bp, ratio_snapshot, amount_fen, month, status)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,0)
+			ON CONFLICT (order_id) DO NOTHING`,
+			id, operatorID, p.BuyerID, p.OrderID, p.BizType, p.AmountFen, int(ratio), snap, amount, month)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return nil // 同一订单已计佣：幂等返回，不重复累加保底或发事件
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO chn_annual_target (operator_id, year, paid_member_count)
+			VALUES ($1,$2,1)
+			ON CONFLICT (operator_id, year) DO UPDATE SET paid_member_count = chn_annual_target.paid_member_count + 1, updated_at=now()`,
+			operatorID, time.Now().Year()); err != nil {
+			return err
+		}
+		if m.deps.Bus != nil {
+			return m.deps.Bus.Publish(ctx, tx, eventbus.Event{
+				ID: ids.New().String(), Topic: "channel.CommissionAccrued.v1", Payload: payload, SpaceID: 1,
+			})
+		}
+		return nil
+	})
 }
 
 // generateSettlement 生成/复用某运营商某月结算单（汇总待入账佣金）。

@@ -110,22 +110,38 @@ func (s *Store) GetOrder(ctx context.Context, id int64) (Order, error) {
 
 // GetOrderByIdem 按幂等键。
 // AdminListOrders 后台订单列表（status<0 表示全部）。
-func (s *Store) AdminListOrders(ctx context.Context, status int16, limit int) ([]Order, error) {
+func (s *Store) AdminListOrders(ctx context.Context, status int16, limit, offset int, regions []string, subtree bool) ([]Order, int, error) {
+	var total int
+	if err := s.pool.QueryRow(ctx, `
+		SELECT count(1) FROM trd_order o LEFT JOIN idn_user u ON u.id=o.buyer_id
+		WHERE o.deleted_at IS NULL AND ($1 < 0 OR o.status=$1)
+		  AND (cardinality($2::text[])=0 OR u.region_code = ANY($2)
+		    OR ($3 AND EXISTS (SELECT 1 FROM unnest($2::text[]) c
+		      WHERE u.region_code LIKE (CASE WHEN c LIKE '%0000' THEN left(c,2) WHEN c LIKE '%00' THEN left(c,4) ELSE c END) || '%')))`,
+		status, regions, subtree).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	rows, err := s.pool.Query(ctx, `SELECT `+orderCols+` FROM trd_order
-		 WHERE ($1 < 0 OR status=$1) ORDER BY created_at DESC, id DESC LIMIT $2`, status, limit)
+		 WHERE id IN (
+		   SELECT o.id FROM trd_order o LEFT JOIN idn_user u ON u.id=o.buyer_id
+		   WHERE o.deleted_at IS NULL AND ($1 < 0 OR o.status=$1)
+		     AND (cardinality($2::text[])=0 OR u.region_code = ANY($2)
+		       OR ($3 AND EXISTS (SELECT 1 FROM unnest($2::text[]) c
+		         WHERE u.region_code LIKE (CASE WHEN c LIKE '%0000' THEN left(c,2) WHEN c LIKE '%00' THEN left(c,4) ELSE c END) || '%'))))
+		 ORDER BY created_at DESC, id DESC LIMIT $4 OFFSET $5`, status, regions, subtree, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	var out []Order
 	for rows.Next() {
 		o, err := scanOrder(rows)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, o)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 func (s *Store) GetOrderByIdem(ctx context.Context, idem string) (Order, error) {
@@ -150,10 +166,13 @@ func (s *Store) ListExpired(ctx context.Context, limit int) ([]int64, error) {
 	return out, rows.Err()
 }
 
-// MarkOrderPaid 置已支付。
-func (s *Store) MarkOrderPaid(ctx context.Context, tx db.Tx, id int64) error {
-	_, err := tx.Exec(ctx, `UPDATE trd_order SET status=1, paid_at=now(), version=version+1, updated_at=now() WHERE id=$1 AND status=0`, id)
-	return err
+// MarkOrderPaid 置已支付；返回是否由本次请求抢占成功。
+func (s *Store) MarkOrderPaid(ctx context.Context, tx db.Tx, id int64) (bool, error) {
+	tag, err := tx.Exec(ctx, `UPDATE trd_order SET status=1, paid_at=now(), version=version+1, updated_at=now() WHERE id=$1 AND status=0`, id)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
 }
 
 // CloseOrder 关闭订单。
@@ -183,10 +202,13 @@ func (s *Store) GetPaymentByOutTradeNo(ctx context.Context, no string) (Payment,
 	return p, err
 }
 
-// MarkPaymentPaid 置支付单已支付（幂等：仅 status=0 生效）。
-func (s *Store) MarkPaymentPaid(ctx context.Context, tx db.Tx, id int64, rawNotify []byte) error {
-	_, err := tx.Exec(ctx, `UPDATE trd_payment SET status=1, paid_at=now(), raw_notify=$2 WHERE id=$1 AND status=0`, id, rawNotify)
-	return err
+// MarkPaymentPaid 置支付单已支付；返回是否由本次请求抢占成功（仅 status=0 生效）。
+func (s *Store) MarkPaymentPaid(ctx context.Context, tx db.Tx, id int64, rawNotify []byte) (bool, error) {
+	tag, err := tx.Exec(ctx, `UPDATE trd_payment SET status=1, paid_at=now(), raw_notify=$2 WHERE id=$1 AND status=0`, id, rawNotify)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
 }
 
 // LatestPaidPayment 最近一笔已支付单。
@@ -223,9 +245,36 @@ func (s *Store) GetRefundByIdem(ctx context.Context, idem string) (Refund, error
 }
 
 // MarkRefundStatus 更新退款状态。
+// MarkRefundStatus 更新退款状态。
 func (s *Store) MarkRefundStatus(ctx context.Context, tx db.Tx, id int64, status int16) error {
 	_, err := tx.Exec(ctx, `UPDATE trd_refund SET status=$2 WHERE id=$1`, id, status)
 	return err
+}
+
+// ListProcessingRefunds 处理中的退款（创建超过 olderThan，供状态兜底查询）。
+func (s *Store) ListProcessingRefunds(ctx context.Context, olderThan time.Duration, limit int) ([]Refund, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, payment_id, reason, amount_fen, status, refund_no, operator_id, idem_key
+		  FROM trd_refund
+		 WHERE status=0 AND created_at < now() - make_interval(secs => $1)
+		 ORDER BY id LIMIT $2`, olderThan.Seconds(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Refund
+	for rows.Next() {
+		var r Refund
+		if err := rows.Scan(&r.ID, &r.PaymentID, &r.Reason, &r.AmountFen, &r.Status,
+			&r.RefundNo, &r.OperatorID, &r.IdemKey); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // InsertFulfillment 写履约待办。
@@ -422,6 +471,26 @@ type Pledge struct {
 	AmountFen int64
 	PaymentID int64
 	Status    int16
+}
+
+// ListPledgerIDs 分摊组全部认筹人（成团时随事件下发给 cube 加成员）。
+// q 传事务：成团那笔认筹尚未提交，只有走同一 tx 才能看到。
+func (s *Store) ListPledgerIDs(ctx context.Context, q Querier, groupID int64) ([]int64, error) {
+	rows, err := q.Query(ctx,
+		`SELECT user_id FROM trd_pledge WHERE group_id=$1 ORDER BY id`, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var uid int64
+		if err := rows.Scan(&uid); err != nil {
+			return nil, err
+		}
+		out = append(out, uid)
+	}
+	return out, rows.Err()
 }
 
 // GetPledge 取认筹。

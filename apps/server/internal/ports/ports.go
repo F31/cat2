@@ -4,6 +4,7 @@ package ports
 
 import (
 	"context"
+	"errors"
 	"io"
 	"time"
 )
@@ -58,12 +59,22 @@ type PayPrepay struct {
 	PaySign   string
 }
 
+// 退款结果状态（供应商无关）。
+const (
+	RefundStatusProcessing = "PROCESSING"
+	RefundStatusSuccess    = "SUCCESS"
+	RefundStatusFailed     = "FAILED"
+)
+
 // Pay 支付端口（微信）。
 type Pay interface {
 	Prepay(ctx context.Context, req PayRequest) (PayPrepay, error)
 	// VerifyNotify 回调验签；返回 out_trade_no 与支付金额。
 	VerifyNotify(ctx context.Context, headers map[string]string, body []byte) (outTradeNo string, amountFen int64, err error)
-	Refund(ctx context.Context, outTradeNo, refundNo string, amountFen, totalFen int64) error
+	// Refund 申请退款；返回供应商退款单号（受理成功不等于到账，需 QueryRefund 确认）。
+	Refund(ctx context.Context, outTradeNo, refundNo string, amountFen, totalFen int64) (providerRefundID string, err error)
+	// QueryRefund 查询退款最终状态（PROCESSING/SUCCESS/FAILED）。
+	QueryRefund(ctx context.Context, refundNo string) (status string, providerRefundID string, err error)
 }
 
 // ModerationRequest 内容检测请求。
@@ -92,6 +103,36 @@ type Moderation interface {
 type Notify interface {
 	SendSubscribeMessage(ctx context.Context, openID, templateID string, data map[string]string) error
 	SendSMS(ctx context.Context, phone, templateID string, data map[string]string) error
+}
+
+// SMSCode 验证码短信（场景：login/rebind/notice）。
+type SMSCode struct {
+	Phone          string   // 国内 11 位或 E.164
+	Params         []string // 模板变量，按模板占位符顺序（如 {1}=验证码、{2}=有效期分钟）
+	Scene          string
+	TemplateID     string
+	SessionContext string // 透传追踪（供应商原样返回）
+}
+
+// SMSError 短信供应商错误；Retryable 决定是否进入重试队列。
+type SMSError struct {
+	Code      string
+	Message   string
+	Retryable bool
+}
+
+func (e *SMSError) Error() string {
+	if e.Message != "" {
+		return "sms: " + e.Code + " " + e.Message
+	}
+	return "sms: " + e.Code
+}
+
+// SMS 短信发送端口（验证码/通知；供应商协议由适配器实现）。
+type SMS interface {
+	// SendCode 发送验证码短信，返回供应商流水号（用于对账/排障）。
+	// 业务失败返回 *SMSError；网络/上游瞬时错误应标记 Retryable。
+	SendCode(ctx context.Context, msg SMSCode) (providerID string, err error)
 }
 
 // Realtime 实时推送端口（二期 WebSocket；一期 Noop）。
@@ -127,8 +168,10 @@ type LLM interface {
 
 // OCRRequest 文字识别请求。
 type OCRRequest struct {
-	ImageURL string // 图片地址（预签名 URL，不传原图二进制）
-	Purpose  string // 用途：cert/qualification/invoice
+	ImageURL    string // 图片地址（可选；与 ImageBase64 二选一）
+	ImageBase64 string // 图片 Base64（不落日志）
+	CardSide    string // FRONT/BACK（身份证）
+	Purpose     string // 用途：cert/qualification/invoice
 }
 
 // OCRResult 识别结果。
@@ -141,6 +184,9 @@ type OCRResult struct {
 type OCR interface {
 	Recognize(ctx context.Context, req OCRRequest) (OCRResult, error)
 }
+
+// ErrOCRDisabled OCR 未启用（调用方应静默跳过预检）。
+var ErrOCRDisabled = errors.New("ocr: 未启用")
 
 // ASRRequest 语音识别请求。
 type ASRRequest struct {

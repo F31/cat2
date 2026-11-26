@@ -1,6 +1,7 @@
+import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow, useRouter } from '@tarojs/taro'
-import { View, Text, Button } from '@tarojs/components'
+import { View, Text, Button, Picker } from '@tarojs/components'
 import type { CubeReport } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
@@ -14,6 +15,8 @@ export default function CubeReportPage() {
   const router = useRouter()
   const id = router.params.id ?? ''
   const project = router.params.project ?? ''
+  const [projectId, setProjectId] = useState(project)
+  const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
   const [items, setItems] = useState<CubeReport[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
@@ -29,8 +32,17 @@ export default function CubeReportPage() {
     setError(false)
     try {
       await ensureLogin()
-      const res = await api.cubeReports(id, project || undefined)
+      const [res, one, two] = await Promise.all([
+        api.cubeReports(id, projectId || undefined),
+        api.cubeProjects(id, 1).catch(() => ({ items: [] })),
+        api.cubeProjects(id, 2).catch(() => ({ items: [] })),
+      ])
       setItems(res.items ?? [])
+      setProjects(
+        [...(one.items ?? []), ...(two.items ?? [])]
+          .filter((p, i, arr) => arr.findIndex((x) => x.id === p.id) === i)
+          .map((p) => ({ id: p.id, name: p.name })),
+      )
     } catch {
       setError(true)
     } finally {
@@ -49,7 +61,7 @@ export default function CubeReportPage() {
     }
     try {
       const res = await api.submitCubeReport(id, {
-        project_id: project || undefined,
+        project_id: projectId || undefined,
         customer_name: name,
         contact_phone: contact,
         amount_wan: Number(amount) || 0,
@@ -76,9 +88,38 @@ export default function CubeReportPage() {
   }
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
+      <View className="detail-block">
+        <Text className="detail-block__title">重点客户报备流程</Text>
+        <Text className="detail-block__body">
+          1. 成员提交客户名称、联系人与预计金额{'\n'}
+          2. 猫王 / 猫蜜确认归属，避免多人重复跟进{'\n'}
+          3. 确认后进入该项目跟进，驳回会显示原因{'\n'}
+          4. 同名客户重复提交只提示，不重复占用归属
+        </Text>
+      </View>
       <View className="detail-block">
         <Text className="detail-block__title">新增报备</Text>
+        {projects.length > 0 ? (
+          <View className="form-field">
+            <View className="form-field__head"><Text className="form-field__label">关联项目</Text></View>
+            <Picker
+              mode="selector"
+              range={['不关联项目', ...projects.map((p) => p.name)]}
+              value={projectId ? Math.max(1, projects.findIndex((p) => p.id === projectId) + 1) : 0}
+              onChange={(e) => {
+                const idx = Number(e.detail.value)
+                setProjectId(idx === 0 ? '' : projects[idx - 1]?.id ?? '')
+                setTimeout(() => void load(), 0)
+              }}
+            >
+              <View className="org-picker">
+                <Text>{projectId ? projects.find((p) => p.id === projectId)?.name || '已选项目' : '不关联项目'}</Text>
+                <Text className="org-picker__arrow">›</Text>
+              </View>
+            </Picker>
+          </View>
+        ) : null}
         <FormField label="客户名称" required value={name} onChange={setName} />
         <FormField label="联系人手机号" value={contact} onChange={setContact} />
         <FormField label="预计金额（万元）" value={amount} onChange={setAmount} />

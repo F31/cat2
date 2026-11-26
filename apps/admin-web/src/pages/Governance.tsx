@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Card, Col, Input, InputNumber, message, Row, Space, Table, Tag } from 'antd'
+import { Button, Card, Col, Input, InputNumber, message, Modal, Row, Space, Table, Tag } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { adminApi } from '../api/admin'
 
@@ -169,7 +169,20 @@ export default function Governance() {
             </Space>
             <Space wrap>
               <Input placeholder="圈子 ID" value={circleId} onChange={(e) => setCircleId(e.target.value)} />
-              <Button danger disabled={busy} onClick={() => void wrap(() => adminApi.adminDissolveCircle(circleId, reason || '违规解散'), '已解散')}>
+              <Button
+                danger
+                disabled={busy}
+                onClick={() => {
+                  Modal.confirm({
+                    title: '确认解散圈子？',
+                    content: `圈子 ${circleId || '（未填写 ID）'} 解散后不可恢复，成员将收到通知。请确认 ID 与原因无误。`,
+                    okText: '确认解散',
+                    okType: 'danger',
+                    cancelText: '取消',
+                    onOk: () => wrap(() => adminApi.adminDissolveCircle(circleId, reason || '违规解散'), '已解散'),
+                  })
+                }}
+              >
                 解散圈子
               </Button>
             </Space>

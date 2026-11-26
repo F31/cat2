@@ -145,8 +145,10 @@ func (o *Outbox) Insert(ctx context.Context, tx any, e eventbus.Event) error {
 
 func (o *Outbox) Claim(ctx context.Context, limit int) ([]eventbus.Event, error) {
 	rows, err := o.pool.Query(ctx,
-		`UPDATE sys_outbox SET status=1
-		 WHERE event_id IN (SELECT event_id FROM sys_outbox WHERE status=0 OR (status=2 AND retry_count<8)
+		`UPDATE sys_outbox SET status=1, locked_at=now()
+		 WHERE event_id IN (SELECT event_id FROM sys_outbox
+		   WHERE status=0 OR (status=2 AND retry_count<8)
+		      OR (status=1 AND locked_at < now() - interval '60 seconds')
 		   ORDER BY occurred_at LIMIT $1 FOR UPDATE SKIP LOCKED)
 		 RETURNING event_id, topic, payload, space_id, occurred_at, COALESCE(trace_id,'')`, limit)
 	if err != nil {
@@ -164,7 +166,27 @@ func (o *Outbox) Claim(ctx context.Context, limit int) ([]eventbus.Event, error)
 	return out, rows.Err()
 }
 
-// List 按发生顺序读取全部事件（只读，供投影回放；不改变投递状态）。
+// ListAfter 按 (occurred_at,event_id) 增量读取事件，供投影回放突破固定 LIMIT。
+func (o *Outbox) ListAfter(ctx context.Context, after time.Time, afterID string, limit int) ([]eventbus.Event, error) {
+	rows, err := o.pool.Query(ctx,
+		`SELECT event_id, topic, payload, space_id, occurred_at, COALESCE(trace_id,'') FROM sys_outbox
+		 WHERE (occurred_at, event_id) > ($1, $2)
+		 ORDER BY occurred_at, event_id LIMIT $3`, after, afterID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []eventbus.Event
+	for rows.Next() {
+		var e eventbus.Event
+		if err := rows.Scan(&e.ID, &e.Topic, &e.Payload, &e.SpaceID, &e.OccurredAt, &e.TraceID); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 func (o *Outbox) List(ctx context.Context, limit int) ([]eventbus.Event, error) {
 	rows, err := o.pool.Query(ctx,
 		`SELECT event_id, topic, payload, space_id, occurred_at, COALESCE(trace_id,'') FROM sys_outbox
@@ -203,7 +225,7 @@ func (o *Outbox) Stats(ctx context.Context) (eventbus.OutboxStats, error) {
 }
 
 func (o *Outbox) MarkDone(ctx context.Context, id string) error {
-	_, err := o.pool.Exec(ctx, `UPDATE sys_outbox SET status=3, delivered_at=now() WHERE event_id=$1`, id)
+	_, err := o.pool.Exec(ctx, `UPDATE sys_outbox SET status=3, delivered_at=now(), locked_at=NULL WHERE event_id=$1`, id)
 	return err
 }
 
@@ -213,18 +235,18 @@ func (o *Outbox) MarkDoneBatch(ctx context.Context, ids []string) error {
 		return nil
 	}
 	_, err := o.pool.Exec(ctx,
-		`UPDATE sys_outbox SET status=3, delivered_at=now() WHERE event_id = ANY($1)`, ids)
+		`UPDATE sys_outbox SET status=3, delivered_at=now(), locked_at=NULL WHERE event_id = ANY($1)`, ids)
 	return err
 }
 
 func (o *Outbox) MarkRetry(ctx context.Context, id string) error {
 	_, err := o.pool.Exec(ctx,
-		`UPDATE sys_outbox SET status=CASE WHEN retry_count+1>=8 THEN 9 ELSE 2 END, retry_count=retry_count+1 WHERE event_id=$1`, id)
+		`UPDATE sys_outbox SET status=CASE WHEN retry_count+1>=8 THEN 9 ELSE 2 END, retry_count=retry_count+1, locked_at=NULL WHERE event_id=$1`, id)
 	return err
 }
 
 func (o *Outbox) MarkDead(ctx context.Context, id string) error {
-	_, err := o.pool.Exec(ctx, `UPDATE sys_outbox SET status=9 WHERE event_id=$1`, id)
+	_, err := o.pool.Exec(ctx, `UPDATE sys_outbox SET status=9, locked_at=NULL WHERE event_id=$1`, id)
 	return err
 }
 
@@ -324,6 +346,7 @@ CREATE TABLE IF NOT EXISTS sys_outbox (
 );
 -- 兼容既有库：CREATE 之后补列（新库已含）
 ALTER TABLE sys_outbox ADD COLUMN IF NOT EXISTS trace_id varchar(32);
+ALTER TABLE sys_outbox ADD COLUMN IF NOT EXISTS locked_at timestamptz;
 CREATE INDEX IF NOT EXISTS idx_sys_outbox_status ON sys_outbox(status, occurred_at);
 
 CREATE TABLE IF NOT EXISTS sys_export_task (

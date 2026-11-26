@@ -124,6 +124,10 @@ func (m *Module) handleDownloadExport(w http.ResponseWriter, req *http.Request) 
 		writeErr(w, 400, "文件尚未生成")
 		return
 	}
+	if requester != userIDFrom(req.Context()) {
+		writeErr(w, 403, "无权下载该导出文件")
+		return
+	}
 	url, err := m.deps.Storage.URL(req.Context(), "default", key, "")
 	if err != nil {
 		writeErr(w, 9, "服务错误")
@@ -141,9 +145,14 @@ func (m *Module) handleExportRaw(w http.ResponseWriter, req *http.Request) {
 	id, _ := strconv.ParseInt(req.PathValue("id"), 10, 64)
 	var key string
 	var status int16
+	var requester int64
 	if err := m.deps.Pool.QueryRow(req.Context(), `
-		SELECT COALESCE(object_key,''), status FROM sys_export_task WHERE id=$1`, id).Scan(&key, &status); err != nil || status != 2 || key == "" {
+		SELECT COALESCE(object_key,''), status, requester_id FROM sys_export_task WHERE id=$1`, id).Scan(&key, &status, &requester); err != nil || status != 2 || key == "" {
 		writeErr(w, 4, "文件尚未生成")
+		return
+	}
+	if requester != userIDFrom(req.Context()) {
+		writeErr(w, 403, "无权下载该导出文件")
 		return
 	}
 	rc, err := m.deps.Storage.Open(req.Context(), "default", key)
@@ -158,6 +167,17 @@ func (m *Module) handleExportRaw(w http.ResponseWriter, req *http.Request) {
 }
 
 // exportRunner 生成待处理导出（worker 定时任务）。
+// writeCSV 转义公式注入：Excel 会把 = + - @ 开头的单元格当公式执行。
+func writeCSV(cw *csv.Writer, row []string) {
+	for i, cell := range row {
+		trimmed := strings.TrimLeft(cell, " \t")
+		if trimmed != "" && strings.ContainsRune("=+-@", rune(trimmed[0])) {
+			row[i] = "'" + cell
+		}
+	}
+	_ = cw.Write(row)
+}
+
 func (m *Module) exportRunner(ctx context.Context) error {
 	rows, err := m.deps.Pool.Query(ctx, `
 		SELECT id, template, params, requester_id FROM sys_export_task
@@ -231,7 +251,7 @@ func (m *Module) renderExport(ctx context.Context, template string, from, to, re
 	n := 0
 	switch template {
 	case "orders", "reconciliation":
-		cw.Write([]string{"order_id", "biz_type", "amount_fen", "status", "paid_at", "refund_fen", "fulfillment_status", "retry_count"})
+		writeCSV(cw, []string{"order_id", "biz_type", "amount_fen", "status", "paid_at", "refund_fen", "fulfillment_status", "retry_count"})
 		rows, err := m.deps.Pool.Query(ctx, `
 			SELECT o.id, o.biz_type, o.amount_fen, o.status, o.paid_at,
 			       COALESCE((SELECT sum(r.amount_fen) FROM trd_refund r
@@ -258,12 +278,12 @@ func (m *Module) renderExport(ctx context.Context, template string, from, to, re
 			if paid != nil {
 				paidStr = paid.Format(time.RFC3339)
 			}
-			cw.Write([]string{strconv.FormatInt(id, 10), biz, strconv.FormatInt(amount, 10),
+			writeCSV(cw, []string{strconv.FormatInt(id, 10), biz, strconv.FormatInt(amount, 10),
 				strconv.Itoa(int(status)), paidStr, strconv.FormatInt(refund, 10), strconv.Itoa(int(fstatus)), strconv.Itoa(retry)})
 			n++
 		}
 	case "users":
-		cw.Write([]string{"user_id", "identity_type", "status", "realname_status", "admin_role", "region_code", "created_at"})
+		writeCSV(cw, []string{"user_id", "identity_type", "status", "realname_status", "admin_role", "region_code", "created_at"})
 		rows, err := m.deps.Pool.Query(ctx, `
 			SELECT id, identity_type, status, realname_status, admin_role, COALESCE(region_code,''), created_at
 			FROM idn_user WHERE created_at >= to_timestamp($1) AND created_at < to_timestamp($2)
@@ -280,12 +300,12 @@ func (m *Module) renderExport(ctx context.Context, template string, from, to, re
 			if err := rows.Scan(&id, &it, &status, &rn, &ar, &region, &created); err != nil {
 				return nil, 0, err
 			}
-			cw.Write([]string{strconv.FormatInt(id, 10), strconv.Itoa(int(it)), strconv.Itoa(int(status)),
+			writeCSV(cw, []string{strconv.FormatInt(id, 10), strconv.Itoa(int(it)), strconv.Itoa(int(status)),
 				strconv.Itoa(int(rn)), strconv.Itoa(int(ar)), region, created.Format(time.RFC3339)})
 			n++
 		}
 	case "reviews":
-		cw.Write([]string{"task_id", "source", "subject_type", "subject_id", "risk_level", "status", "reason", "created_at", "reviewed_at"})
+		writeCSV(cw, []string{"task_id", "source", "subject_type", "subject_id", "risk_level", "status", "reason", "created_at", "reviewed_at"})
 		rows, err := m.deps.Pool.Query(ctx, `
 			SELECT id, source, subject_type, subject_id, risk_level, status, COALESCE(reason,''), created_at, reviewed_at
 			FROM trs_review_task WHERE created_at >= to_timestamp($1) AND created_at < to_timestamp($2)
@@ -307,13 +327,13 @@ func (m *Module) renderExport(ctx context.Context, template string, from, to, re
 			if reviewed != nil {
 				rv = reviewed.Format(time.RFC3339)
 			}
-			cw.Write([]string{strconv.FormatInt(id, 10), strconv.Itoa(int(source)), st,
+			writeCSV(cw, []string{strconv.FormatInt(id, 10), strconv.Itoa(int(source)), st,
 				strconv.FormatInt(subj, 10), strconv.Itoa(int(risk)), strconv.Itoa(int(status)), reason,
 				created.Format(time.RFC3339), rv})
 			n++
 		}
 	case "settlements":
-		cw.Write([]string{"settlement_id", "operator_id", "region_code", "month", "commission_fen", "adjust_fen", "payable_fen", "status", "reviewed_by", "paid_by", "paid_at", "voucher_ref"})
+		writeCSV(cw, []string{"settlement_id", "operator_id", "region_code", "month", "commission_fen", "adjust_fen", "payable_fen", "status", "reviewed_by", "paid_by", "paid_at", "voucher_ref"})
 		rows, err := m.deps.Pool.Query(ctx, `
 			SELECT s.id, s.operator_id, COALESCE(o.region_code,''), s.month, s.commission_fen, s.adjust_fen,
 			       s.payable_fen, s.status, s.reviewed_by, s.paid_by, s.paid_at, COALESCE(s.voucher_ref,'')
@@ -339,7 +359,7 @@ func (m *Module) renderExport(ctx context.Context, template string, from, to, re
 			if paidAt != nil {
 				paidStr = paidAt.Format(time.RFC3339)
 			}
-			cw.Write([]string{
+			writeCSV(cw, []string{
 				strconv.FormatInt(id, 10), strconv.FormatInt(opID, 10), region, month,
 				strconv.FormatInt(commission, 10), strconv.FormatInt(adjust, 10), strconv.FormatInt(payable, 10),
 				strconv.Itoa(int(status)), strconv.FormatInt(reviewedBy, 10), strconv.FormatInt(paidBy, 10), paidStr, voucher,

@@ -22,6 +22,7 @@ import (
 	"catcube/internal/modules/verify/internal/infra"
 	"catcube/internal/ports"
 	"catcube/internal/shared/entityref"
+	mediacontract "catcube/internal/shared/media/contract"
 )
 
 // Deps 装配依赖。
@@ -33,6 +34,9 @@ type Deps struct {
 	Encryptor    *sensitive.Encryptor
 	Audit        *audit.Recorder
 	ManualReview bool
+	Media        mediacontract.Facade
+	OCR          ports.OCR
+	OCRReject    bool
 }
 
 // Module verify 模块。
@@ -54,6 +58,7 @@ func (m *Module) Register(r *module.Registry) error {
 	m.svc = app.New(app.Options{
 		Repo: m.store, Pool: m.deps.Pool, Bus: m.deps.Bus, Verify: m.deps.Verify,
 		Identity: m.deps.Identity, Encrypt: m.deps.Encryptor, ManualReview: m.deps.ManualReview,
+		Media: m.deps.Media, OCR: m.deps.OCR, OCRReject: m.deps.OCRReject,
 	})
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/certs", Handler: m.auth(m.handleCertify)},
@@ -63,6 +68,7 @@ func (m *Module) Register(r *module.Registry) error {
 		// 平台审核认证（全类型）
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/certs/{id}/review", Handler: m.auth(m.handlePlatformReviewCert), Admin: true, Perm: rbac.PermCertReview},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/certs/pending", Handler: m.auth(m.handlePendingCerts), Admin: true, Perm: rbac.PermCertReview},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/certs", Handler: m.auth(m.handleAdminCerts), Admin: true, Perm: rbac.PermCertReview},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/certs/{id}/realname", Handler: m.auth(m.handleAdminRealnameDetail), Admin: true, Perm: rbac.PermCertReview},
 		// 一人多单位（归属核验）
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/affiliations", Handler: m.auth(m.handleApplyAffiliation)},
@@ -101,6 +107,7 @@ func (m *Module) Register(r *module.Registry) error {
 		audit.Point{Action: "verify:badge:grant", Path: "/api/admin/v1/badges/grant", Required: true, LogFailed: true, Module: "verify"},
 		audit.Point{Action: "verify:cert:review", Path: "/api/mp/v1/certs/{id}/review", Required: true, LogFailed: true, Module: "verify"},
 	)
+	r.Settings = append(r.Settings, Schemas...)
 	r.StateMachines = append(r.StateMachines, domain.RealnameMachine, domain.MachineCert, domain.MachineAffiliation)
 	r.CapProviders = append(r.CapProviders, capProvider{m})
 	return nil
@@ -210,6 +217,11 @@ func (m *Module) IsRealname(ctx context.Context, userID int64) (bool, error) {
 	return m.svc.IsRealname(ctx, userID)
 }
 
+// CurrentRealName 最近一条已通过实名的真实姓名（用于姓名变更时判断是否与证件一致）。
+func (m *Module) CurrentRealName(ctx context.Context, userID int64) (string, error) {
+	return m.svc.CurrentRealName(ctx, userID)
+}
+
 // ---- trust.ReviewSubjectProvider 实现（认证材料；一期实名无材料）----
 
 func (m *Module) SubjectType() string { return m.svc.SubjectType() }
@@ -230,6 +242,7 @@ const (
 	codeInternal        = 9      // 000009
 	codeUpstream        = 8      // 000008
 	codeCertInvalid     = 100001 // 100001 姓名/证件号格式或协议校验失败
+	codeOCRMIssmatch    = 100012 // 100012 身份证照片 OCR 与填写信息不一致
 	codeNotMatched      = 100002 // 100002 实名核验未通过
 	codeAlreadyRealname = 100004 // 100004 已完成实名
 	codeCertUnsupported = 100005 // 100005 暂不支持的认证类型
@@ -238,6 +251,7 @@ const (
 	codeRealnameNeeded  = 100008 // 100008 需先实名
 	codeOrgNotReady     = 100009 // 100009 组织未就绪/未认证
 	codeCertPending     = 100010 // 100010 实名认证审核中
+	codeOrgIDRequired   = 100011 // 100011 目标企业/组织账号 ID 必填
 )
 
 func (m *Module) handleCertify(w http.ResponseWriter, req *http.Request) {
@@ -324,8 +338,12 @@ func bearer(req *http.Request) string {
 
 func writeVerifyErrExt(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, app.ErrMaterialsRequired), errors.Is(err, app.ErrOrgIDRequired):
+	case errors.Is(err, app.ErrMaterialsRequired):
 		writeErr(w, codeParamInvalid, err.Error())
+	case errors.Is(err, app.ErrOrgIDRequired):
+		writeErr(w, codeOrgIDRequired, "请填写目标企业/组织账号 ID")
+	case errors.Is(err, app.ErrIDCardMismatch):
+		writeErr(w, codeOCRMIssmatch, err.Error())
 	case errors.Is(err, app.ErrIDCardMaterials):
 		writeErr(w, codeCertInvalid, err.Error())
 	case errors.Is(err, app.ErrCertPending):
@@ -349,8 +367,10 @@ func writeVerifyErr(w http.ResponseWriter, err error) {
 		writeErr(w, codeCertInvalid, err.Error())
 	case errors.Is(err, domain.ErrNotMatched):
 		writeErr(w, codeNotMatched, err.Error())
-	case errors.Is(err, app.ErrMaterialsRequired), errors.Is(err, app.ErrOrgIDRequired), errors.Is(err, app.ErrIDCardMaterials):
+	case errors.Is(err, app.ErrMaterialsRequired), errors.Is(err, app.ErrIDCardMaterials):
 		writeErr(w, codeCertInvalid, err.Error())
+	case errors.Is(err, app.ErrOrgIDRequired):
+		writeErr(w, codeOrgIDRequired, "请填写目标企业/组织账号 ID")
 	case errors.Is(err, app.ErrCertPending):
 		writeErr(w, codeCertPending, err.Error())
 	case errors.Is(err, app.ErrNoPermission), errors.Is(err, app.ErrOrgAdminExists):
@@ -378,7 +398,7 @@ func httpStatus(code int) int {
 	switch code {
 	case codeUnauthorized:
 		return http.StatusUnauthorized
-	case codeParamInvalid, codeCertInvalid, codeNotMatched, codeCertUnsupported, codeRealnameNeeded, codeOrgNotReady:
+	case codeParamInvalid, codeCertInvalid, codeNotMatched, codeCertUnsupported, codeRealnameNeeded, codeOrgNotReady, codeOrgIDRequired:
 		return http.StatusBadRequest
 	case codeAlreadyRealname, codeCertPending:
 		return http.StatusConflict

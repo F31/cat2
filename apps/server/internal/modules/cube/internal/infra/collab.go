@@ -11,20 +11,21 @@ import (
 
 // Project 立方内项目行。
 type Project struct {
-	ID              int64
-	CubeID          int64
-	Type            int16
-	ContentProject  *int64
-	Name            string
-	RelatedRef      string
-	RelatedCustomer string
-	LeaderID        int64
-	Participants    []string
-	Progress        int16
-	TODO            int
-	Status          int16
-	SourceRef       string
-	CreatedAt       time.Time
+	ID                  int64
+	CubeID              int64
+	Type                int16
+	ContentProject      *int64
+	ContentProjectTitle string
+	Name                string
+	RelatedRef          string
+	RelatedCustomer     string
+	LeaderID            int64
+	Participants        []string
+	Progress            int16
+	TODO                int
+	Status              int16
+	SourceRef           string
+	CreatedAt           time.Time
 }
 
 // Task 任务行。
@@ -74,22 +75,25 @@ type Research struct {
 
 // LinkReq 项目引入申请行。
 type LinkReq struct {
-	ID               int64
-	CubeID           int64
-	ContentProjectID int64
-	InitiatorID      int64
-	TargetRole       int16
-	Status           int16
-	CreatedAt        time.Time
+	ID                  int64
+	CubeID              int64
+	ContentProjectID    int64
+	ContentProjectTitle string
+	InitiatorID         int64
+	TargetRole          int16
+	Status              int16
+	CreatedAt           time.Time
 }
 
-const projectCols = `id, cube_id, type, content_project_id, name, COALESCE(related_ref,''), COALESCE(related_customer,''),
+const projectCols = `id, cube_id, type, content_project_id,
+	COALESCE((SELECT title FROM cnt_item WHERE id=cub_project.content_project_id), ''),
+	name, COALESCE(related_ref,''), COALESCE(related_customer,''),
 	leader_id, participants, progress, todo_count, status, COALESCE(source_ref,''), created_at`
 
 func scanProject(row pgx.Row) (Project, error) {
 	var p Project
 	var part []byte
-	err := row.Scan(&p.ID, &p.CubeID, &p.Type, &p.ContentProject, &p.Name, &p.RelatedRef, &p.RelatedCustomer,
+	err := row.Scan(&p.ID, &p.CubeID, &p.Type, &p.ContentProject, &p.ContentProjectTitle, &p.Name, &p.RelatedRef, &p.RelatedCustomer,
 		&p.LeaderID, &part, &p.Progress, &p.TODO, &p.Status, &p.SourceRef, &p.CreatedAt)
 	if err != nil {
 		return Project{}, err
@@ -329,9 +333,11 @@ func (s *Store) UpdateProjectContentID(ctx context.Context, q Querier, id, conte
 // GetLinkReq 取引入申请。
 func (s *Store) GetLinkReq(ctx context.Context, id int64) (LinkReq, error) {
 	var l LinkReq
-	err := s.pool.QueryRow(ctx, `SELECT id, cube_id, content_project_id, initiator_id, target_role, status, created_at
+	err := s.pool.QueryRow(ctx, `SELECT id, cube_id, content_project_id,
+		COALESCE((SELECT title FROM cnt_item WHERE id=cub_project_link_req.content_project_id), ''),
+		initiator_id, target_role, status, created_at
 		FROM cub_project_link_req WHERE id=$1`, id).
-		Scan(&l.ID, &l.CubeID, &l.ContentProjectID, &l.InitiatorID, &l.TargetRole, &l.Status, &l.CreatedAt)
+		Scan(&l.ID, &l.CubeID, &l.ContentProjectID, &l.ContentProjectTitle, &l.InitiatorID, &l.TargetRole, &l.Status, &l.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return LinkReq{}, ErrNotFound
 	}
@@ -340,7 +346,9 @@ func (s *Store) GetLinkReq(ctx context.Context, id int64) (LinkReq, error) {
 
 // ListLinkReqs 引入申请列表（status<0 全部）。
 func (s *Store) ListLinkReqs(ctx context.Context, cubeID int64, status int16) ([]LinkReq, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, cube_id, content_project_id, initiator_id, target_role, status, created_at
+	rows, err := s.pool.Query(ctx, `SELECT id, cube_id, content_project_id,
+		COALESCE((SELECT title FROM cnt_item WHERE id=cub_project_link_req.content_project_id), ''),
+		initiator_id, target_role, status, created_at
 		FROM cub_project_link_req WHERE cube_id=$1 AND ($2<0 OR status=$2) ORDER BY created_at DESC`, cubeID, status)
 	if err != nil {
 		return nil, err
@@ -349,7 +357,7 @@ func (s *Store) ListLinkReqs(ctx context.Context, cubeID int64, status int16) ([
 	var out []LinkReq
 	for rows.Next() {
 		var l LinkReq
-		if err := rows.Scan(&l.ID, &l.CubeID, &l.ContentProjectID, &l.InitiatorID, &l.TargetRole, &l.Status, &l.CreatedAt); err != nil {
+		if err := rows.Scan(&l.ID, &l.CubeID, &l.ContentProjectID, &l.ContentProjectTitle, &l.InitiatorID, &l.TargetRole, &l.Status, &l.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, l)

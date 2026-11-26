@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import { useEffect, useState } from 'react'
 import Taro from '@tarojs/taro'
 import { View, Text, Input, Button } from '@tarojs/components'
@@ -58,7 +59,7 @@ export default function Support() {
   }
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <View className="support-head">
         <Text className="support-head__title">人工客服</Text>
         <Text className="support-head__sub">

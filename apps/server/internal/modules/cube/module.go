@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"catcube/internal/kernel/audit"
@@ -48,11 +50,35 @@ type Deps struct {
 
 // Module cube 模块。
 type Module struct {
-	deps Deps
-	svc  *app.Service
+	deps        Deps
+	svc         *app.Service
+	lookupMu    sync.Mutex
+	lookupLimit map[int64]*lookupWindow
 }
 
-func New(deps Deps) *Module { return &Module{deps: deps} }
+type lookupWindow struct {
+	start time.Time
+	count int
+}
+
+func New(deps Deps) *Module { return &Module{deps: deps, lookupLimit: make(map[int64]*lookupWindow)} }
+
+// allowHoneyLookup 单账号每小时最多 10 次手机号查找，降低批量枚举风险。
+func (m *Module) allowHoneyLookup(uid int64) bool {
+	m.lookupMu.Lock()
+	defer m.lookupMu.Unlock()
+	now := time.Now()
+	w := m.lookupLimit[uid]
+	if w == nil || now.Sub(w.start) >= time.Hour {
+		m.lookupLimit[uid] = &lookupWindow{start: now, count: 1}
+		return true
+	}
+	if w.count >= 10 {
+		return false
+	}
+	w.count++
+	return true
+}
 
 func (m *Module) Name() string        { return "cube" }
 func (m *Module) Rank() module.Rank   { return module.RankR3 }
@@ -76,6 +102,7 @@ const (
 	codeRejectReason = 130011
 	codeBadTier      = 130013
 	codeApportionBad = 130014
+	codeHoneyNotReal = 130015 // 130015 猫蜜未实名（与创建者未实名区分，避免误跳实名页）
 )
 
 func (m *Module) Register(r *module.Registry) error {
@@ -88,6 +115,7 @@ func (m *Module) Register(r *module.Registry) error {
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/cubes", Handler: m.auth(m.handleCreate)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cubes", Handler: m.auth(m.handleListMine)},
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cubes/quota", Handler: m.auth(m.handleQuota)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/cubes/join", Handler: m.auth(m.handleJoin)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cubes/honey-lookup", Handler: m.auth(m.handleHoneyLookup)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cubes/{id}", Handler: m.auth(m.handleDetail)},
@@ -305,6 +333,7 @@ func (m *Module) handleCreate(w http.ResponseWriter, req *http.Request) {
 		Strength: body.Strength, Cooperation: body.Cooperation, HoneyUserID: body.HoneyUserID,
 	})
 	if err != nil {
+		slog.Warn("cube 创建被拒绝", "err", err, "honey_user_id", body.HoneyUserID)
 		writeCubeErr(w, err)
 		return
 	}
@@ -320,16 +349,26 @@ func (m *Module) handleListMine(w http.ResponseWriter, req *http.Request) {
 	writeData(w, map[string]any{"items": items})
 }
 
+func (m *Module) handleQuota(w http.ResponseWriter, req *http.Request) {
+	q, err := m.svc.Quota(req.Context(), userIDFrom(req.Context()))
+	if err != nil {
+		writeCubeErr(w, err)
+		return
+	}
+	writeData(w, q)
+}
+
 func (m *Module) handleJoin(w http.ResponseWriter, req *http.Request) {
 	var body struct {
 		Code string `json:"code"`
 	}
-	if err := json.NewDecoder(req.Body).Decode(&body); err != nil || body.Code == "" {
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil || strings.TrimSpace(body.Code) == "" {
 		writeErr(w, codeParamInvalid, "参数错误")
 		return
 	}
-	res, err := m.svc.JoinByCode(req.Context(), userIDFrom(req.Context()), body.Code)
+	res, err := m.svc.JoinByCode(req.Context(), userIDFrom(req.Context()), strings.TrimSpace(body.Code))
 	if err != nil {
+		slog.Warn("cube 邀请码加入被拒绝", "err", err, "user_id", userIDFrom(req.Context()))
 		writeCubeErr(w, err)
 		return
 	}
@@ -352,6 +391,11 @@ func (m *Module) handleDetail(w http.ResponseWriter, req *http.Request) {
 
 // handleHoneyLookup 按手机号精确查找可担任猫蜜的已实名用户（仅返回昵称，不回传手机号）。
 func (m *Module) handleHoneyLookup(w http.ResponseWriter, req *http.Request) {
+	uid := userIDFrom(req.Context())
+	if !m.allowHoneyLookup(uid) {
+		writeErr(w, 429, "查询过于频繁，请稍后再试")
+		return
+	}
 	p := strings.TrimSpace(req.URL.Query().Get("phone"))
 	if !phone.ValidMobile(p) {
 		writeErr(w, codeParamInvalid, "手机号格式不正确")
@@ -367,7 +411,10 @@ func (m *Module) handleHoneyLookup(w http.ResponseWriter, req *http.Request) {
 		writeData(w, map[string]any{"found": false})
 		return
 	}
-	writeData(w, map[string]any{"found": true, "user_id": strconv.FormatInt(uid, 10), "nickname": b.Nickname})
+	writeData(w, map[string]any{
+		"found": true, "user_id": strconv.FormatInt(uid, 10),
+		"nickname": b.Nickname, "realname": b.RealnameStatus == 1,
+	})
 }
 
 // handleUpdateProfile 编辑「关于我们」（猫王/猫蜜）。
@@ -657,6 +704,8 @@ func writeCubeErr(w http.ResponseWriter, err error) {
 		writeErr(w, codeNoPermission, err.Error())
 	case errors.Is(err, domain.ErrNotRealname):
 		writeErr(w, codeNotRealname, err.Error())
+	case errors.Is(err, domain.ErrHoneyUnverified):
+		writeErr(w, codeHoneyNotReal, err.Error())
 	case errors.Is(err, domain.ErrHoneyRequired):
 		writeErr(w, codeHoney, err.Error())
 	case errors.Is(err, domain.ErrInviteInvalid):
@@ -694,7 +743,7 @@ func httpStatus(code int) int {
 		return http.StatusTooManyRequests
 	case codeMemberLimit, codeTaskTrans, codeApportionBad:
 		return http.StatusConflict
-	case codeParamInvalid, codeHoney, codeInviteBad, codeInvalidInput, codeBadTier, codeRejectReason:
+	case codeParamInvalid, codeHoney, codeHoneyNotReal, codeInviteBad, codeInvalidInput, codeBadTier, codeRejectReason:
 		return http.StatusBadRequest
 	default:
 		return http.StatusInternalServerError

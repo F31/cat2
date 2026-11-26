@@ -92,6 +92,17 @@ func (s *Store) IsMember(ctx context.Context, q Querier, sessionID, userID int64
 	return ok, err
 }
 
+// UnreadTotal 全部会话未读总数（与列表未读口径一致：最大序号−已读游标）。
+func (s *Store) UnreadTotal(ctx context.Context, userID int64) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `
+		SELECT COALESCE(SUM(GREATEST(COALESCE(s.last_seq - c.read_seq, s.last_seq), 0)), 0)
+		  FROM msg_session s
+		  JOIN msg_session_member m ON m.session_id=s.id AND m.user_id=$1
+		  LEFT JOIN msg_read_cursor c ON c.session_id=s.id AND c.user_id=$1`, userID).Scan(&n)
+	return n, err
+}
+
 // ListSessions 我的会话列表（未读=最大序号−已读游标）。
 func (s *Store) ListSessions(ctx context.Context, userID int64) ([]SessionRow, error) {
 	rows, err := s.pool.Query(ctx, `

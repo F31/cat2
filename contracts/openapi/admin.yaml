@@ -1108,6 +1108,39 @@ paths:
                   - type: object
                     properties: { data: { type: object, properties: { saved: { type: boolean } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
+  /sms/test:
+    post:
+      tags: [admin-governance]
+      summary: 测试短信发送（真实发送 1 条，不生成登录验证码）
+      operationId: adminTestSMS
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string, description: '11 位手机号' }
+      responses:
+        '200':
+          description: 结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          sent: { type: boolean }
+                          provider_id: { type: string }
+                          template_id: { type: string }
+                          note: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '502': { description: 短信通道发送失败（错误码 10009） }
   /feature-flags:
     get:
       tags: [admin-governance]

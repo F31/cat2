@@ -1,0 +1,194 @@
+import { useState } from 'react'
+import Taro, { useDidShow, useShareAppMessage } from '@tarojs/taro'
+import { View, Text, Button, Switch, Picker } from '@tarojs/components'
+import type { Card } from '@catcube/api-client'
+import { fontClass } from '../../services/font'
+import { api } from '../../services/request'
+import { ensureLogin } from '../../services/auth'
+import FormField from '../../components/FormField'
+import TagPicker from '../../components/TagPicker'
+import Uploader from '../../components/Uploader'
+import StateView from '../../components/StateView'
+
+interface Visibility {
+  realname: boolean
+  tags: boolean
+  follow: boolean
+}
+
+const DEFAULT_VISIBILITY: Visibility = { realname: true, tags: true, follow: true }
+const ORG_TYPES = ['企业', '商协会', '校友会', '高校科研', '服务机构']
+
+// 我的名片·组织：组织入驻保存后展示/编辑。
+export default function MyOrgCard() {
+  const [card, setCard] = useState<Card | null>(null)
+  const [avatar, setAvatar] = useState('')
+  const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [region, setRegion] = useState('')
+  const [industry, setIndustry] = useState<string[]>([])
+  const [need, setNeed] = useState<string[]>([])
+  const [orgType, setOrgType] = useState('')
+  const [quals, setQuals] = useState<string[]>([])
+  const [delivery, setDelivery] = useState('')
+  const [honor, setHonor] = useState('')
+  const [core, setCore] = useState('')
+  const [intro, setIntro] = useState('')
+  const [visibility, setVisibility] = useState<Visibility>(DEFAULT_VISIBILITY)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  const load = async () => {
+    setLoading(true)
+    setError(false)
+    try {
+      await ensureLogin()
+      const c = await api.getMyCard()
+      if (c.subject_type_code === 'person' || c.identity_type === 1) {
+        await Taro.redirectTo({ url: '/pages/card/mine' })
+        return
+      }
+      const contact = await api.myContact().then((r) => r.phone || '').catch(() => '')
+      setCard(c)
+      setAvatar(c.avatar_file_id ?? '')
+      setName(c.name ?? '')
+      setPhone(contact)
+      setRegion(c.region_code ?? '')
+      setIndustry(c.industry_codes ?? [])
+      setNeed(c.need_codes ?? [])
+      setOrgType(c.org_type_code ?? '')
+      setQuals(c.qualification_file_ids ?? [])
+      setDelivery(c.org_delivery ?? '')
+      setHonor(c.org_honor ?? '')
+      setCore(c.core_strength ?? '')
+      setIntro(c.intro ?? '')
+      const vis = c.visibility_settings
+      if (vis) {
+        setVisibility({
+          realname: vis.realname ?? true,
+          tags: vis.need ?? vis.offer ?? true,
+          follow: vis.follow ?? true,
+        })
+      }
+    } catch {
+      setError(true)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useDidShow(() => {
+    void load()
+  })
+
+  useShareAppMessage(() => ({
+    title: `${card?.name || '我的组织'} · 猫平方名片`,
+    path: `/pages/card/index?ref=${encodeURIComponent(`org:${card?.user_id ?? ''}`)}`,
+  }))
+
+  const save = async () => {
+    if (!card) return
+    if (!name.trim() || !delivery.trim() || !intro.trim()) {
+      Taro.showToast({ title: '请填写组织名称、主要交付与组织简介', icon: 'none' })
+      return
+    }
+    setSaving(true)
+    try {
+      const updated = await api.updateMyCard({
+        subject_type_code: 'organ',
+        org_type_code: orgType || undefined,
+        name: name.trim(),
+        avatar_file_id: avatar || undefined,
+        region_code: region || undefined,
+        industry_codes: industry,
+        need_codes: need,
+        offer_codes: card.offer_codes,
+        org_delivery: delivery,
+        org_honor: honor,
+        core_strength: core,
+        intro,
+        qualification_file_ids: quals,
+        contact_phone: phone || undefined,
+        visibility_settings: {
+          realname: visibility.realname,
+          need: visibility.tags,
+          offer: visibility.tags,
+          industry: visibility.tags,
+          follow: visibility.follow,
+        },
+      })
+      setCard(updated)
+      Taro.showToast({ title: '名片已保存', icon: 'success' })
+    } catch (e) {
+      Taro.showToast({ title: e instanceof Error && e.message ? e.message : '保存失败', icon: 'none' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <View className={`card-mine ${fontClass()}`}>
+      <View className="card-mine__head">
+        <Text className="card-mine__title">我的名片 · 组织</Text>
+        <Text className="card-mine__badge">组织身份</Text>
+      </View>
+
+      <StateView loading={loading} error={error} onRetry={() => void load()}>
+        <Uploader label="企业 Logo（上传后展示在广场卡片与名片详情）" max={1} value={avatar ? [avatar] : []} onChange={(v) => setAvatar(v[0] ?? '')} />
+        <FormField label="组织名称" required value={name} onChange={setName} placeholder="组织全称" />
+        <FormField label="手机号" value={phone} onChange={setPhone} placeholder="联系方式，仅会员可查看" />
+        <TagPicker label="所在区域" dimension="region" multiple={false} value={region ? [region] : []} onChange={(v) => setRegion(v[0] ?? '')} />
+        <TagPicker label="所属行业" dimension="industry" value={industry} onChange={setIndustry} />
+        <View className="form-field">
+          <View className="form-field__head"><Text className="form-field__label">组织类型</Text></View>
+          <Picker mode="selector" range={ORG_TYPES} value={Math.max(0, ORG_TYPES.indexOf(orgType))} onChange={(e) => setOrgType(ORG_TYPES[Number(e.detail.value)] ?? '')}>
+            <View className={orgType ? 'org-picker' : 'org-picker org-picker--placeholder'}>
+              <Text>{orgType || '请选择组织类型'}</Text>
+              <Text className="org-picker__arrow">›</Text>
+            </View>
+          </Picker>
+        </View>
+        <TagPicker label="合作需求" dimension="cooperation_demand" value={need} onChange={setNeed} />
+        <FormField label="主要交付" required value={delivery} onChange={setDelivery} placeholder="组织可交付的核心成果" />
+        <FormField label="品牌荣誉（选填）" value={honor} onChange={setHonor} placeholder="如：国家级专精特新" />
+        <FormField label="核心业务优势（选填）" value={core} onChange={setCore} multiline maxLength={2000} placeholder="组织的核心差异化能力" />
+        <Uploader label="资质证明" max={3} value={quals} onChange={setQuals} />
+
+        <FormField
+          label="组织简介"
+          required
+          value={intro}
+          onChange={setIntro}
+          multiline
+          maxLength={5000}
+          placeholder="组织介绍（≤5000 字）"
+        />
+        <Text className="card-mine__counter">{intro.length}/5000</Text>
+
+        <Text className="card-mine__section">对外展示设置</Text>
+        <View className="card-mine__switch-card">
+          <View className="card-mine__switch-row">
+            <Text>展示认证标识</Text>
+            <Switch checked={visibility.realname} color="#2563EB" onChange={(e) => setVisibility({ ...visibility, realname: e.detail.value })} />
+          </View>
+          <View className="card-mine__switch-row">
+            <Text>展示供需标签</Text>
+            <Switch checked={visibility.tags} color="#2563EB" onChange={(e) => setVisibility({ ...visibility, tags: e.detail.value })} />
+          </View>
+          <View className="card-mine__switch-row">
+            <Text>允许别人关注我</Text>
+            <Switch checked={visibility.follow} color="#2563EB" onChange={(e) => setVisibility({ ...visibility, follow: e.detail.value })} />
+          </View>
+        </View>
+
+        <Button className="btn-primary card-mine__save" loading={saving} onClick={() => void save()}>
+          保存名片
+        </Button>
+        <Button className="card-mine__share" openType="share">
+          分享我的名片到微信
+        </Button>
+      </StateView>
+    </View>
+  )
+}

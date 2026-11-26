@@ -18,7 +18,41 @@ var (
 	ErrCodeInvalid        = errors.New("identity: 验证码无效或已过期")
 	ErrRefreshInvalid     = errors.New("identity: refresh token 无效")
 	ErrWeChatUpstream     = errors.New("identity: 微信接口失败")
+	ErrSMSTooFrequent     = errors.New("identity: 验证码发送过于频繁")
+	ErrSMSQuotaExceeded   = errors.New("identity: 今日验证码次数已用尽")
+	ErrSMSUpstream        = errors.New("identity: 短信通道暂不可用")
 )
+
+// 短信发送台账状态（idn_sms_message.status）。
+const (
+	SMSStatusPending   int16 = 0 // 待发送
+	SMSStatusSending   int16 = 1 // 发送中（补偿任务已领取）
+	SMSStatusAccepted  int16 = 2 // 供应商已受理
+	SMSStatusRetrying  int16 = 3 // 失败待重试
+	SMSStatusDead      int16 = 4 // 死信（不再重试）
+	SMSStatusDelivered int16 = 5 // 已送达（回执）
+)
+
+// 短信发送策略：重发冷却、重试退避与次数上限。
+const (
+	SMSResendWindow = time.Minute     // 同号同场景最小重发间隔（去重）
+	SMSDailyPhone   = 10              // 单号码每日上限（可被配置覆盖）
+	SMSDailyIP      = 20              // 单 IP 每日上限
+	SMSRetryMax     = 3               // 补偿重试次数上限
+	SMSRetryBase    = 5 * time.Second // 退避基数：5s/15s/45s
+)
+
+// SMSRetryDelay 第 attempts 次失败后的退避时间（指数退避）。
+func SMSRetryDelay(attempts int) time.Duration {
+	if attempts <= 0 {
+		return SMSRetryBase
+	}
+	d := SMSRetryBase
+	for i := 1; i < attempts; i++ {
+		d *= 3
+	}
+	return d
+}
 
 // StatusError 账号状态不允许登录时的领域错误（封禁 / 注销分别归因）。
 func StatusError(s UserStatus) error {

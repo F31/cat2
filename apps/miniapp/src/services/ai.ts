@@ -5,6 +5,7 @@ const FLAG_ONBOARD = 'ai.onboard'
 const FLAG_PUBLISH = 'ai.publish'
 const FLAG_SEARCH = 'ai.search'
 const FLAG_CS = 'ai.cs'
+const FLAG_VOICE = 'ai.voice'
 
 let cache: Record<string, boolean> | null = null
 
@@ -24,6 +25,7 @@ export const AI_ONBOARD = FLAG_ONBOARD
 export const AI_PUBLISH = FLAG_PUBLISH
 export const AI_SEARCH = FLAG_SEARCH
 export const AI_CS = FLAG_CS
+export const AI_VOICE = FLAG_VOICE
 
 /** 是否 AI 不可用错误（030001：开关关闭/上游失败）。 */
 export function isAiUnavailable(e: unknown): boolean {

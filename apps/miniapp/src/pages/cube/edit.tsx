@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import { useEffect, useState } from 'react'
 import Taro, { useRouter } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
@@ -68,7 +69,7 @@ export default function CubeEdit() {
   }
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <FormField label="组名" required value={name} onChange={setName} />
       <TagPicker label="区域" dimension="region" multiple={false} value={region ? [region] : []} onChange={(v) => setRegion(v[0] ?? '')} />
       <TagPicker label="行业" dimension="industry" value={industry} onChange={setIndustry} />

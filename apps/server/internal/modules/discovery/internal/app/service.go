@@ -3,8 +3,13 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math/rand"
+	"sort"
+	"strings"
+	"time"
 
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -16,22 +21,24 @@ import (
 
 // 订阅的事件 Topic（R5 只订阅事件、不 import 任何模块 contract 的 Facade）。
 const (
-	TopicProfileUpdated   = "profile.ProfileUpdated.v1"
-	TopicOrgCardUpdated   = "profile.OrgCardUpdated.v1"
-	TopicContentPublished = "content.ContentPublished.v1"
-	TopicContentTakenDown = "content.ContentTakenDown.v1"
-	TopicContentClosed    = "content.ContentClosed.v1"
-	TopicCertApproved     = "verify.CertificationApproved.v1"
-	TopicMemberActivated  = "membership.MemberActivated.v1"
-	TopicMemberExpired    = "membership.MemberExpired.v1"
-	TopicFollowed         = "social.Followed.v1"
-	TopicUserRegistered   = "identity.UserRegistered.v1"
-	TopicUserDeactivated  = "identity.UserDeactivated.v1"
-	TopicCircleCreated    = "circle.CircleCreated.v1"
-	TopicCircleEnded      = "circle.CircleEnded.v1"
-	TopicCircleDissolved  = "circle.CircleDissolved.v1"
-	TopicDemandPublished  = "circle.DemandPublished.v1"
-	TopicDemandExpired    = "circle.DemandExpired.v1"
+	TopicProfileUpdated         = "profile.ProfileUpdated.v1"
+	TopicOrgCardUpdated         = "profile.OrgCardUpdated.v1"
+	TopicContentPublished       = "content.ContentPublished.v1"
+	TopicContentTakenDown       = "content.ContentTakenDown.v1"
+	TopicContentRevisionPending = "content.ContentRevisionPending.v1"
+	TopicContentClosed          = "content.ContentClosed.v1"
+	TopicCertApproved           = "verify.CertificationApproved.v1"
+	TopicMemberActivated        = "membership.MemberActivated.v1"
+	TopicMemberExpired          = "membership.MemberExpired.v1"
+	TopicFollowed               = "social.Followed.v1"
+	TopicUserRegistered         = "identity.UserRegistered.v1"
+	TopicUserDeactivated        = "identity.UserDeactivated.v1"
+	TopicIdentityTypeChanged    = "identity.IdentityTypeChanged.v1"
+	TopicCircleCreated          = "circle.CircleCreated.v1"
+	TopicCircleEnded            = "circle.CircleEnded.v1"
+	TopicCircleDissolved        = "circle.CircleDissolved.v1"
+	TopicDemandPublished        = "circle.DemandPublished.v1"
+	TopicDemandExpired          = "circle.DemandExpired.v1"
 )
 
 // 配置键。
@@ -41,6 +48,8 @@ const (
 	KeyWeightRegion   = "dsc.weight.region"
 	KeyWeightIdentity = "dsc.weight.identity"
 	KeyMatchTopK      = "dsc.match_topk"
+	KeyABRatio        = "dsc.ab.ratio"
+	KeyABExperiment   = "dsc.ab.experiment"
 )
 
 // Schemas 配置声明。
@@ -50,6 +59,8 @@ var Schemas = []settings.Schema{
 	{Key: KeyWeightRegion, Type: settings.TypeInt, Default: "20", Description: "匹配权重：区域"},
 	{Key: KeyWeightIdentity, Type: settings.TypeInt, Default: "15", Description: "匹配权重：身份互补"},
 	{Key: KeyMatchTopK, Type: settings.TypeInt, Default: "20", Description: "每人候选预计算 Top-K"},
+	{Key: KeyABRatio, Type: settings.TypeInt, Default: "0", Description: "匹配 A/B 实验组比例（0=关闭，0-100）"},
+	{Key: KeyABExperiment, Type: settings.TypeString, Default: "match-v2", Description: "匹配 A/B 实验名（分桶盐）"},
 }
 
 const minGive = 3 // 「先给后要」注册即给 3 条
@@ -57,6 +68,7 @@ const minGive = 3 // 「先给后要」注册即给 3 条
 // OutboxReader 事件回放读取端口（由装配根注入，避免 discovery 触碰 sys_ 表）。
 type OutboxReader interface {
 	List(ctx context.Context, limit int) ([]eventbus.Event, error)
+	ListAfter(ctx context.Context, after time.Time, afterID string, limit int) ([]eventbus.Event, error)
 }
 
 // Repo 应用层仓储能力。
@@ -67,13 +79,16 @@ type Repo interface {
 	SetMemberLevel(ctx context.Context, userID int64, level int16) error
 	TouchActive(ctx context.Context, userID int64) error
 	GetDoc(ctx context.Context, ref string) (infra.Doc, error)
-	CandidatePool(ctx context.Context, my domain.Profile, excludeRef string, limit int) ([]infra.Doc, error)
+	HiddenRefs(ctx context.Context, userID int64, refs []string) (map[string]bool, error)
+	MarkExposed(ctx context.Context, userID int64, refs []string, bucket int16) error
+	CandidatePool(ctx context.Context, my domain.Profile, excludeRefs []string, limit int) ([]infra.Doc, error)
 	AllActiveDocs(ctx context.Context, limit int) ([]infra.Doc, error)
 	AllProfiles(ctx context.Context, limit int) ([]infra.Doc, error)
 	ReplaceCandidates(ctx context.Context, userID int64, list []domain.Ranked) error
 	ListCandidates(ctx context.Context, userID int64, limit, offset int) ([]infra.Candidate, error)
 	ListCandidatesFiltered(ctx context.Context, userID int64, typ string, limit, offset int) ([]infra.Candidate, error)
 	Search(ctx context.Context, f infra.Filter) ([]infra.Doc, error)
+	ListObjects(ctx context.Context, typ string, limit, offset int) ([]infra.Doc, error)
 	Reset(ctx context.Context) error
 	DeleteUser(ctx context.Context, userID int64) error
 }
@@ -107,6 +122,7 @@ func (s *Service) Subscriptions() []eventbus.Subscription {
 		{Topic: TopicOrgCardUpdated, Handler: s.HandleOrgCardUpdated},
 		{Topic: TopicContentPublished, Handler: s.HandleContentPublished},
 		{Topic: TopicContentTakenDown, Handler: s.handleContentInactive},
+		{Topic: TopicContentRevisionPending, Handler: s.handleContentInactive},
 		{Topic: TopicContentClosed, Handler: s.handleContentInactive},
 		{Topic: TopicCertApproved, Handler: s.HandleCertificationApproved},
 		{Topic: TopicMemberActivated, Handler: s.HandleMemberActivated},
@@ -114,6 +130,7 @@ func (s *Service) Subscriptions() []eventbus.Subscription {
 		{Topic: TopicFollowed, Handler: s.HandleFollowed},
 		{Topic: TopicUserRegistered, Handler: s.HandleUserRegistered},
 		{Topic: TopicUserDeactivated, Handler: s.HandleUserDeactivated},
+		{Topic: TopicIdentityTypeChanged, Handler: s.HandleIdentityTypeChanged},
 		{Topic: TopicCircleCreated, Handler: s.HandleCircleCreated},
 		{Topic: TopicCircleEnded, Handler: s.handleCircleInactive},
 		{Topic: TopicCircleDissolved, Handler: s.handleCircleInactive},
@@ -124,6 +141,23 @@ func (s *Service) Subscriptions() []eventbus.Subscription {
 
 // ---- 圈子投影（§6.9：供搜索与广场混排；需求仅全平台 scope=2 进投影）----
 
+func (s *Service) HandleIdentityTypeChanged(ctx context.Context, e eventbus.Event) error {
+	var p struct {
+		UserID       int64 `json:"user_id,string"`
+		IdentityType int16 `json:"identity_type"`
+	}
+	if err := json.Unmarshal(e.Payload, &p); err != nil || p.UserID == 0 {
+		return nil
+	}
+	old := "user:" + itoa(p.UserID)
+	if p.IdentityType == 2 {
+		old = "user:" + itoa(p.UserID)
+	} else {
+		old = "org:" + itoa(p.UserID)
+	}
+	return s.repo.SetActive(ctx, old, false)
+}
+
 func (s *Service) HandleCircleCreated(ctx context.Context, e eventbus.Event) error {
 	var p struct {
 		CircleID int64  `json:"circle_id,string"`
@@ -133,7 +167,8 @@ func (s *Service) HandleCircleCreated(ctx context.Context, e eventbus.Event) err
 		return nil
 	}
 	_, err := s.repo.UpsertDoc(ctx, infra.Doc{
-		Ref: "circle:" + itoa(p.CircleID), Type: "circle", SubjectID: p.CircleID, Title: p.Name, Active: true,
+		Ref: "circle:" + itoa(p.CircleID), Type: "circle", SubjectID: p.CircleID, Title: p.Name,
+		SearchText: buildSearchText(p.Name), Active: true,
 	})
 	return err
 }
@@ -163,7 +198,7 @@ func (s *Service) HandleDemandPublished(ctx context.Context, e eventbus.Event) e
 	}
 	_, err := s.repo.UpsertDoc(ctx, infra.Doc{
 		Ref: "circle.demand:" + itoa(p.DemandID), Type: "circle.demand", SubjectID: p.DemandID,
-		Title: p.Title, Active: true,
+		Title: p.Title, SearchText: buildSearchText(p.Title), Active: true,
 	})
 	return err
 }
@@ -183,6 +218,7 @@ func (s *Service) handleDemandInactive(ctx context.Context, e eventbus.Event) er
 type profilePayload struct {
 	UserID           int64  `json:"user_id,string"`
 	Name             string `json:"name"`
+	Intro            string `json:"intro"`
 	SubjectTypeCode  string `json:"subject_type_code"`
 	SearchDocVersion int    `json:"search_doc_version"`
 	Match            struct {
@@ -207,8 +243,9 @@ func (s *Service) projectProfile(ctx context.Context, e eventbus.Event, docType 
 	}
 	ref := docType + ":" + itoa(p.UserID)
 	if _, err := s.repo.UpsertDoc(ctx, infra.Doc{
-		Ref: ref, Type: docType, SubjectID: p.UserID, Title: p.Name,
-		Region: p.Match.Region, Industry: p.Match.Industry, Need: p.Match.Need, Offer: p.Match.Offer,
+		Ref: ref, Type: docType, SubjectID: p.UserID, Owner: ref, Title: p.Name, Summary: p.Intro,
+		SearchText: buildSearchText(p.Name, p.Intro),
+		Region:     p.Match.Region, Industry: p.Match.Industry, Need: p.Match.Need, Offer: p.Match.Offer,
 		Active: true, Version: p.SearchDocVersion,
 	}); err != nil {
 		return err
@@ -219,17 +256,78 @@ func (s *Service) projectProfile(ctx context.Context, e eventbus.Event, docType 
 }
 
 type contentPayload struct {
-	ItemID           int64  `json:"item_id,string"`
-	Kind             string `json:"kind"`
-	Title            string `json:"title"`
-	RegionCode       string `json:"region_code"`
-	SearchDocVersion int    `json:"search_doc_version"`
+	ItemID   int64  `json:"item_id,string"`
+	Kind     string `json:"kind"`
+	OwnerRef struct {
+		Type string `json:"type"`
+		ID   int64  `json:"id,string"`
+	} `json:"owner_ref"`
+	Title            string         `json:"title"`
+	Summary          string         `json:"summary"`
+	Meta             map[string]any `json:"meta"`
+	RegionCode       string         `json:"region_code"`
+	SearchDocVersion int            `json:"search_doc_version"`
 	TagSet           struct {
 		Industry []string `json:"industry"`
 		Region   string   `json:"region"`
 		Need     []string `json:"need"`
 		Offer    []string `json:"offer"`
 	} `json:"tagset"`
+}
+
+func buildSearchText(parts ...string) string {
+	var b strings.Builder
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(p)
+		if b.Len() >= 4000 {
+			break
+		}
+	}
+	return b.String()
+}
+
+// metaSearchText 把内容字段里的可读文本拼进检索列（跳过 file_id/编码等内部字段）。
+func metaSearchText(meta map[string]any) string {
+	if len(meta) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(meta))
+	for k := range meta {
+		if strings.HasSuffix(k, "_id") || strings.HasSuffix(k, "_file_id") {
+			continue
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var vals []string
+	for _, k := range keys {
+		collectMetaText(meta[k], &vals)
+	}
+	return buildSearchText(vals...)
+}
+
+func collectMetaText(v any, out *[]string) {
+	switch x := v.(type) {
+	case string:
+		if s := strings.TrimSpace(x); s != "" {
+			*out = append(*out, s)
+		}
+	case []any:
+		for _, item := range x {
+			collectMetaText(item, out)
+		}
+	case map[string]any:
+		for _, item := range x {
+			collectMetaText(item, out)
+		}
+	}
 }
 
 func (s *Service) HandleContentPublished(ctx context.Context, e eventbus.Event) error {
@@ -241,9 +339,16 @@ func (s *Service) HandleContentPublished(ctx context.Context, e eventbus.Event) 
 	if region == "" {
 		region = p.TagSet.Region
 	}
+	owner := ""
+	if p.OwnerRef.ID > 0 {
+		owner = p.OwnerRef.Type + ":" + itoa(p.OwnerRef.ID)
+	}
 	_, err := s.repo.UpsertDoc(ctx, infra.Doc{
 		Ref: "content." + p.Kind + ":" + itoa(p.ItemID), Type: "content." + p.Kind, SubjectID: p.ItemID,
-		Title: p.Title, Region: region, Industry: p.TagSet.Industry, Need: p.TagSet.Need, Offer: p.TagSet.Offer,
+		Owner: owner,
+		Title: p.Title, Summary: p.Summary, Meta: p.Meta,
+		SearchText: buildSearchText(p.Title, p.Summary, metaSearchText(p.Meta)),
+		Region:     region, Industry: p.TagSet.Industry, Need: p.TagSet.Need, Offer: p.TagSet.Offer,
 		Active: true, Version: p.SearchDocVersion,
 	})
 	return err
@@ -322,8 +427,8 @@ func (s *Service) HandleUserDeactivated(ctx context.Context, e eventbus.Event) e
 // ---- 候选预计算 ----
 
 func (s *Service) recompute(ctx context.Context, userID int64, my domain.Profile) error {
-	selfRef := refOf(my.DocType, userID)
-	pool, err := s.repo.CandidatePool(ctx, my, selfRef, 200)
+	selfRefs := []string{"user:" + itoa(userID), "org:" + itoa(userID)}
+	pool, err := s.repo.CandidatePool(ctx, my, selfRefs, 200)
 	if err != nil {
 		return err
 	}
@@ -332,11 +437,19 @@ func (s *Service) recompute(ctx context.Context, userID int64, my domain.Profile
 		if err != nil {
 			return err
 		}
-		pool = mergeUnique(pool, fallback, selfRef)
+		pool = mergeUnique(pool, fallback, selfRefs)
 	}
-	w := s.weights(ctx)
+	pool = diversifyPool(pool, 200)
+	pool = capPerOwner(pool, 2)
+	w := s.weightsFor(ctx, userID)
+	cold := my.Region == "" && len(my.Industry) == 0 && len(my.Need) == 0 && len(my.Offer) == 0
 	ranked := make([]domain.Ranked, 0, len(pool))
 	for _, d := range pool {
+		if cold {
+			// 画像为空时不伪造匹配分/理由，只按活跃度保留候选。
+			ranked = append(ranked, domain.Ranked{Ref: d.Ref, MemberLevel: d.MemberLevel, LastActive: d.LastActive.Unix()})
+			continue
+		}
 		score, reason := domain.Evaluate(my, domain.Profile{
 			DocType: d.Type, Region: d.Region, Industry: d.Industry, Need: d.Need, Offer: d.Offer,
 		}, w)
@@ -370,9 +483,27 @@ func (s *Service) RefreshAll(ctx context.Context) (int, error) {
 
 // ---- 只读接口 ----
 
+// Recommended 「为你推荐」：候选与公开内容混排；游客只读公开内容。
+func (s *Service) Recommended(ctx context.Context, userID int64, limit int) ([]contract.Card, error) {
+	if limit <= 0 || limit > 30 {
+		limit = 10
+	}
+	if userID == 0 {
+		docs, err := s.repo.Search(ctx, infra.Filter{
+			Limit: limit, ExcludeTypes: []string{"circle", "demand"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		return docsToCards(docs), nil
+	}
+	return s.mixedFeed(ctx, userID, limit, 0)
+}
+
 // Feed 匹配卡片流（offset 用于换一批）。
+// 对外 /matches 必须走画像候选；纯时间序只用于「最新发布」等明确场景。
 func (s *Service) Feed(ctx context.Context, userID int64, limit, offset int) ([]contract.Card, error) {
-	return s.FeedFiltered(ctx, userID, "", limit, offset)
+	return s.mixedFeed(ctx, userID, limit, offset)
 }
 
 func (s *Service) FeedFiltered(ctx context.Context, userID int64, typ string, limit, offset int) ([]contract.Card, error) {
@@ -385,16 +516,138 @@ func (s *Service) FeedFiltered(ctx context.Context, userID int64, typ string, li
 	if typ != "" && !domain.ValidType(typ) {
 		return nil, domain.ErrBadType
 	}
+	// 内容类目直读投影：审核通过即出现在对应 tab，不受画像候选 Top-K 与 30 分钟重算影响。
+	// 人与企业仍走预计算候选（个性化匹配，首页只读）。
+	if strings.HasPrefix(typ, "content.") {
+		docs, err := s.repo.Search(ctx, infra.Filter{Type: typ, Limit: limit, Offset: offset})
+		if err != nil {
+			return nil, err
+		}
+		return docsToCards(docs), nil
+	}
+	// 广场统一按时间倒序展示公开内容；圈子只在自己的「圈子」频道展示。
+	if typ == "" {
+		docs, err := s.repo.Search(ctx, infra.Filter{
+			Limit: limit, Offset: offset, ExcludeTypes: []string{"circle", "demand"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		return docsToCards(docs), nil
+	}
 	rows, err := s.repo.ListCandidatesFiltered(ctx, userID, typ, limit, offset)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]contract.Card, 0, len(rows))
-	for _, c := range rows {
-		out = append(out, contract.Card{Ref: c.Ref, Type: c.Type, Title: c.Title, Cover: c.Cover,
-			Region: c.Region, Score: c.Score, MemberLevel: c.MemberLevel, Verified: c.Verified, Reason: toReasons(c.Reason)})
+	return candidatesToCards(rows), nil
+}
+
+// mixedFeed 「全部」页：人/企业候选与公开内容各取 limit 条后交替，去重并按 limit 截断。
+// 两个来源都按同一个 offset 翻页，保证「换一批」稳定、不漏不重。
+func (s *Service) mixedFeed(ctx context.Context, userID int64, limit, offset int) ([]contract.Card, error) {
+	rows, err := s.repo.ListCandidatesFiltered(ctx, userID, "", limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	docs, err := s.repo.Search(ctx, infra.Filter{TypePrefix: "content.", Limit: limit, Offset: offset})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contract.Card, 0, limit)
+	seen := make(map[string]bool, limit)
+	refs := make([]string, 0, len(rows)+len(docs))
+	for _, r := range rows {
+		refs = append(refs, r.Ref)
+	}
+	for _, d := range docs {
+		refs = append(refs, d.Ref)
+	}
+	hidden, _ := s.repo.HiddenRefs(ctx, userID, refs)
+	selfUser, selfOrg := "user:"+itoa(userID), "org:"+itoa(userID)
+	push := func(c contract.Card) {
+		if len(out) >= limit || seen[c.Ref] || hidden[c.Ref] || c.Ref == selfUser || c.Ref == selfOrg {
+			return
+		}
+		seen[c.Ref] = true
+		out = append(out, c)
+	}
+	for i := 0; i < len(rows) || i < len(docs); i++ {
+		if i < len(rows) {
+			push(cardOfCandidate(rows[i]))
+		}
+		if i < len(docs) {
+			push(cardOfDoc(docs[i]))
+		}
+		if len(out) >= limit {
+			break
+		}
+	}
+	if len(out) >= 10 {
+		// 10% 探索位：用尚未展示的内容替换最后一张，避免同一批人/内容长期垄断。
+		leftover := make([]contract.Card, 0, len(docs))
+		for _, d := range docs {
+			c := cardOfDoc(d)
+			if !seen[c.Ref] && !hidden[c.Ref] && c.Ref != selfUser && c.Ref != selfOrg {
+				leftover = append(leftover, c)
+			}
+		}
+		if len(leftover) > 0 {
+			out[len(out)-1] = leftover[rand.Intn(len(leftover))]
+		}
+	}
+	if len(out) > 0 && userID > 0 {
+		shown := make([]string, 0, len(out))
+		for _, c := range out {
+			shown = append(shown, c.Ref)
+		}
+		_ = s.repo.MarkExposed(ctx, userID, shown, s.BucketFor(ctx, userID))
 	}
 	return out, nil
+}
+
+// candidatesToCards 候选 → 卡片。
+func candidatesToCards(rows []infra.Candidate) []contract.Card {
+	out := make([]contract.Card, 0, len(rows))
+	for _, c := range rows {
+		out = append(out, cardOfCandidate(c))
+	}
+	return out
+}
+
+// cardOfCandidate 单条候选 → 卡片（含匹配分数与推荐理由）。
+func cardOfCandidate(c infra.Candidate) contract.Card {
+	return contract.Card{Ref: c.Ref, Type: c.Type, Title: c.Title, Cover: c.Cover,
+		Region: c.Region, Score: c.Score, MemberLevel: c.MemberLevel, Verified: c.Verified, Reason: toReasons(c.Reason)}
+}
+
+// cardOfDoc 投影文档 → 卡片（无个性化评分）。
+// ListObjects 统一对象列表（obj_object 视图）。
+func (s *Service) ListObjects(ctx context.Context, typ string, limit, offset int) ([]contract.Card, error) {
+	docs, err := s.repo.ListObjects(ctx, typ, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contract.Card, 0, len(docs))
+	for _, d := range docs {
+		out = append(out, cardOfDoc(d))
+	}
+	return out, nil
+}
+
+func cardOfDoc(d infra.Doc) contract.Card {
+	published := ""
+	if !d.LastActive.IsZero() {
+		published = d.LastActive.Format("2006-01-02")
+	}
+	ownerID := ""
+	if sep := strings.LastIndex(d.Owner, ":"); sep >= 0 {
+		ownerID = d.Owner[sep+1:]
+	}
+	return contract.Card{Ref: d.Ref, Type: d.Type, Title: d.Title, Summary: d.Summary, Meta: d.Meta, Industry: d.Industry, Cover: d.Cover,
+		OwnerID:     ownerID,
+		PublishedAt: published,
+		Region:      d.Region, MemberLevel: d.MemberLevel, Verified: d.Verified,
+		Need: d.Need, Offer: d.Offer}
 }
 
 // PublicFeed 游客/公开广场：不依赖画像候选，直接读公开投影。
@@ -408,40 +661,96 @@ func (s *Service) PublicFeed(ctx context.Context, typ string, limit, offset int)
 	if typ != "" && !domain.ValidType(typ) {
 		return nil, domain.ErrBadType
 	}
-	docs, err := s.repo.Search(ctx, infra.Filter{Type: typ, Limit: limit, Offset: offset})
+	f := infra.Filter{Type: typ, Limit: limit, Offset: offset}
+	if typ == "" {
+		f.ExcludeTypes = []string{"circle", "demand"}
+	}
+	docs, err := s.repo.Search(ctx, f)
 	if err != nil {
 		return nil, err
 	}
+	return docsToCards(docs), nil
+}
+
+// docsToCards 投影文档 → 卡片（游客/内容类目共用，无个性化评分）。
+func docsToCards(docs []infra.Doc) []contract.Card {
 	out := make([]contract.Card, 0, len(docs))
 	for _, d := range docs {
-		out = append(out, contract.Card{Ref: d.Ref, Type: d.Type, Title: d.Title, Cover: d.Cover,
-			Region: d.Region, MemberLevel: d.MemberLevel, Verified: d.Verified})
+		out = append(out, cardOfDoc(d))
 	}
-	return out, nil
+	return out
 }
 
 // Search 六类内容检索。
 func (s *Service) Search(ctx context.Context, q contract.SearchQuery) ([]contract.Card, error) {
+	items, _, err := s.SearchPage(ctx, q)
+	return items, err
+}
+
+// SearchPage 搜索 keyset 分页：items 为当前页，next 为空表示没有更多。
+func (s *Service) SearchPage(ctx context.Context, q contract.SearchQuery) ([]contract.Card, string, error) {
 	if q.Type != "" && !domain.ValidType(q.Type) {
-		return nil, domain.ErrBadType
+		return nil, "", domain.ErrBadType
 	}
 	limit := q.Limit
 	if limit <= 0 || limit > 50 {
 		limit = 20
 	}
-	rows, err := s.repo.Search(ctx, infra.Filter{
+	exclude := []string(nil)
+	if q.Type == "" {
+		exclude = []string{"circle", "demand"}
+	}
+	f := infra.Filter{
 		Keyword: q.Keyword, Type: q.Type, Region: q.Region,
-		Industry: q.Industry, Need: q.Need, Offer: q.Offer, Limit: limit,
-	})
+		Industry: q.Industry, Need: q.Need, Offer: q.Offer, Limit: limit + 1,
+		ExcludeTypes: exclude,
+	}
+	if q.Cursor != "" {
+		c, err := decodeSearchCursor(q.Cursor)
+		if err != nil {
+			return nil, "", domain.ErrBadType
+		}
+		f.Cursor = c
+	}
+	rows, err := s.repo.Search(ctx, f)
 	if err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	next := ""
+	if len(rows) > limit {
+		rows = rows[:limit]
+		last := rows[len(rows)-1]
+		next = encodeSearchCursor(infra.SearchCursor{Score: last.Score, LastActive: last.LastActive, Ref: last.Ref})
 	}
 	out := make([]contract.Card, 0, len(rows))
 	for _, d := range rows {
 		out = append(out, contract.Card{Ref: d.Ref, Type: d.Type, Title: d.Title, Cover: d.Cover,
 			Region: d.Region, MemberLevel: d.MemberLevel, Verified: d.Verified})
 	}
-	return out, nil
+	return out, next, nil
+}
+
+type searchCursorPayload struct {
+	Score float64 `json:"s"`
+	Time  int64   `json:"t"`
+	Ref   string  `json:"r"`
+}
+
+func encodeSearchCursor(c infra.SearchCursor) string {
+	raw, _ := json.Marshal(searchCursorPayload{Score: c.Score, Time: c.LastActive.Unix(), Ref: c.Ref})
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+func decodeSearchCursor(s string) (*infra.SearchCursor, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return nil, err
+	}
+	var p searchCursorPayload
+	if err := json.Unmarshal(raw, &p); err != nil || p.Ref == "" {
+		return nil, domain.ErrBadType
+	}
+	return &infra.SearchCursor{Score: p.Score, LastActive: time.Unix(p.Time, 0), Ref: p.Ref}, nil
 }
 
 // Explain 候选匹配解释（先读预计算，缺失时按当前画像即时计算）。
@@ -466,30 +775,110 @@ func (s *Service) Explain(ctx context.Context, userID int64, ref string) (contra
 	score, reason := domain.Evaluate(
 		domain.Profile{DocType: my.Type, Region: my.Region, Industry: my.Industry, Need: my.Need, Offer: my.Offer},
 		domain.Profile{DocType: their.Type, Region: their.Region, Industry: their.Industry, Need: their.Need, Offer: their.Offer},
-		s.weights(ctx))
+		s.weightsFor(ctx, userID))
 	return contract.Explain{Ref: ref, Score: score, Reason: toReasons(reason)}, nil
 }
 
-// Rebuild 投影回放重建（清空读模型后按 Outbox 事件顺序重放）。
+// Rebuild 投影影子表重建：先写 dsc_shadow，成功后再原子切换，失败不影响线上表。
 func (s *Service) Rebuild(ctx context.Context) (int, error) {
-	if err := s.repo.Reset(ctx); err != nil {
-		return 0, err
-	}
+	before := s.countDocs(ctx)
 	if s.outbox == nil {
 		return 0, nil
 	}
-	events, err := s.outbox.List(ctx, 100000)
+	if _, err := s.pool.Exec(ctx, `
+		DROP SCHEMA IF EXISTS dsc_shadow CASCADE;
+		CREATE SCHEMA dsc_shadow;
+		CREATE TABLE dsc_shadow.dsc_search_doc (LIKE public.dsc_search_doc INCLUDING ALL);
+		CREATE TABLE dsc_shadow.dsc_match_candidates (LIKE public.dsc_match_candidates INCLUDING ALL);
+		CREATE TABLE dsc_shadow.dsc_exposure (LIKE public.dsc_exposure INCLUDING ALL);`); err != nil {
+		return 0, err
+	}
+	shadowPool, err := s.pool.CloneWithSearchPath(ctx, "dsc_shadow,public")
 	if err != nil {
 		return 0, err
 	}
-	n := 0
-	for _, e := range events {
-		if err := s.dispatch(ctx, e); err != nil {
+	defer shadowPool.Close()
+	shadow := *s
+	shadow.repo = infra.NewStore(shadowPool)
+	if err := shadow.repo.Reset(ctx); err != nil {
+		return 0, err
+	}
+
+	cutoffTime, cutoffID, n, err := shadow.replayFrom(ctx, time.Time{}, "")
+	if err != nil {
+		return 0, err
+	}
+	var after int
+	if err := shadowPool.QueryRow(ctx, `SELECT count(1) FROM dsc_search_doc`).Scan(&after); err != nil {
+		return n, err
+	}
+	if before > 0 && after == 0 {
+		return n, fmt.Errorf("discovery: 影子投影为空，拒绝切换（回放 %d 条）", n)
+	}
+	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
+		if _, err := tx.Exec(ctx, `DROP VIEW IF EXISTS obj_object`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `ALTER TABLE dsc_search_doc RENAME TO dsc_search_doc_old`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DROP TABLE dsc_search_doc_old`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `ALTER TABLE dsc_shadow.dsc_search_doc SET SCHEMA public`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `CREATE OR REPLACE VIEW obj_object AS
+			SELECT doc_ref AS ref, doc_type AS object_type, subject_id, title, summary, meta, cover,
+			       region_code AS region, industry, need, offer, member_level, verified, active,
+			       search_doc_version, last_active_at
+			FROM dsc_search_doc`)
+		return err
+	}); err != nil {
+		return n, err
+	}
+	// 切换期间的新事件在旧表处理过，必须在切换后补放到新表。
+	delta := 0
+	if !cutoffTime.IsZero() || cutoffID != "" {
+		_, _, delta, err = s.replayFrom(ctx, cutoffTime, cutoffID)
+		if err != nil {
 			return n, err
 		}
-		n++
 	}
-	return n, nil
+	_, _ = s.pool.Exec(ctx, `DROP SCHEMA IF EXISTS dsc_shadow CASCADE`)
+	return n + delta, nil
+}
+
+func (s *Service) replayFrom(ctx context.Context, after time.Time, afterID string) (time.Time, string, int, error) {
+	events, err := s.outbox.ListAfter(ctx, after, afterID, 5000)
+	if err != nil {
+		return after, afterID, 0, err
+	}
+	n := 0
+	lastTime, lastID := after, afterID
+	for {
+		for _, e := range events {
+			if err := s.dispatch(ctx, e); err != nil {
+				return lastTime, lastID, n, err
+			}
+			n++
+			lastTime, lastID = e.OccurredAt, e.ID
+		}
+		if len(events) < 5000 {
+			break
+		}
+		events, err = s.outbox.ListAfter(ctx, lastTime, lastID, 5000)
+		if err != nil {
+			return lastTime, lastID, n, err
+		}
+	}
+	return lastTime, lastID, n, nil
+}
+
+func (s *Service) countDocs(ctx context.Context) int {
+	var n int
+	_ = s.pool.QueryRow(ctx, `SELECT count(1) FROM dsc_search_doc`).Scan(&n)
+	return n
 }
 
 func (s *Service) dispatch(ctx context.Context, e eventbus.Event) error {
@@ -500,7 +889,7 @@ func (s *Service) dispatch(ctx context.Context, e eventbus.Event) error {
 		return s.HandleOrgCardUpdated(ctx, e)
 	case TopicContentPublished:
 		return s.HandleContentPublished(ctx, e)
-	case TopicContentTakenDown, TopicContentClosed:
+	case TopicContentTakenDown, TopicContentClosed, TopicContentRevisionPending:
 		return s.handleContentInactive(ctx, e)
 	case TopicCertApproved:
 		return s.HandleCertificationApproved(ctx, e)
@@ -514,6 +903,16 @@ func (s *Service) dispatch(ctx context.Context, e eventbus.Event) error {
 		return s.HandleUserRegistered(ctx, e)
 	case TopicUserDeactivated:
 		return s.HandleUserDeactivated(ctx, e)
+	case TopicIdentityTypeChanged:
+		return s.HandleIdentityTypeChanged(ctx, e)
+	case TopicCircleCreated:
+		return s.HandleCircleCreated(ctx, e)
+	case TopicCircleEnded, TopicCircleDissolved:
+		return s.handleCircleInactive(ctx, e)
+	case TopicDemandPublished:
+		return s.HandleDemandPublished(ctx, e)
+	case TopicDemandExpired:
+		return s.handleDemandInactive(ctx, e)
 	default:
 		return nil
 	}
@@ -541,6 +940,37 @@ func (s *Service) weights(ctx context.Context) domain.Weights {
 	return w
 }
 
+// BucketFor 返回用户 A/B 桶（0-99）；未开启实验返回 -1。
+func (s *Service) BucketFor(ctx context.Context, userID int64) int16 {
+	if s.settings == nil || userID == 0 {
+		return -1
+	}
+	ratio, err := s.settings.Int(ctx, 1, KeyABRatio)
+	if err != nil || ratio <= 0 || ratio > 100 {
+		return -1
+	}
+	exp := "match-v2"
+	if v, err := s.settings.Get(ctx, 1, KeyABExperiment); err == nil && strings.TrimSpace(v) != "" {
+		exp = strings.TrimSpace(v)
+	}
+	return int16(domain.ABBucket(userID, exp))
+}
+
+// weightsFor 按用户稳定分桶选择对照组/实验组权重。
+func (s *Service) weightsFor(ctx context.Context, userID int64) domain.Weights {
+	w := s.weights(ctx)
+	bucket := s.BucketFor(ctx, userID)
+	if bucket < 0 {
+		return w
+	}
+	ratio, _ := s.settings.Int(ctx, 1, KeyABRatio)
+	if int(bucket) >= int(ratio) {
+		return w
+	}
+	// 实验组：更偏行业/区域，降低身份固定加分。
+	return domain.Weights{Need: 35, Industry: 30, Region: 25, Identity: 10}
+}
+
 func (s *Service) topK(ctx context.Context) int {
 	if s.settings == nil {
 		return 20
@@ -563,20 +993,85 @@ func refOf(docType string, id int64) string { return docType + ":" + itoa(id) }
 
 func itoa(id int64) string { return fmt.Sprintf("%d", id) }
 
-func mergeUnique(a, b []infra.Doc, excludeRef string) []infra.Doc {
-	seen := map[string]bool{excludeRef: true}
+func mergeUnique(a, b []infra.Doc, excludeRefs []string) []infra.Doc {
+	skip := make(map[string]bool, len(excludeRefs))
+	for _, ref := range excludeRefs {
+		skip[ref] = true
+	}
+	seen := make(map[string]bool, len(excludeRefs))
 	out := make([]infra.Doc, 0, len(a)+len(b))
 	for _, d := range a {
-		if !seen[d.Ref] {
+		if !skip[d.Ref] && !skip[d.Owner] && !seen[d.Ref] {
 			seen[d.Ref] = true
 			out = append(out, d)
 		}
 	}
 	for _, d := range b {
-		if !seen[d.Ref] {
+		if !skip[d.Ref] && !skip[d.Owner] && !seen[d.Ref] {
 			seen[d.Ref] = true
 			out = append(out, d)
 		}
 	}
 	return out
+}
+
+// capPerOwner 同一归属主体最多保留 n 条候选，避免单一发布者刷屏。
+func capPerOwner(list []infra.Doc, n int) []infra.Doc {
+	if n <= 0 {
+		return list
+	}
+	seen := make(map[string]int, len(list))
+	out := make([]infra.Doc, 0, len(list))
+	for _, d := range list {
+		key := d.Owner
+		if key == "" {
+			key = d.Ref
+		}
+		if seen[key] >= n {
+			continue
+		}
+		seen[key]++
+		out = append(out, d)
+	}
+	return out
+}
+
+// diversifyPool 给候选池设类型配额，避免内容把人和企业挤掉；未用满的配额由溢出项补齐。
+func diversifyPool(list []infra.Doc, limit int) []infra.Doc {
+	if len(list) <= 1 || limit <= 0 {
+		return list
+	}
+	quota := map[string]int{"user": 35, "org": 35, "content": 120, "other": 10}
+	used := map[string]int{}
+	out := make([]infra.Doc, 0, limit)
+	var overflow []infra.Doc
+	for _, d := range list {
+		cat := docCategory(d.Type)
+		if used[cat] < quota[cat] {
+			used[cat]++
+			out = append(out, d)
+		} else {
+			overflow = append(overflow, d)
+		}
+	}
+	for _, d := range overflow {
+		if len(out) >= limit || docCategory(d.Type) == "content" {
+			continue
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+func docCategory(docType string) string {
+	switch {
+	case docType == domain.TypeUser:
+		return "user"
+	case docType == domain.TypeOrg:
+		return "org"
+	case strings.HasPrefix(docType, "content."):
+		return "content"
+	default:
+		return "other"
+	}
 }

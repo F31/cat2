@@ -19,13 +19,11 @@ import type { UploadFile } from 'antd/es/upload/interface'
 import {
   adminApi,
   type AdminCard,
-  type AdminCert,
   type AdminOrg,
   type AdminOrgMember,
   type DictOption,
 } from '../api/admin'
 import DataTable from '../components/DataTable'
-import MediaThumb from '../components/MediaThumb'
 import { buildDictTree, dictLabelMap, labelsOf, type TreeNode } from '../utils/dictTree'
 
 const ORG_TYPES = [
@@ -80,10 +78,10 @@ export default function Organizations() {
   const [q, setQ] = useState('')
   const [status, setStatus] = useState<number | undefined>()
   const [rows, setRows] = useState<AdminOrg[]>([])
-  const [pending, setPending] = useState<AdminCert[]>([])
   const [loading, setLoading] = useState(false)
 
   const [editing, setEditing] = useState<AdminOrg | { id?: string } | null>(null)
+  const [cardFailed, setCardFailed] = useState(false)
   const [form] = Form.useForm()
   const [roleOptions, setRoleOptions] = useState<Array<{ code: string; name: string }>>([])
 
@@ -103,25 +101,18 @@ export default function Organizations() {
   const [memberLoading, setMemberLoading] = useState(false)
   const [memberForm] = Form.useForm()
 
-  const [reviewTarget, setReviewTarget] = useState<{ cert: AdminCert; pass: boolean } | null>(null)
-  const [reason, setReason] = useState('')
-
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true)
     try {
-      if (tab === 'approval') {
-        const res = await adminApi.pendingCerts(1)
-        setPending((res.items ?? []).filter((c) => c.cert_type === 4 || c.cert_type === 5))
-      } else {
-        const res = await adminApi.orgs({
-          q: q.trim() || undefined,
-          category: tab === 'all' ? undefined : tab,
-          status,
-          limit: 200,
-        })
-        setRows(res.items ?? [])
-      }
+      const res = await adminApi.orgs({
+        q: q.trim() || undefined,
+        category: tab === 'all' ? undefined : tab,
+        status,
+        limit: 200,
+      }, signal)
+      setRows(res.items ?? [])
     } catch (e) {
+      if (e instanceof Error && e.name === 'AbortError') return
       message.error(errText(e))
     } finally {
       setLoading(false)
@@ -129,7 +120,12 @@ export default function Organizations() {
   }, [tab, q, status])
 
   useEffect(() => {
-    void load()
+    const c = new AbortController()
+    const t = setTimeout(() => void load(c.signal), 300)
+    return () => {
+      clearTimeout(t)
+      c.abort()
+    }
   }, [load])
 
   useEffect(() => {
@@ -163,6 +159,7 @@ export default function Organizations() {
 
   const openCreate = () => {
     setEditing({})
+    setCardFailed(false)
     form.resetFields()
     form.setFieldsValue({
       category: tab !== 'all' && tab !== 'approval' ? tab : 'company',
@@ -175,10 +172,12 @@ export default function Organizations() {
 
   const openEdit = async (row: AdminOrg) => {
     let card: AdminCard | null = null
+    let failed = false
     try {
       card = await adminApi.adminCard(row.id)
     } catch {
-      /* 名片不存在时以账号资料回填 */
+      // 读取失败时不允许用空字段回写，避免清空企业资料。
+      failed = true
     }
     let roles: string[] = []
     try {
@@ -188,6 +187,7 @@ export default function Organizations() {
       /* 无权限时保持空 */
     }
     setEditing(row)
+    setCardFailed(failed)
     form.setFieldsValue({
       name: card?.name || row.name,
       phone: '',
@@ -197,6 +197,12 @@ export default function Organizations() {
       need_codes: card?.need_codes ?? [],
       offer_codes: card?.offer_codes ?? [],
       core_strength: card?.core_strength ?? '',
+      org_honor: card?.org_honor ?? '',
+      org_delivery: card?.org_delivery ?? '',
+      company: card?.company ?? '',
+      job_title: card?.job_title ?? '',
+      association: card?.association ?? '',
+      identity_tag: card?.identity_tag ?? '',
       intro: card?.intro ?? '',
       real_name: row.real_name || '',
       id_card_no: '',
@@ -235,16 +241,26 @@ export default function Organizations() {
         const created = await adminApi.createUser({ ...base, phone })
         id = created.id
       }
-      await adminApi.adminUpdateOrgCard(id, {
-        org_type_code: String(v.category),
-        name,
-        region_code: regionCode,
-        industry_codes: (v.industry_codes ?? []) as string[],
-        need_codes: (v.need_codes ?? []) as string[],
-        offer_codes: (v.offer_codes ?? []) as string[],
-        core_strength: String(v.core_strength ?? ''),
-        intro: String(v.intro ?? ''),
-      })
+      if (cardFailed) {
+        message.warning('组织账号已保存；名片加载失败，本次未改动名片资料')
+      } else {
+        await adminApi.adminUpdateOrgCard(id, {
+          org_type_code: String(v.category),
+          name,
+          region_code: regionCode,
+          industry_codes: (v.industry_codes ?? []) as string[],
+          need_codes: (v.need_codes ?? []) as string[],
+          offer_codes: (v.offer_codes ?? []) as string[],
+          core_strength: String(v.core_strength ?? ''),
+          org_honor: String(v.org_honor ?? ''),
+          org_delivery: String(v.org_delivery ?? ''),
+          company: String(v.company ?? ''),
+          job_title: String(v.job_title ?? ''),
+          association: String(v.association ?? ''),
+          identity_tag: String(v.identity_tag ?? ''),
+          intro: String(v.intro ?? ''),
+        })
+      }
       if (roleOptions.length > 0) {
         try {
           await adminApi.rbacAssignRoles(id, (v.role_codes ?? []) as string[])
@@ -381,23 +397,6 @@ export default function Organizations() {
     }
   }
 
-  const review = async () => {
-    if (!reviewTarget) return
-    if (!reviewTarget.pass && !reason.trim()) {
-      message.warning('驳回必须填写原因')
-      return
-    }
-    try {
-      await adminApi.reviewCert(reviewTarget.cert.id, reviewTarget.pass, reason)
-      message.success('已处理')
-      setReviewTarget(null)
-      setReason('')
-      void load()
-    } catch (e) {
-      message.error(errText(e))
-    }
-  }
-
   const columns: ColumnsType<AdminOrg> = [
     { title: '组织名称', dataIndex: 'name', render: (v: string) => v || '—' },
     { title: '类型', dataIndex: 'category', render: (_: string, r) => r.category_label || typeLabel(r.category) },
@@ -446,50 +445,6 @@ export default function Organizations() {
     },
   ]
 
-  const pendingColumns: ColumnsType<AdminCert> = [
-    { title: '认证ID', dataIndex: 'id' },
-    { title: '组织/用户ID', dataIndex: 'user_id' },
-    { title: '类型', dataIndex: 'cert_type', render: (v: number) => CERT_TYPE[v] ?? v },
-    {
-      title: '申请信息',
-      render: (_, r) => (
-        <div style={{ fontSize: 12 }}>
-          {r.extra?.org_code ? <div>代码：{r.extra.org_code}</div> : null}
-          {r.extra?.legal_name ? <div>负责人：{r.extra.legal_name}</div> : null}
-          {!r.extra?.org_code && !r.extra?.legal_name ? '—' : null}
-        </div>
-      ),
-    },
-    {
-      title: '材料',
-      render: (_, r) => (
-        <Space wrap>
-          {(r.material_file_ids ?? []).length === 0
-            ? '—'
-            : (r.material_file_ids ?? []).map((id) => <MediaThumb key={id} id={id} />)}
-        </Space>
-      ),
-    },
-    {
-      title: '提交时间',
-      dataIndex: 'submitted_at',
-      render: (v: string) => (v ? v.slice(0, 19).replace('T', ' ') : '—'),
-    },
-    {
-      title: '操作',
-      render: (_, r) => (
-        <Space>
-          <Button size="small" type="primary" onClick={() => setReviewTarget({ cert: r, pass: true })}>
-            通过
-          </Button>
-          <Button size="small" danger onClick={() => setReviewTarget({ cert: r, pass: false })}>
-            驳回
-          </Button>
-        </Space>
-      ),
-    },
-  ]
-
   const memberColumns: ColumnsType<AdminOrgMember> = [
     { title: '用户ID', dataIndex: 'user_id' },
     { title: '职务', dataIndex: 'role', render: (v?: string) => v || '—' },
@@ -514,25 +469,13 @@ export default function Organizations() {
   const tabItems = [
     { key: 'all', label: '全部' },
     ...ORG_TYPES.map((t) => ({ key: t.value, label: t.label })),
-    { key: 'approval', label: '认证审批' },
   ]
 
   return (
     <>
       <Tabs activeKey={tab} onChange={setTab} items={tabItems} />
-      {tab === 'approval' ? (
-        <>
-          <Space style={{ marginBottom: 16 }}>
-            <Button onClick={() => void load()} loading={loading}>
-              刷新待审
-            </Button>
-            <span style={{ color: '#888' }}>审批需要「认证审核」权限；驳回必须填写原因。</span>
-          </Space>
-          <DataTable rowKey="id" loading={loading} columns={pendingColumns} dataSource={pending} />
-        </>
-      ) : (
-        <>
-          <Space style={{ marginBottom: 16 }} wrap>
+      <>
+        <Space style={{ marginBottom: 16 }} wrap>
             <Input
               allowClear
               style={{ width: 220 }}
@@ -566,11 +509,10 @@ export default function Organizations() {
             columns={columns}
             dataSource={rows}
             scroll={{ x: 1500 }}
-            pagination={{ pageSize: 20, showTotal: (n) => `共 ${n} 个组织` }}
+            pagination={{ pageSize: 20, showSizeChanger: true, pageSizeOptions: [10, 20], showTotal: (n) => `共 ${n} 个组织` }}
           />
         </>
-      )}
-
+ 
       <Modal
         title={editing && 'id' in editing ? '编辑组织' : '新增组织'}
         open={!!editing}
@@ -609,6 +551,28 @@ export default function Organizations() {
           </Space>
           <Form.Item name="core_strength" label="核心业务优势">
             <Input.TextArea rows={3} maxLength={2000} />
+          </Form.Item>
+          <Space style={{ width: '100%' }} size={16}>
+            <Form.Item name="company" label="公司 / 机构" style={{ width: 320 }}>
+              <Input maxLength={128} />
+            </Form.Item>
+            <Form.Item name="job_title" label="职务" style={{ width: 320 }}>
+              <Input maxLength={128} />
+            </Form.Item>
+          </Space>
+          <Space style={{ width: '100%' }} size={16}>
+            <Form.Item name="association" label="协会 / 社会身份" style={{ width: 320 }}>
+              <Input maxLength={128} />
+            </Form.Item>
+            <Form.Item name="identity_tag" label="身份标签" style={{ width: 320 }}>
+              <Input maxLength={64} />
+            </Form.Item>
+          </Space>
+          <Form.Item name="org_delivery" label="主要交付">
+            <Input placeholder="组织可交付的核心成果" maxLength={200} />
+          </Form.Item>
+          <Form.Item name="org_honor" label="品牌荣誉">
+            <Input placeholder="例如：国家级专精特新" maxLength={200} />
           </Form.Item>
           <Form.Item name="intro" label="组织简介">
             <Input.TextArea rows={4} maxLength={5000} />
@@ -700,23 +664,6 @@ export default function Organizations() {
           dataSource={members}
           size="small"
           pagination={false}
-        />
-      </Modal>
-
-      <Modal
-        title={reviewTarget?.pass ? '通过认证' : '驳回认证'}
-        open={!!reviewTarget}
-        onOk={() => void review()}
-        onCancel={() => setReviewTarget(null)}
-        okText="确认"
-        okButtonProps={{ danger: !reviewTarget?.pass }}
-      >
-        <p>认证ID：{reviewTarget?.cert.id}</p>
-        <Input.TextArea
-          rows={3}
-          placeholder={reviewTarget?.pass ? '备注（可选）' : '驳回原因（必填）'}
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
         />
       </Modal>
     </>

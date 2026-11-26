@@ -17,6 +17,8 @@ type MessageSentPayload struct {
 	SessionID   int64  `json:"session_id,string"`
 	SessionKind int16  `json:"session_kind"`
 	SenderID    int64  `json:"sender_id,string"`
+	SenderName  string `json:"sender_name,omitempty"`
+	ReceiverID  int64  `json:"receiver_id,string"`
 	MsgType     int16  `json:"msg_type"`
 	Seq         int64  `json:"seq"`
 	Content     string `json:"content"`

@@ -1,9 +1,11 @@
+import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow, useRouter, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button, Canvas } from '@tarojs/components'
 import type { Circle, CircleDemand, CircleFeed, CircleMember, CircleMount } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
+import { getToken } from '../../utils/token'
 import StateView from '../../components/StateView'
 
 const DEMAND_STATUS: Record<number, string> = { 0: '有效', 1: '已过期', 2: '已删除' }
@@ -20,33 +22,53 @@ export default function CircleDetail() {
   const [members, setMembers] = useState<CircleMember[]>([])
   const [pendingCount, setPendingCount] = useState(0)
   const [myUserId, setMyUserId] = useState('')
+  const [regionName, setRegionName] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
+  const [tab, setTab] = useState<'about' | 'feed' | 'mount' | 'members' | 'events'>('about')
 
   const load = async () => {
+    if (!getToken()) {
+      void Taro.redirectTo({ url: '/pages/auth/enter' })
+      return
+    }
     setLoading(true)
     setError(false)
     try {
-      const c = await api.circleDetail(id) // 游客可看
+      const c = await api.circleDetail(id) // 已登录才可浏览圈子
       setCircle(c)
+      if (c.region_code) {
+        void api
+          .listDict('region', undefined, c.region_code)
+          .then((res) => {
+            const hit = (res.items ?? []).find((x) => x.code === c.region_code)
+            setRegionName(hit?.name ?? '')
+          })
+          .catch(() => undefined)
+      }
       const joined = c.joined || (c.my_role ?? 0) > 0
       if (joined) {
-        await ensureLogin()
-        const [f, d, m, ms, me] = await Promise.all([
-          api.listCircleFeeds(id),
-          api.listCircleDemands(id),
-          api.circleMounts(id),
-          api.circleMembers(id),
-          api.me(),
-        ])
-        setFeeds(f.items ?? [])
-        setDemands(d.items ?? [])
-        setMounts(m.items ?? [])
-        setMembers(ms.items ?? [])
-        setMyUserId(me.user_id)
-        if (c.my_role === 1) {
-          const apps = await api.listCircleApplications(id, 1)
-          setPendingCount((apps.items ?? []).length)
+        // 成员数据失败只影响对应区块，不能把整页打成「加载失败」
+        try {
+          await ensureLogin()
+          const [f, d, m, ms, me] = await Promise.all([
+            api.listCircleFeeds(id),
+            api.listCircleDemands(id),
+            api.circleMounts(id),
+            api.circleMembers(id),
+            api.me(),
+          ])
+          setFeeds(f.items ?? [])
+          setDemands(d.items ?? [])
+          setMounts(m.items ?? [])
+          setMembers(ms.items ?? [])
+          setMyUserId(me.id)
+          if (c.my_role === 1) {
+            const apps = await api.listCircleApplications(id, 1)
+            setPendingCount((apps.items ?? []).length)
+          }
+        } catch (e) {
+          console.warn('[circle] 成员数据加载失败', e)
         }
       }
     } catch {
@@ -188,7 +210,7 @@ export default function CircleDetail() {
 
   if (!circle && (loading || error)) {
     return (
-      <View className="page">
+      <View className={`page ${fontClass()}`}>
         <StateView loading={loading} error={error} onRetry={() => void load()} />
       </View>
     )
@@ -198,19 +220,27 @@ export default function CircleDetail() {
   const isOwner = circle.my_role === 1
 
   return (
-    <View className="page">
-      <View className="detail-head">
-        <Text className="detail-head__title">{circle.name}</Text>
-        <Text className="detail-head__type">
-          {circle.type === 1 ? '常设圈' : '临时圈'} · {circle.member_count} 人 · {circle.status === 0 ? '进行中' : circle.status === 1 ? '已结束' : '已解散'}
-        </Text>
+    <View className={`page ${fontClass()}`}>
+      <View className="circle-hero">
+        <View className="circle-hero__top">
+          <View className="circle-hero__icon"><Text>圈</Text></View>
+          <View className="circle-hero__body">
+            <Text className="circle-hero__title">{circle.name}</Text>
+            <Text className="circle-hero__meta">
+              {circle.type === 1 ? '常设圈' : '临时圈'} · {circle.member_count} 人 · {circle.status === 0 ? '进行中' : circle.status === 1 ? '已结束' : '已解散'}
+            </Text>
+            <Text className="circle-hero__intro">{circle.intro || '暂无简介'}</Text>
+          </View>
+        </View>
       </View>
 
-      <View className="detail-block">
-        <Text className="detail-block__title">关于本圈</Text>
-        <Text className="detail-block__body">{circle.intro || '暂无简介'}</Text>
-        {circle.region_code ? <Text className="form-field__label">区域：{circle.region_code}</Text> : null}
-      </View>
+      {!joined ? (
+        <View className="detail-block">
+          <Text className="detail-block__title">关于本圈</Text>
+          <Text className="detail-block__body">{circle.intro || '暂无简介'}</Text>
+          {circle.region_code ? <Text className="form-field__label">区域：{regionName || circle.region_code}</Text> : null}
+        </View>
+      ) : null}
 
       {!joined ? (
         <>
@@ -253,8 +283,35 @@ export default function CircleDetail() {
             </Button>
           )}
 
+          <View className="tabs circle-tabs">
+            {[
+              ['about', '关于本圈'],
+              ['feed', '圈内动态'],
+              ['mount', '挂载内容'],
+              ['members', '成员'],
+              ['events', '圈内活动'],
+            ].map(([key, label]) => (
+              <Text
+                key={key}
+                className={tab === key ? 'tabs__item tabs__item--active' : 'tabs__item'}
+                onClick={() => setTab(key as typeof tab)}
+              >
+                {label}
+              </Text>
+            ))}
+          </View>
+
+          {tab === 'about' ? (
+            <View className="detail-block">
+              <Text className="detail-block__title">关于本圈</Text>
+              <Text className="detail-block__body">{circle.intro || '暂无简介'}</Text>
+              {circle.region_code ? <Text className="form-field__label">区域：{regionName || circle.region_code}</Text> : null}
+            </View>
+          ) : null}
+
+          {tab === 'feed' ? (
+            <>
           <View className="detail-block">
-            <Text className="detail-block__title">圈内动态</Text>
             {feeds.map((f) => (
               <View key={f.id} className="menu__item">
                 <View className="menu__row">
@@ -292,7 +349,10 @@ export default function CircleDetail() {
             ))}
             {demands.length === 0 ? <Text className="form-field__label">暂无需求</Text> : null}
           </View>
+            </>
+          ) : null}
 
+          {tab === 'events' ? (
           <View className="detail-block">
             <Text className="detail-block__title">圈内活动 / 会议</Text>
             {mounts.filter(isTimedMounted).map((m) => (
@@ -311,7 +371,9 @@ export default function CircleDetail() {
               <Text className="form-field__label">暂无圈内活动或会议</Text>
             ) : null}
           </View>
+          ) : null}
 
+          {tab === 'mount' ? (
           <View className="detail-block">
             <Text className="detail-block__title">挂载内容（{mounts.filter((m) => !isTimedMounted(m)).length}）</Text>
             {mounts.filter((m) => !isTimedMounted(m)).map((m) => (
@@ -330,7 +392,9 @@ export default function CircleDetail() {
             ))}
             {mounts.filter((m) => !isTimedMounted(m)).length === 0 ? <Text className="form-field__label">暂无挂载</Text> : null}
           </View>
+          ) : null}
 
+          {tab === 'members' ? (
           <View className="detail-block">
             <Text className="detail-block__title">成员（{members.length}）</Text>
             {members.map((m) => (
@@ -339,6 +403,7 @@ export default function CircleDetail() {
               </Text>
             ))}
           </View>
+          ) : null}
 
           <View className="detail-actions">
             <Button className="btn-secondary" onClick={() => void share()}>

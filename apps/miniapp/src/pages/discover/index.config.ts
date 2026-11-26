@@ -1,4 +1,5 @@
 export default definePageConfig({
-  navigationBarTitleText: '发现',
+  navigationBarTitleText: '广场',
+  navigationStyle: 'custom',
   enablePullDownRefresh: true,
 })

@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import { useMemo, useState } from 'react'
 import Taro, { useDidShow, useRouter } from '@tarojs/taro'
 import { View, Text, Button, Input } from '@tarojs/components'
@@ -85,7 +86,7 @@ export default function CubeTaskPage() {
   }
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <View className="detail-block">
         <Text className="detail-block__title">新建任务（可不挂项目）</Text>
         <FormField label="任务项" required value={title} onChange={setTitle} />

@@ -22,6 +22,8 @@ var (
 	ErrNotSignupable = errors.New("content: 该内容不支持报名")
 	ErrSignupFull    = errors.New("content: 报名人数已满")
 	ErrSignupClosed  = errors.New("content: 报名已截止")
+	ErrInvalidTime   = errors.New("content: 结束时间不能早于开始时间")
+	ErrInvalidCount  = errors.New("content: 已报名人数不能为负或超过人数上限")
 )
 
 // 状态机 #2 状态。
@@ -37,6 +39,8 @@ const (
 	EventReject   = "reject"
 	EventTakeDown = "takedown"
 	EventClose    = "close"
+	// EventRevise 本人修改已发布内容：回到审核中，审核通过后重新展示。
+	EventRevise = "revise"
 )
 
 // Machine 状态机 #2：审核中→展示中→已下架；已下架为终态（不可自行恢复，可申诉）。
@@ -49,6 +53,7 @@ var Machine = statemachine.Def{
 		{From: StateReviewing, Event: EventReject, To: StateTakenDown, Actor: "system"},
 		{From: StatePublished, Event: EventTakeDown, To: StateTakenDown, Actor: "*"},
 		{From: StatePublished, Event: EventClose, To: StateTakenDown, Actor: "*"},
+		{From: StatePublished, Event: EventRevise, To: StateReviewing, Actor: "user"},
 	},
 }
 

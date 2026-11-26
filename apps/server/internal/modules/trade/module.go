@@ -8,16 +8,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"catcube/internal/kernel/adminauth"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/module"
+	"catcube/internal/kernel/netutil"
 	"catcube/internal/kernel/obs"
 	"catcube/internal/kernel/policy"
 	"catcube/internal/kernel/rbac"
@@ -78,6 +79,8 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/refunds", Handler: m.auth(m.handleRefund), Admin: true, Perm: "trade:refund:approve"},
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/fulfillments/{orderID}/retry", Handler: m.auth(m.handleRetryFulfill), Admin: true, Perm: "ops:job:run"},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/orders", Handler: m.auth(m.handleAdminOrders), Admin: true, Perm: "trade:order:read"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/orders/batch-delete", Handler: m.auth(m.handleAdminBatchDeleteOrders), Admin: true, Perm: "trade:order:read"},
+		module.Route{Method: http.MethodDelete, Path: "/api/admin/v1/orders/{id}", Handler: m.auth(m.handleAdminDeleteOrder), Admin: true, Perm: "trade:order:read"},
 	)
 	r.StateMachines = append(r.StateMachines, domain.Machine)
 	r.Jobs = append(r.Jobs,
@@ -100,10 +103,13 @@ func (m *Module) Register(r *module.Registry) error {
 		}},
 		module.JobDef{Name: "trade.recon", Interval: time.Hour, Run: m.svc.RunRecon},
 		module.JobDef{Name: "trade.apportion_expire", Interval: 5 * time.Minute, Run: m.svc.ExpireApportions},
+		// 退款受理 ≠ 到账：处理中的退款定期查询供应商最终态（每 2 分钟）
+		module.JobDef{Name: "trade.refund_sync", Interval: 2 * time.Minute, Run: m.svc.SyncRefunds},
 	)
 	r.AuditPoints = append(r.AuditPoints,
 		audit.Point{Action: "trade:refund:execute", Path: "/api/admin/v1/refunds", Required: true, LogFailed: true, Module: "trade"},
 		audit.Point{Action: "trade:fulfillment:retry", Path: "/api/admin/v1/fulfillments/{orderID}/retry", Required: true, LogFailed: true, Module: "trade"},
+		audit.Point{Action: "trade:order:batch-delete", Path: "/api/admin/v1/orders/batch-delete", Required: true, LogFailed: true, Module: "trade"},
 		audit.Point{Action: "trade:pay:notify", Path: "/api/mp/v1/pay/notify", Required: true, LogFailed: true, Module: "trade"},
 	)
 	return nil
@@ -315,6 +321,57 @@ func (m *Module) handleRetryFulfill(w http.ResponseWriter, req *http.Request) {
 	writeData(w, map[string]any{"reset": ok})
 }
 
+type orderBatchResult struct {
+	ID    string `json:"id"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+}
+
+// handleAdminBatchDeleteOrders 批量删除已关闭订单：逐项返回结果，任一条失败不影响其他条目。
+func (m *Module) handleAdminBatchDeleteOrders(w http.ResponseWriter, req *http.Request) {
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil || len(body.IDs) == 0 || len(body.IDs) > 100 {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	results := make([]orderBatchResult, 0, len(body.IDs))
+	for _, raw := range body.IDs {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			results = append(results, orderBatchResult{ID: raw, Error: "订单号无效"})
+			continue
+		}
+		if err := m.svc.AdminDeleteClosedOrder(req.Context(), id); err != nil {
+			results = append(results, orderBatchResult{ID: raw, Error: err.Error()})
+			continue
+		}
+		m.auditAdmin(req, "trade:order:batch-delete", fmt.Sprintf(`{"type":"order","id":"%s"}`, raw), "批量删除已关闭订单")
+		results = append(results, orderBatchResult{ID: raw, OK: true})
+	}
+	succeeded := 0
+	for _, r := range results {
+		if r.OK {
+			succeeded++
+		}
+	}
+	writeData(w, map[string]any{"items": results, "succeeded": succeeded, "failed": len(results) - succeeded})
+}
+
+func (m *Module) handleAdminDeleteOrder(w http.ResponseWriter, req *http.Request) {
+	id, err := pathID(req)
+	if err != nil || id <= 0 {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	if err := m.svc.AdminDeleteClosedOrder(req.Context(), id); err != nil {
+		writeTradeErr(w, err)
+		return
+	}
+	writeData(w, map[string]any{"deleted": true})
+}
+
 func (m *Module) handleAdminOrders(w http.ResponseWriter, req *http.Request) {
 	status := int16(-1)
 	if s := req.URL.Query().Get("status"); s != "" {
@@ -326,12 +383,26 @@ func (m *Module) handleAdminOrders(w http.ResponseWriter, req *http.Request) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	items, err := m.svc.AdminListOrders(req.Context(), status, limit)
+	offset, _ := strconv.Atoi(req.URL.Query().Get("offset"))
+	if offset < 0 {
+		offset = 0
+	}
+	regions := []string(nil)
+	subtree := false
+	if scope, ok := adminauth.ScopeFrom(req.Context()); ok && scope.Restricted {
+		regions = scope.Codes
+		subtree = scope.Subtree
+		if len(regions) == 0 {
+			writeData(w, map[string]any{"items": []contract.Order{}, "total": 0})
+			return
+		}
+	}
+	items, total, err := m.svc.AdminListOrders(req.Context(), status, limit, offset, regions, subtree)
 	if err != nil {
 		writeTradeErr(w, err)
 		return
 	}
-	writeData(w, map[string]any{"items": items})
+	writeData(w, map[string]any{"items": items, "total": total})
 }
 
 // auditNotify 支付回调审计（伪造/金额不符/乱序/重复必须留痕，p6 §1.3）。
@@ -370,17 +441,7 @@ func (m *Module) auditNotify(req *http.Request, res contract.NotifyResult, err e
 }
 
 func clientIP(req *http.Request) string {
-	if v := req.Header.Get("X-Forwarded-For"); v != "" {
-		if i := strings.IndexByte(v, ','); i > 0 {
-			return strings.TrimSpace(v[:i])
-		}
-		return strings.TrimSpace(v)
-	}
-	host, _, err := net.SplitHostPort(req.RemoteAddr)
-	if err != nil {
-		return req.RemoteAddr
-	}
-	return host
+	return netutil.ClientIP(req)
 }
 
 func (m *Module) auth(next http.HandlerFunc) http.HandlerFunc {

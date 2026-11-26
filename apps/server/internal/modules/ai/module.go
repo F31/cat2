@@ -650,6 +650,7 @@ func (m *Module) handleFeatures(w http.ResponseWriter, req *http.Request) {
 		contract.FlagPublish: m.Enabled(req.Context(), uid, contract.FlagPublish),
 		contract.FlagSearch:  m.Enabled(req.Context(), uid, contract.FlagSearch),
 		contract.FlagCS:      m.Enabled(req.Context(), uid, contract.FlagCS),
+		contract.FlagVoice:   m.Enabled(req.Context(), uid, contract.FlagVoice),
 	}})
 }
 

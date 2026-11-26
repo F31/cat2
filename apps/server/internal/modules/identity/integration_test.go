@@ -296,6 +296,68 @@ func TestIntegrationSMSLoginAndLock(t *testing.T) {
 	}
 }
 
+func TestIntegrationSMSRegisterMergesWithWeChat(t *testing.T) {
+	h := newHarness(t)
+	phone := randPhone()
+
+	// 1) 短信验证码注册，携带企业身份
+	status, env := h.do(http.MethodPost, "/api/mp/v1/auth/phone/code", "", map[string]string{"phone": phone})
+	if status != http.StatusOK || env.Code != 0 {
+		t.Fatalf("发送验证码失败: %d %+v", status, env)
+	}
+	status, env = h.do(http.MethodPost, "/api/mp/v1/auth/phone", "",
+		map[string]any{"phone": phone, "code": "123456", "identity_type": 2})
+	if status != http.StatusOK || env.Code != 0 {
+		t.Fatalf("短信注册失败: %d %+v", status, env)
+	}
+	var d loginData
+	if err := json.Unmarshal(env.Data, &d); err != nil {
+		t.Fatal(err)
+	}
+	if !d.New || d.Tokens.AccessToken == "" {
+		t.Fatalf("首次短信注册应为新用户并签发令牌: %+v", d)
+	}
+	var identityType int16
+	if err := h.pool.QueryRow(context.Background(),
+		`SELECT identity_type FROM idn_user WHERE id=$1`, d.UserID).Scan(&identityType); err != nil {
+		t.Fatalf("查询身份失败: %v", err)
+	}
+	if identityType != 2 {
+		t.Fatalf("identity_type 应为 2（组织），实际 %d", identityType)
+	}
+
+	// 2) 60s 内重复请求验证码 → 010006（去重，不重复计费）
+	status, env = h.do(http.MethodPost, "/api/mp/v1/auth/phone/code", "", map[string]string{"phone": phone})
+	if status != http.StatusTooManyRequests || env.Code != 10006 {
+		t.Fatalf("重复请求验证码应 429/010006: %d %+v", status, env)
+	}
+
+	// 3) 同号微信一键登录 → 合并到同一账号并绑定 openid
+	status, env = h.do(http.MethodPost, "/api/mp/v1/auth/wechat", "",
+		map[string]string{"code": "wx-merge", "phone_code": phone})
+	if status != http.StatusOK || env.Code != 0 {
+		t.Fatalf("同号微信登录失败: %d %+v", status, env)
+	}
+	var d2 loginData
+	if err := json.Unmarshal(env.Data, &d2); err != nil {
+		t.Fatal(err)
+	}
+	if d2.New {
+		t.Fatal("同号微信登录不应新建账号")
+	}
+	if d2.UserID != d.UserID {
+		t.Fatalf("应合并到同一账号: sms=%d wechat=%d", d.UserID, d2.UserID)
+	}
+	var openid string
+	if err := h.pool.QueryRow(context.Background(),
+		`SELECT COALESCE(wechat_openid,'') FROM idn_user WHERE id=$1`, d.UserID).Scan(&openid); err != nil {
+		t.Fatalf("查询 openid 失败: %v", err)
+	}
+	if openid != "openid-wx-merge" {
+		t.Fatalf("应绑定微信 openid，实际 %q", openid)
+	}
+}
+
 func TestIntegrationDeactivatePublishesEvent(t *testing.T) {
 	h := newHarness(t)
 	phone := randPhone()

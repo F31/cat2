@@ -19,6 +19,7 @@ import (
 	"catcube/internal/modules/msg/contract"
 	"catcube/internal/modules/msg/internal/domain"
 	"catcube/internal/modules/msg/internal/infra"
+	idcontract "catcube/internal/modules/identity/contract"
 	"catcube/internal/shared/entityref"
 	"catcube/pkg/ids"
 )
@@ -29,6 +30,7 @@ type Repo interface {
 	AddMember(ctx context.Context, q infra.Querier, sessionID, userID int64, role int16) error
 	IsMember(ctx context.Context, q infra.Querier, sessionID, userID int64) (bool, error)
 	ListSessions(ctx context.Context, userID int64) ([]infra.SessionRow, error)
+	UnreadTotal(ctx context.Context, userID int64) (int, error)
 	LockSession(ctx context.Context, tx db.Tx, sessionID int64) (int64, error)
 	InsertMessage(ctx context.Context, tx db.Tx, m infra.MessageRow) error
 	BumpSession(ctx context.Context, tx db.Tx, sessionID, seq int64) error
@@ -71,6 +73,7 @@ type Options struct {
 	Resolver       *entityref.Registry
 	Storage        Storage
 	MemberResolver contract.SessionMemberResolver
+	Identity       idcontract.Facade
 	// RetentionDays 聊天留存天数（默认 180=6 个月，超管经 SettingsSchema 可配，p0 #2/D8）。
 	RetentionDays func(ctx context.Context) int
 }
@@ -84,12 +87,14 @@ type Service struct {
 	resolver       *entityref.Registry
 	storage        Storage
 	memberResolver contract.SessionMemberResolver
+	identity       idcontract.Facade
 	retentionDays  func(ctx context.Context) int
 }
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, policy: o.Policy,
-		memberResolver: o.MemberResolver, storage: o.Storage, retentionDays: o.RetentionDays}
+		memberResolver: o.MemberResolver, storage: o.Storage, retentionDays: o.RetentionDays,
+		identity: o.Identity}
 }
 
 // retentionDaysDefault 聊天留存默认 180 天（6 个月，p0 #2/D8）。
@@ -150,6 +155,11 @@ func (s *Service) EnsureSession(ctx context.Context, userID int64, targetRef str
 		Session: contract.Session{ID: sid, Kind: contract.KindDM, Peer: s.peer(ctx, peerID)},
 		Created: created,
 	}, nil
+}
+
+// UnreadTotal 全部会话未读总数（轻量角标轮询）。
+func (s *Service) UnreadTotal(ctx context.Context, userID int64) (int, error) {
+	return s.repo.UnreadTotal(ctx, userID)
 }
 
 // Sessions 我的会话列表。
@@ -325,17 +335,31 @@ func (s *Service) Send(ctx context.Context, userID, sessionID int64, msgType int
 			return err
 		}
 		if s.bus != nil {
-			return s.bus.Publish(ctx, tx, contract.NewMessageSent(ids.New().String(), contract.MessageSentPayload{
-				MessageID: m.ID, SessionID: sessionID, SessionKind: contract.KindDM,
-				SenderID: userID, MsgType: msgType, Seq: m.Seq, Content: content,
-			}))
+			members, err := s.repo.ListMembers(ctx, sessionID)
+			if err != nil {
+				slog.Warn("msg 通知成员查询失败", "session", sessionID, "err", err)
+			} else {
+				senderName := s.displayName(ctx, userID)
+				for _, uid := range members {
+					if uid == userID {
+						continue
+					}
+					if err := s.bus.Publish(ctx, tx, contract.NewMessageSent(ids.New().String(), contract.MessageSentPayload{
+						MessageID: m.ID, SessionID: sessionID, SessionKind: contract.KindDM,
+						SenderID: userID, SenderName: senderName, ReceiverID: uid,
+						MsgType: msgType, Seq: m.Seq, Content: content,
+					})); err != nil {
+						return err
+					}
+				}
+			}
 		}
 		return nil
 	})
 	if err != nil {
 		return contract.Message{}, err
 	}
-	return toMessage(m), nil
+	return s.toMessage(ctx, m), nil
 }
 
 // Sync 增量拉取（cursor=已拉取最大 seq；非成员拒绝）。
@@ -363,7 +387,7 @@ func (s *Service) Sync(ctx context.Context, userID, sessionID, cursor int64, lim
 	items := make([]contract.Message, 0, len(rows))
 	next := cursor
 	for _, r := range rows {
-		items = append(items, toMessage(r))
+		items = append(items, s.toMessage(ctx, r))
 		next = r.Seq
 	}
 	return contract.SyncResult{Items: items, NextCursor: next, HasMore: hasMore}, nil
@@ -472,18 +496,35 @@ func (s *Service) uploadPartition(ctx context.Context, name string) error {
 // ---- 内部 ----
 
 func (s *Service) peer(ctx context.Context, userID int64) *contract.Peer {
-	p := &contract.Peer{UserID: userID}
+	p := &contract.Peer{UserID: userID, Title: s.displayName(ctx, userID)}
 	if s.resolver != nil {
 		if info, err := s.resolver.Resolve(ctx, entityref.Ref{Type: "user", ID: userID}); err == nil {
-			p.Title, p.Cover = info.Title, info.Cover
+			p.Cover = info.Cover
 		}
 	}
 	return p
 }
 
-func toMessage(m infra.MessageRow) contract.Message {
-	return contract.Message{ID: m.ID, SessionID: m.SessionID, Seq: m.Seq, SenderID: m.SenderID,
+// displayName 优先名片姓名，其次账号昵称，避免消息列表只显示用户 ID。
+func (s *Service) displayName(ctx context.Context, userID int64) string {
+	if s.resolver != nil {
+		if info, err := s.resolver.Resolve(ctx, entityref.Ref{Type: "user", ID: userID}); err == nil && strings.TrimSpace(info.Title) != "" {
+			return strings.TrimSpace(info.Title)
+		}
+	}
+	if s.identity != nil {
+		if b, err := s.identity.UserBrief(ctx, userID); err == nil {
+			return strings.TrimSpace(b.Nickname)
+		}
+	}
+	return ""
+}
+
+func (s *Service) toMessage(ctx context.Context, m infra.MessageRow) contract.Message {
+	out := contract.Message{ID: m.ID, SessionID: m.SessionID, Seq: m.Seq, SenderID: m.SenderID,
 		MsgType: m.MsgType, Content: m.Content, CreatedAt: m.CreatedAt}
+	out.SenderName = s.displayName(ctx, m.SenderID)
+	return out
 }
 
 func parseUserRef(ref string) (int64, error) {

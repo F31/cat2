@@ -113,6 +113,7 @@ CREATE TABLE IF NOT EXISTS chn_commission (
 	created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_chn_commission_operator ON chn_commission(operator_id, month);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_chn_commission_order ON chn_commission(order_id);
 
 CREATE TABLE IF NOT EXISTS chn_settlement (
 	id bigint PRIMARY KEY,

@@ -27,7 +27,9 @@ const FALLBACK: AdminMenu[] = [
   { key: 'system.users', label: '用户管理', path: '/users', module: 'identity', group: 'system', group_label: '系统管理', group_order: 6, order: 1 },
   { key: 'system.roles', label: '角色管理', path: '/roles', module: 'ops', group: 'system', group_label: '系统管理', group_order: 6, order: 2 },
   { key: 'system.settings', label: '系统设置', path: '/system-settings', module: 'ops', group: 'system', group_label: '系统管理', group_order: 6, order: 3 },
+  { key: 'system.feedback', label: '用户反馈', path: '/feedback', module: 'ops', group: 'system', group_label: '系统管理', group_order: 6, order: 8 },
   { key: 'system.sms', label: '短信网关', path: '/sms-settings', module: 'ops', group: 'system', group_label: '系统管理', group_order: 6, order: 4 },
+  { key: 'system.ocr', label: 'OCR 接入', path: '/ocr-settings', module: 'ops', group: 'system', group_label: '系统管理', group_order: 6, order: 6 },
   { key: 'system.aiGateway', label: 'AI 网关', path: '/ai-gateway-settings', module: 'ops', group: 'system', group_label: '系统管理', group_order: 6, order: 5 },
   { key: 'system.audits', label: '日志审计', path: '/audits', module: 'ops', group: 'system', group_label: '系统管理', group_order: 6, order: 4 },
   { key: 'system.flags', label: '特性开关', path: '/feature-flags', module: 'ops', group: 'system', group_label: '系统管理', group_order: 6, order: 5 },
@@ -199,7 +201,7 @@ export default function AdminLayout() {
   ]
 
   return (
-    <Layout style={{ minHeight: '100vh' }}>
+    <Layout style={{ height: '100vh', overflow: 'hidden' }}>
       <Header
         style={{
           background: token.colorBgContainer,
@@ -246,7 +248,7 @@ export default function AdminLayout() {
           </Button>
         </Dropdown>
       </Header>
-      <Layout>
+      <Layout style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
         {activeItem ? (
           <Sider theme="dark" width={220}>
             <Menu
@@ -262,7 +264,7 @@ export default function AdminLayout() {
             />
           </Sider>
         ) : null}
-        <Content style={{ margin: 16, overflow: 'auto' }}>
+        <Content style={{ padding: 16, minHeight: 0, minWidth: 0, overflow: 'auto' }}>
           <Outlet />
         </Content>
       </Layout>

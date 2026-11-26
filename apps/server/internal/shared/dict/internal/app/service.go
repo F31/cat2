@@ -14,6 +14,7 @@ import (
 type Repo interface {
 	Options(ctx context.Context, dimension string) ([]contract.Option, error)
 	Resolve(ctx context.Context, code string) (contract.Option, error)
+	UpdateOption(ctx context.Context, code, label string, sort int, enabled bool) error
 	SubjectTypes(ctx context.Context) ([]contract.SubjectType, error)
 	FieldDefs(ctx context.Context) ([]contract.FieldDef, error)
 	// FieldTemplateFields 返回模板字段声明原始 JSON（[{field,required,sort}]），无模板返回 nil。
@@ -43,6 +44,10 @@ func (s *Service) Options(ctx context.Context, dimension string) ([]contract.Opt
 
 func (s *Service) Resolve(ctx context.Context, code string) (contract.Option, error) {
 	return s.repo.Resolve(ctx, code)
+}
+
+func (s *Service) UpdateOption(ctx context.Context, code, label string, sort int, enabled bool) error {
+	return s.repo.UpdateOption(ctx, code, label, sort, enabled)
 }
 
 func (s *Service) SubjectTypes(ctx context.Context) ([]contract.SubjectType, error) {

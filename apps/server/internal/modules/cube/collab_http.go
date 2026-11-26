@@ -11,6 +11,7 @@ import (
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/obs"
 	"catcube/internal/modules/cube/contract"
+	"catcube/internal/modules/cube/internal/domain"
 	tradecontract "catcube/internal/modules/trade/contract"
 	"fmt"
 )
@@ -99,8 +100,23 @@ func (m *Module) handleCreateProject(w http.ResponseWriter, req *http.Request) {
 	writeData(w, p)
 }
 
+func (m *Module) requireCubeMember(ctx context.Context, cubeID, userID int64) error {
+	role, err := m.svc.RoleOf(ctx, cubeID, userID)
+	if err != nil {
+		return err
+	}
+	if role == contract.RoleNone {
+		return domain.ErrNoPermission
+	}
+	return nil
+}
+
 func (m *Module) handleListProjects(w http.ResponseWriter, req *http.Request) {
 	cubeID := cubePathID(req, "id")
+	if err := m.requireCubeMember(req.Context(), cubeID, userIDFrom(req.Context())); err != nil {
+		writeCubeErr(w, err)
+		return
+	}
 	typ := int16(0)
 	if v := req.URL.Query().Get("type"); v != "" {
 		typ = int16(atof(v))
@@ -185,11 +201,16 @@ func (m *Module) handleCreateTask(w http.ResponseWriter, req *http.Request) {
 }
 
 func (m *Module) handleListTasks(w http.ResponseWriter, req *http.Request) {
+	cubeID := cubePathID(req, "id")
+	if err := m.requireCubeMember(req.Context(), cubeID, userIDFrom(req.Context())); err != nil {
+		writeCubeErr(w, err)
+		return
+	}
 	projectID := int64(0)
 	if v := req.URL.Query().Get("project_id"); v != "" {
 		projectID = int64(atof(v))
 	}
-	items, err := m.svc.ListTasks(req.Context(), cubePathID(req, "id"), projectID)
+	items, err := m.svc.ListTasks(req.Context(), cubeID, projectID)
 	if err != nil {
 		writeCubeErr(w, err)
 		return
@@ -269,11 +290,16 @@ func (m *Module) handleSubmitReport(w http.ResponseWriter, req *http.Request) {
 }
 
 func (m *Module) handleListReports(w http.ResponseWriter, req *http.Request) {
+	cubeID := cubePathID(req, "id")
+	if err := m.requireCubeMember(req.Context(), cubeID, userIDFrom(req.Context())); err != nil {
+		writeCubeErr(w, err)
+		return
+	}
 	projectID := int64(0)
 	if v := req.URL.Query().Get("project_id"); v != "" {
 		projectID = int64(atof(v))
 	}
-	items, err := m.svc.ListReports(req.Context(), cubePathID(req, "id"), projectID)
+	items, err := m.svc.ListReports(req.Context(), cubeID, projectID)
 	if err != nil {
 		writeCubeErr(w, err)
 		return

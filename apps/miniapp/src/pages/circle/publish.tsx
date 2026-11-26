@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { fontClass } from '../../services/font'
+import { useEffect, useState } from 'react'
 import Taro, { useRouter } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
 import FormField from '../../components/FormField'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
+import { getToken } from '../../utils/token'
 
 // 圈内发布：需求（标题≤30/内容≤500/有效期/可见范围普通仅本圈、会员全平台）或动态/公告。
 export default function CirclePublish() {
@@ -16,6 +18,12 @@ export default function CirclePublish() {
   const [scope, setScope] = useState(1)
   const [announcement, setAnnouncement] = useState(false)
   const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    if (!getToken()) {
+      void Taro.redirectTo({ url: '/pages/auth/enter' })
+    }
+  }, [])
 
   const submit = async () => {
     setSaving(true)
@@ -44,7 +52,7 @@ export default function CirclePublish() {
   }
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <View className="tabs">
         <Text className={tab === 'demand' ? 'tabs__item tabs__item--active' : 'tabs__item'} onClick={() => setTab('demand')}>
           需求
@@ -57,7 +65,7 @@ export default function CirclePublish() {
       {tab === 'demand' ? (
         <>
           <FormField label="标题（≤30 字）" required value={title} onChange={setTitle} />
-          <FormField label="内容（≤500 字）" required value={content} onChange={setContent} />
+          <FormField label="内容（≤500 字）" required value={content} onChange={setContent} multiline maxLength={500} placeholder="请输入需求内容" />
           <View className="tabs">
             <Text className={scope === 1 ? 'tabs__item tabs__item--active' : 'tabs__item'} onClick={() => setScope(1)}>
               仅本圈
@@ -69,7 +77,7 @@ export default function CirclePublish() {
         </>
       ) : (
         <>
-          <FormField label="内容" required value={content} onChange={setContent} />
+          <FormField label="内容" required value={content} onChange={setContent} multiline maxLength={500} placeholder="请输入动态内容" />
           {isOwner ? (
             <View className="agreement" onClick={() => setAnnouncement(!announcement)}>
               <Text className={announcement ? 'checkbox checkbox--on' : 'checkbox'}>{announcement ? '✓' : ''}</Text>

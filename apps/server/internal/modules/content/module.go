@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"catcube/internal/kernel/adminauth"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -73,12 +74,23 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/contents/{id}/signup", Handler: m.auth(m.handleSignupState)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/contents/{id}/submit", Handler: m.auth(m.handleSubmit)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/contents/{id}", Handler: m.handleGet},
+		module.Route{Method: http.MethodPut, Path: "/api/mp/v1/contents/{id}", Handler: m.auth(m.handleUpdate)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/contents/{id}/close", Handler: m.auth(m.handleClose)},
+		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/contents/{id}/restore", Handler: m.auth(m.handleRestore)},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/contents", Handler: m.auth(m.handleAdminList), Admin: true, Perm: "content:moderation:decide"},
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/products", Handler: m.auth(m.handleAdminCreateProduct), Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/batch", Handler: m.auth(m.handleAdminBatch), Admin: true, Perm: "content:moderation:decide"},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/contents/{id}", Handler: m.auth(m.handleAdminGet), Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/contents/{id}/previous", Handler: m.auth(m.handleAdminPrevious), Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/contents/{id}/signups", Handler: m.auth(m.handleAdminSignups), Admin: true, Perm: "content:moderation:decide"},
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/review", Handler: m.auth(m.handleAdminReview), Admin: true, Perm: "content:moderation:decide"},
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/takedown", Handler: m.auth(m.handleAdminTakedown), Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/restore", Handler: m.auth(m.handleAdminRestore), Admin: true, Perm: "content:restore:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/restore/request", Handler: m.auth(m.handleAdminRequestRestore), Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/restore/reject", Handler: m.auth(m.handleAdminRejectRestore), Admin: true, Perm: "content:restore:decide"},
+		module.Route{Method: http.MethodDelete, Path: "/api/admin/v1/contents/{id}", Handler: m.auth(m.handleAdminDelete), Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodDelete, Path: "/api/admin/v1/contents/{id}/purge", Handler: m.auth(m.handleAdminPurge), Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/undelete", Handler: m.auth(m.handleAdminUndelete), Admin: true, Perm: "content:moderation:decide"},
 	)
 	if m.deps.EntityRegistry != nil {
 		for _, k := range []string{contentcontract.KindProject, contentcontract.KindProduct, contentcontract.KindMeeting, contentcontract.KindEvent} {
@@ -93,6 +105,8 @@ func (m *Module) Register(r *module.Registry) error {
 	r.AuditPoints = append(r.AuditPoints,
 		audit.Point{Action: "content:review", Path: "/api/admin/v1/contents/{id}/review", Required: true, LogFailed: true, Module: "content"},
 		audit.Point{Action: "content:takedown", Path: "/api/admin/v1/contents/{id}/takedown", Required: true, LogFailed: true, Module: "content"},
+		audit.Point{Action: "content:restore", Path: "/api/admin/v1/contents/{id}/restore", Required: true, LogFailed: true, Module: "content"},
+		audit.Point{Action: "content:batch", Path: "/api/admin/v1/contents/batch", Required: true, LogFailed: true, Module: "content"},
 	)
 	return nil
 }
@@ -104,6 +118,10 @@ func (m *Module) Facade() contentcontract.Facade { return m }
 
 func (m *Module) Publish(ctx context.Context, userID int64, in contentcontract.PublishInput) (contentcontract.Item, error) {
 	return m.svc.Publish(ctx, userID, in)
+}
+
+func (m *Module) Update(ctx context.Context, userID, itemID int64, in contentcontract.PublishInput) (contentcontract.Item, error) {
+	return m.svc.Update(ctx, userID, itemID, in)
 }
 func (m *Module) Submit(ctx context.Context, userID, itemID int64) (contentcontract.Item, error) {
 	return m.svc.Submit(ctx, userID, itemID)
@@ -219,6 +237,26 @@ func (m *Module) handlePublish(w http.ResponseWriter, req *http.Request) {
 	writeData(w, item)
 }
 
+// handleUpdate 本人修改内容；已展示内容会回到审核中（需后台重新审核）。
+func (m *Module) handleUpdate(w http.ResponseWriter, req *http.Request) {
+	id, err := pathID(req)
+	if err != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	var in contentcontract.PublishInput
+	if err := json.NewDecoder(req.Body).Decode(&in); err != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	item, err := m.svc.Update(req.Context(), userIDFrom(req.Context()), id, in)
+	if err != nil {
+		writeContentErr(w, err)
+		return
+	}
+	writeData(w, item)
+}
+
 func (m *Module) handleSubmit(w http.ResponseWriter, req *http.Request) {
 	id, err := pathID(req)
 	if err != nil {
@@ -247,7 +285,82 @@ func (m *Module) handleClose(w http.ResponseWriter, req *http.Request) {
 	writeData(w, item)
 }
 
+func (m *Module) handleRestore(w http.ResponseWriter, req *http.Request) {
+	id, err := pathID(req)
+	if err != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	item, err := m.svc.RestoreRevision(req.Context(), userIDFrom(req.Context()), id)
+	if err != nil {
+		writeContentErr(w, err)
+		return
+	}
+	writeData(w, item)
+}
+
 // ---- 后台管理（RBAC 细化在 p4）----
+
+type batchItemResult struct {
+	ID    string `json:"id"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+}
+
+// handleAdminBatch 批量审核/下架/移入回收站：逐项返回结果，单条失败不影响其他条目。
+func (m *Module) handleAdminBatch(w http.ResponseWriter, req *http.Request) {
+	var body struct {
+		IDs     []string `json:"ids"`
+		Action  string   `json:"action"`
+		Approve bool     `json:"approve"`
+		Reason  string   `json:"reason"`
+	}
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil || len(body.IDs) == 0 || len(body.IDs) > 100 {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	if body.Action != "review" && body.Action != "takedown" && body.Action != "trash" {
+		writeErr(w, codeParamInvalid, "不支持的操作")
+		return
+	}
+	if body.Action == "takedown" && strings.TrimSpace(body.Reason) == "" {
+		writeErr(w, codeParamInvalid, "下架必须填写原因")
+		return
+	}
+	results := make([]batchItemResult, 0, len(body.IDs))
+	for _, raw := range body.IDs {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			results = append(results, batchItemResult{ID: raw, Error: "ID 无效"})
+			continue
+		}
+		switch body.Action {
+		case "review":
+			_, err = m.svc.AdminReview(req.Context(), id, body.Approve, body.Reason)
+		case "takedown":
+			_, err = m.svc.AdminTakedown(req.Context(), id, body.Reason)
+		case "trash":
+			err = m.svc.AdminTrash(req.Context(), id)
+		}
+		if err != nil {
+			results = append(results, batchItemResult{ID: raw, Error: err.Error()})
+			continue
+		}
+		action := "content:batch:" + body.Action
+		if body.Action == "review" && body.Approve {
+			action = "content:batch:approve"
+		}
+		m.auditAdmin(req, action, fmt.Sprintf(`{"id":"%s"}`, raw), "批量操作")
+		results = append(results, batchItemResult{ID: raw, OK: true})
+	}
+	succeeded := 0
+	for _, r := range results {
+		if r.OK {
+			succeeded++
+		}
+	}
+	writeData(w, map[string]any{"items": results, "succeeded": succeeded, "failed": len(results) - succeeded})
+}
 
 func (m *Module) handleAdminList(w http.ResponseWriter, req *http.Request) {
 	status := int16(-1)
@@ -260,12 +373,30 @@ func (m *Module) handleAdminList(w http.ResponseWriter, req *http.Request) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	items, err := m.svc.AdminList(req.Context(), req.URL.Query().Get("kind"), status, limit)
+	offset, _ := strconv.Atoi(req.URL.Query().Get("offset"))
+	if offset < 0 {
+		offset = 0
+	}
+	items, total, err := m.svc.AdminList(req.Context(), req.URL.Query().Get("kind"), status, limit, offset)
+	if req.URL.Query().Get("trashed") == "1" {
+		items, err = m.svc.AdminTrashList(req.Context(), req.URL.Query().Get("kind"), limit)
+		total = len(items)
+	}
 	if err != nil {
 		writeContentErr(w, err)
 		return
 	}
-	writeData(w, map[string]any{"items": items})
+	if scope, ok := adminauth.ScopeFrom(req.Context()); ok && scope.Restricted {
+		filtered := items[:0]
+		for _, it := range items {
+			if scope.Allowed(it.RegionCode) {
+				filtered = append(filtered, it)
+			}
+		}
+		items = filtered
+		total = len(items)
+	}
+	writeData(w, map[string]any{"items": items, "total": total})
 }
 
 func (m *Module) handleAdminCreateProduct(w http.ResponseWriter, req *http.Request) {
@@ -309,6 +440,105 @@ func (m *Module) handleAdminGet(w http.ResponseWriter, req *http.Request) {
 	writeData(w, item)
 }
 
+func (m *Module) handleAdminRequestRestore(w http.ResponseWriter, req *http.Request) {
+	id, err := pathID(req)
+	if err != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	item, err := m.svc.AdminRequestRestore(req.Context(), id)
+	if err != nil {
+		writeContentErr(w, err)
+		return
+	}
+	writeData(w, item)
+}
+
+func (m *Module) handleAdminRejectRestore(w http.ResponseWriter, req *http.Request) {
+	id, err := pathID(req)
+	if err != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	item, err := m.svc.AdminRejectRestore(req.Context(), id)
+	if err != nil {
+		writeContentErr(w, err)
+		return
+	}
+	m.auditAdmin(req, "content:restore:reject", fmt.Sprintf(`{"id":"%d"}`, id), "驳回恢复")
+	writeData(w, item)
+}
+
+func (m *Module) handleAdminDelete(w http.ResponseWriter, req *http.Request) {
+	id, err := pathID(req)
+	if err != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	if err := m.svc.AdminTrash(req.Context(), id); err != nil {
+		writeContentErr(w, err)
+		return
+	}
+	m.auditAdmin(req, "content:trash", fmt.Sprintf(`{"id":"%d"}`, id), "移入回收站")
+	writeData(w, map[string]any{"id": strconv.FormatInt(id, 10)})
+}
+
+func (m *Module) handleAdminPurge(w http.ResponseWriter, req *http.Request) {
+	id, err := pathID(req)
+	if err != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	if err := m.svc.AdminDelete(req.Context(), id); err != nil {
+		writeContentErr(w, err)
+		return
+	}
+	m.auditAdmin(req, "content:delete", fmt.Sprintf(`{"id":"%d"}`, id), "彻底删除")
+	writeData(w, map[string]any{"id": strconv.FormatInt(id, 10)})
+}
+
+func (m *Module) handleAdminUndelete(w http.ResponseWriter, req *http.Request) {
+	id, err := pathID(req)
+	if err != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	if err := m.svc.AdminUndelete(req.Context(), id); err != nil {
+		writeContentErr(w, err)
+		return
+	}
+	m.auditAdmin(req, "content:undelete", fmt.Sprintf(`{"id":"%d"}`, id), "恢复回收站")
+	writeData(w, map[string]any{"id": strconv.FormatInt(id, 10)})
+}
+
+func (m *Module) handleAdminSignups(w http.ResponseWriter, req *http.Request) {
+	id, err := pathID(req)
+	if err != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	items, err := m.svc.AdminSignupUsers(req.Context(), id)
+	if err != nil {
+		writeContentErr(w, err)
+		return
+	}
+	writeData(w, map[string]any{"items": items})
+}
+
+func (m *Module) handleAdminPrevious(w http.ResponseWriter, req *http.Request) {
+	id, err := pathID(req)
+	if err != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	prev, err := m.svc.AdminPrevious(req.Context(), id)
+	if err != nil {
+		writeContentErr(w, err)
+		return
+	}
+	writeData(w, prev)
+}
+
 func (m *Module) handleAdminReview(w http.ResponseWriter, req *http.Request) {
 	id, err := pathID(req)
 	if err != nil {
@@ -330,6 +560,25 @@ func (m *Module) handleAdminReview(w http.ResponseWriter, req *http.Request) {
 		action = "content:review:approve"
 	}
 	m.auditAdmin(req, action, fmt.Sprintf(`{"type":"content.%s","id":"%d"}`, item.Kind, item.ID), body.Reason)
+	writeData(w, item)
+}
+
+func (m *Module) handleAdminRestore(w http.ResponseWriter, req *http.Request) {
+	id, err := pathID(req)
+	if err != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	_ = json.NewDecoder(req.Body).Decode(&body)
+	item, err := m.svc.AdminRestore(req.Context(), id, body.Reason)
+	if err != nil {
+		writeContentErr(w, err)
+		return
+	}
+	m.auditAdmin(req, "content:restore", fmt.Sprintf(`{"type":"content.%s","id":"%d"}`, item.Kind, item.ID), body.Reason)
 	writeData(w, item)
 }
 
@@ -525,7 +774,8 @@ func writeContentErr(w http.ResponseWriter, err error) {
 		writeErr(w, codeNoPermission, "无权操作该内容")
 	case errors.Is(err, domain.ErrNotRealname):
 		writeErr(w, codeRealnameNeeded, "发布需先完成实名认证")
-	case errors.Is(err, domain.ErrTitleRequired), errors.Is(err, domain.ErrTitleTooLong):
+	case errors.Is(err, domain.ErrTitleRequired), errors.Is(err, domain.ErrTitleTooLong),
+		errors.Is(err, domain.ErrInvalidTime), errors.Is(err, domain.ErrInvalidCount):
 		writeErr(w, codeFieldInvalid, err.Error())
 	case errors.Is(err, domain.ErrKindUnknown):
 		writeErr(w, codeKindUnknown, "未知内容类型")

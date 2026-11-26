@@ -84,8 +84,8 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles", Handler: m.auth(m.handleCreate)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/from-content", Handler: m.auth(m.handleCreateFromContent)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/circles", Handler: m.auth(m.handleListMine)},
-		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/circles/discover", Handler: m.handleDiscover},
-		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/circles/{id}", Handler: m.handleDetail},
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/circles/discover", Handler: m.auth(m.handleDiscover)},
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/circles/{id}", Handler: m.auth(m.handleDetail)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/{id}/apply", Handler: m.auth(m.handleApply)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/{id}/invite", Handler: m.auth(m.handleInvite)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/{id}/invite/reset", Handler: m.auth(m.handleResetInvite)},
@@ -577,8 +577,10 @@ func (m *Module) adminFeeds(ctx context.Context, circleID int64) []map[string]an
 
 func (m *Module) adminMounts(ctx context.Context, circleID int64) []map[string]any {
 	rows, err := m.deps.Pool.Query(ctx, `
-		SELECT id, item_ref, mount_type, approval_status, status, created_at FROM cir_mount
-		WHERE circle_id=$1 AND status=0 ORDER BY created_at DESC LIMIT 50`, circleID)
+		SELECT m.id, m.item_ref, COALESCE(c.title,''), m.mount_type, m.approval_status, m.status, m.created_at
+		FROM cir_mount m
+		LEFT JOIN cnt_item c ON c.id::text = split_part(m.item_ref, ':', 2)
+		WHERE m.circle_id=$1 AND m.status=0 ORDER BY m.created_at DESC LIMIT 50`, circleID)
 	if err != nil {
 		return []map[string]any{}
 	}
@@ -586,11 +588,11 @@ func (m *Module) adminMounts(ctx context.Context, circleID int64) []map[string]a
 	out := []map[string]any{}
 	for rows.Next() {
 		var id int64
-		var ref string
+		var ref, title string
 		var mountType, approval, status int16
 		var created time.Time
-		if rows.Scan(&id, &ref, &mountType, &approval, &status, &created) == nil {
-			out = append(out, map[string]any{"id": strconv.FormatInt(id, 10), "item_ref": ref,
+		if rows.Scan(&id, &ref, &title, &mountType, &approval, &status, &created) == nil {
+			out = append(out, map[string]any{"id": strconv.FormatInt(id, 10), "item_ref": ref, "item_title": title,
 				"mount_type": mountType, "approval_status": approval, "status": status, "created_at": created.Unix()})
 		}
 	}
@@ -963,6 +965,14 @@ func (m *Module) handleMount(w http.ResponseWriter, req *http.Request) {
 		writeCircleErr(w, err)
 		return
 	}
+	if m.deps.Audit != nil {
+		_ = m.deps.Audit.Record(req.Context(), nil, audit.Entry{
+			ActorID: userIDFrom(req.Context()), ActorType: audit.ActorUser, Channel: "mp",
+			Action: "circle:mount:request", TargetRef: body.ItemRef,
+			Detail: map[string]any{"circle_id": strconv.FormatInt(pathID(req, "id"), 10), "direct": direct, "mount_id": mt.ID},
+			Result: audit.ResultOK, IP: audit.ClientIP(req), RequestID: audit.RequestIDOf(req.Context()),
+		})
+	}
 	writeData(w, map[string]any{"mount": mt, "direct": direct})
 }
 
@@ -992,6 +1002,17 @@ func (m *Module) handleDecideMount(w http.ResponseWriter, req *http.Request) {
 	if err := m.svc.DecideMount(req.Context(), pathID(req, "mid"), userIDFrom(req.Context()), body.Approve); err != nil {
 		writeCircleErr(w, err)
 		return
+	}
+	if m.deps.Audit != nil {
+		action := "circle:mount:reject"
+		if body.Approve {
+			action = "circle:mount:approve"
+		}
+		_ = m.deps.Audit.Record(req.Context(), nil, audit.Entry{
+			ActorID: userIDFrom(req.Context()), ActorType: audit.ActorUser, Channel: "mp", Action: action,
+			TargetRef: fmt.Sprintf(`{"type":"circle.mount","id":"%d"}`, pathID(req, "mid")),
+			Result:    audit.ResultOK, IP: audit.ClientIP(req), RequestID: audit.RequestIDOf(req.Context()),
+		})
 	}
 	writeData(w, map[string]any{"approved": body.Approve})
 }
@@ -1080,7 +1101,9 @@ func writeCircleErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		writeErr(w, codeNotFound, err.Error())
-	case errors.Is(err, domain.ErrNoPermission), errors.Is(err, domain.ErrNotRealname), errors.Is(err, domain.ErrEnded):
+	case errors.Is(err, domain.ErrNotRealname):
+		writeErr(w, codeNotRealname, err.Error())
+	case errors.Is(err, domain.ErrNoPermission), errors.Is(err, domain.ErrEnded):
 		writeErr(w, codeNoPermission, err.Error())
 	case errors.Is(err, domain.ErrDuration):
 		writeErr(w, codeDuration, err.Error())

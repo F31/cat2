@@ -1,10 +1,15 @@
-import { useState } from 'react'
+import { fontClass } from '../../services/font'
+import { useRef, useState } from 'react'
 import Taro, { useDidShow, useShareAppMessage } from '@tarojs/taro'
-import { View, Text, Button } from '@tarojs/components'
-import type { Card, Completion, Member } from '@catcube/api-client'
+import { View, Text, Button, Input } from '@tarojs/components'
+import type { Card, Completion, Member, Me } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
+import { consumeAuthBack } from '../../utils/authBack'
+import { getToken } from '../../utils/token'
 import StateView from '../../components/StateView'
+import NavBar from '../../components/NavBar'
+import { useRegionName } from '../../hooks/useRegionName'
 
 const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员', 3: '企业版' }
 
@@ -14,18 +19,43 @@ export default function Mine() {
   const [member, setMember] = useState<{ member: Member; active: boolean } | null>(null)
   const [completion, setCompletion] = useState<Completion | null>(null)
   const [userId, setUserId] = useState('')
+  const [me, setMe] = useState<Me | null>(null)
+  const [contactPhone, setContactPhone] = useState('')
+  const [editingNick, setEditingNick] = useState(false)
+  const [nickInput, setNickInput] = useState('')
+  const nickRef = useRef('')
+  const [savingNick, setSavingNick] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
+
+  // 历史数据里昵称/姓名被写成平台占位名，展示时视为「未设置」
+  const PLACEHOLDER_NAME = '猫平方用户'
+  const cardName = (card?.name ?? '').trim()
+  const displayName = cardName && cardName !== PLACEHOLDER_NAME ? cardName : ''
+  const nickName = (me?.nickname ?? '').trim()
+  const displayNick = nickName && nickName !== PLACEHOLDER_NAME ? nickName : ''
+  const phoneMasked = me?.phone_masked ?? ''
+  const maskPhone = (p: string) => p.replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2')
+  const phoneDisplay = contactPhone ? maskPhone(contactPhone) : phoneMasked
+  const regionName = useRegionName(card?.region_code)
 
   const load = async () => {
     setLoading(true)
     try {
       await ensureLogin()
-      const [c, m, comp, me] = await Promise.all([api.getMyCard(), api.myMembership(), api.getCompletion(), api.me()])
+      const [c, m, comp, info, phone] = await Promise.all([
+        api.getMyCard(),
+        api.myMembership(),
+        api.getCompletion(),
+        api.me(),
+        api.myContact().then((r) => r.phone || '').catch(() => ''),
+      ])
       setCard(c)
       setMember(m)
       setCompletion(comp)
-      setUserId(me.user_id)
+      setMe(info)
+      setContactPhone(phone)
+      setUserId(info.id)
       setError(false)
     } catch {
       setError(true)
@@ -34,15 +64,67 @@ export default function Mine() {
     }
   }
 
+  const startEditNick = () => {
+    nickRef.current = displayNick
+    setNickInput(displayNick)
+    setEditingNick(true)
+  }
+
+  // 双击顶部昵称进入编辑；单击不响应，避免误触。
+  const lastNickTap = useRef(0)
+  const onNickTap = () => {
+    const now = Date.now()
+    if (now - lastNickTap.current < 350) {
+      lastNickTap.current = 0
+      startEditNick()
+      return
+    }
+    lastNickTap.current = now
+  }
+
+  const saveNick = async (raw?: string) => {
+    if (savingNick) return
+    const value = (raw ?? nickRef.current ?? nickInput).trim()
+    if (!value) {
+      setEditingNick(false)
+      Taro.showToast({ title: '昵称不能为空', icon: 'none' })
+      return
+    }
+    if (Array.from(value).length > 20) {
+      Taro.showToast({ title: '昵称最多 20 个字符', icon: 'none' })
+      setEditingNick(false)
+      return
+    }
+    setSavingNick(true)
+    try {
+      const updated = await api.updateMe(value)
+      setMe((prev) => (prev ? { ...prev, ...updated } : updated))
+      setEditingNick(false)
+      Taro.showToast({ title: '昵称已更新', icon: 'success' })
+    } catch (e) {
+      setEditingNick(false)
+      Taro.showToast({ title: e instanceof Error ? e.message : '保存失败', icon: 'none' })
+    } finally {
+      setSavingNick(false)
+    }
+  }
+
   useDidShow(() => {
+    if (consumeAuthBack() && !getToken()) {
+      void Taro.switchTab({ url: '/pages/discover/index' }).catch(() => undefined)
+      return
+    }
     void load()
     void Taro.showShareMenu({ withShareTicket: true }).catch(() => undefined)
   })
 
-  useShareAppMessage(() => ({
-    title: card?.name ? `${card.name}的猫平方名片` : '猫平方名片',
-    path: userId ? `/pages/content/detail?ref=${encodeURIComponent(`user:${userId}`)}` : '/pages/discover/index',
-  }))
+  useShareAppMessage(() => {
+    const uid = card?.user_id || userId
+    return {
+      title: displayName ? `${displayName}的名片` : '猫平方名片',
+      path: uid ? `/pages/card/index?ref=${encodeURIComponent(`user:${uid}`)}` : '/pages/discover/index',
+    }
+  })
 
   const memberActive = member?.active ?? false
 
@@ -52,17 +134,69 @@ export default function Mine() {
   }
 
   return (
-    <View className="page">
+    <>
+      <NavBar
+        title="我的"
+        actions={[{ label: '设置', onClick: () => Taro.navigateTo({ url: '/pages/settings/index' }) }]}
+      />
+      <View className={`page ${fontClass()}`}>
       <StateView loading={loading} error={error} onRetry={() => void load()}>
         <View className="profile-head">
-          <Text className="profile-head__name">{card?.name || '未设置名称'}</Text>
-          <Text className="profile-head__sub">
-            {card?.region_code ? card.region_code : '未设置区域'}
-            {completion ? ` · 资料完成度 ${completion.tier}/3` : ''}
-          </Text>
-          <Button className="btn-secondary" size="mini" openType="share" style={{ marginTop: '16px' }}>
-            分享我的名片
-          </Button>
+          <View className="profile-head__top">
+            <View className="profile-head__avatar">
+              <Text>{(displayNick || displayName || '猫').slice(0, 1)}</Text>
+            </View>
+            <View className="profile-head__main">
+              {editingNick ? (
+                <View className="profile-head__nick-edit">
+                  <Input
+                    className="profile-head__input"
+                    value={nickInput}
+                    maxlength={20}
+                    focus
+                    placeholder="1–20 个字符"
+                    onInput={(e) => {
+                      nickRef.current = e.detail.value
+                      setNickInput(e.detail.value)
+                    }}
+                    onBlur={(e) => void saveNick((e.detail as { value?: string }).value)}
+                    onConfirm={(e) => void saveNick((e.detail as { value?: string }).value)}
+                  />
+                </View>
+              ) : (
+                <Text className="profile-head__name" onClick={onNickTap}>
+                  {displayNick || '设置昵称'}
+                </Text>
+              )}
+              <Text className="profile-head__sub">
+                {regionName || card?.region_code || '未设置区域'}
+                {completion ? ` · 资料完成度 ${completion.tier}/3` : ''}
+              </Text>
+            </View>
+          </View>
+
+          <View className="profile-head__rows">
+            <View className="profile-head__row">
+              <Text className="profile-head__label">手机号</Text>
+              <Text className="profile-head__value">{phoneDisplay || '未绑定'}</Text>
+            </View>
+            <View className="profile-head__row">
+              <Text className="profile-head__label">姓名</Text>
+              <Text className="profile-head__value">{displayName || '未设置'}</Text>
+            </View>
+          </View>
+
+          <View className="profile-head__actions">
+            <Text
+              className="profile-head__card-link"
+              onClick={() => Taro.navigateTo({ url: '/pages/card/mine' })}
+            >
+              我的名片 ›
+            </Text>
+            <Button className="profile-share" openType="share">
+              <Text className="profile-share__icon">↗</Text>
+            </Button>
+          </View>
         </View>
 
         <View className="member-card">
@@ -86,11 +220,8 @@ export default function Mine() {
 
         <Text className="menu-section__title">账号与认证</Text>
         <View className="menu">
-          <View className="menu__item" onClick={() => Taro.navigateTo({ url: '/pages/card/edit' })}>
-            <Text>完善资料 / 编辑名片</Text>
-          </View>
           <View className="menu__item" onClick={() => Taro.navigateTo({ url: '/pages/verify/index' })}>
-            <Text>实名认证</Text>
+            <Text>猫²认证</Text>
           </View>
           {memberActive && member?.member.level === 3 ? (
             <View className="menu__item" onClick={() => Taro.navigateTo({ url: '/pages/subaccounts/index' })}>
@@ -126,8 +257,8 @@ export default function Mine() {
 
         <Text className="menu-section__title">服务与设置</Text>
         <View className="menu">
-          <View className="menu__item" onClick={() => Taro.navigateTo({ url: '/pages/msg/notices' })}>
-            <Text>系统通知</Text>
+          <View className="menu__item" onClick={() => Taro.navigateTo({ url: '/pages/feedback/index' })}>
+            <Text>用户反馈</Text>
           </View>
           <View className="menu__item" onClick={() => Taro.navigateTo({ url: '/pages/support/index' })}>
             <Text>客服</Text>
@@ -140,6 +271,7 @@ export default function Mine() {
           </View>
         </View>
       </StateView>
-    </View>
+      </View>
+    </>
   )
 }

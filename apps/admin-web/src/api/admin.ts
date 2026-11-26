@@ -1,5 +1,5 @@
 import type { adminComponents } from '@catcube/api-client'
-import { getToken, setToken } from '../auth'
+import { getToken, setToken, clearToken } from '../auth'
 
 // DTO 由契约生成（contracts/openapi/admin.yaml → make gen），避免前后端漂移。
 type Schemas = adminComponents['schemas']
@@ -21,7 +21,7 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown, extra?: Record<string, string>): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, extra?: Record<string, string>, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...extra }
   const token = getToken()
   // 后台经 Nginx Basic Auth 时 Authorization 被占用，令牌走独立头；后端兼容两者
@@ -30,9 +30,19 @@ async function call<T>(method: string, path: string, body?: unknown, extra?: Rec
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   })
   const env = (await res.json()) as Envelope<T>
-  if (env.code !== 0) throw new ApiError(env.code, env.message)
+  if (env.code !== 0) {
+    // 登录态失效：任何后台接口返回 401 / code=2，直接回登录页，避免只弹错误。
+    if ((res.status === 401 || env.code === 2) && !path.startsWith('/auth/password')) {
+      clearToken()
+      if (window.location.pathname !== '/login') {
+        window.location.replace('/login')
+      }
+    }
+    throw new ApiError(env.code, env.message)
+  }
   return env.data as T
 }
 
@@ -42,8 +52,12 @@ export type AdminUser = Req<
 >
 
 export type AdminContent = Req<'ContentItem', 'id' | 'kind' | 'title' | 'status'> & {
+  pending_action?: string
   reject_reason?: string
+  created_at?: string
   owner_ref?: { type: string; id: string }
+  owner_name?: string
+  owner_phone?: string
   region_code?: string
 }
 
@@ -57,14 +71,34 @@ export interface AdminProductInput {
   fields?: Record<string, unknown>
 }
 
-export type AdminOrder = Req<'Order', 'id' | 'biz_type' | 'amount_fen' | 'status' | 'pay_expire_at'>
+export type AdminOrder = Req<'Order', 'id' | 'biz_type' | 'buyer_id' | 'amount_fen' | 'status' | 'pay_expire_at'>
 
 export type AdminMember = Req<'AdminMember', 'user_id' | 'level' | 'status' | 'started_at' | 'expires_at'>
+
+export interface FeedbackItem {
+  id: string
+  user_id: string
+  category: string
+  content: string
+  contact?: string
+  image_file_ids?: string[]
+  status: number
+  reply?: string
+  created_at: string
+  updated_at: string
+}
 
 export type ReviewTask = Req<
   'ReviewTask',
   'id' | 'source' | 'subject_type' | 'subject_id' | 'risk_level' | 'status' | 'sla_overdue'
-> & { reason?: string }
+> & { reason?: string; subject_title?: string }
+
+export interface ReviewDetail {
+  task: ReviewTask
+  text?: string
+  image_file_ids?: string[]
+  owner_id?: string
+}
 
 export type ReviewMetrics = Req<'SLAMetric', 'pending' | 'overdue' | 'avg_review_seconds'>
 
@@ -215,16 +249,22 @@ export const adminApi = {
     need_codes: string[]
     offer_codes: string[]
     core_strength: string
+    org_honor?: string
+    org_delivery?: string
+    company?: string
+    job_title?: string
+    association?: string
+    identity_tag?: string
     intro: string
   }) {
     return call<AdminCard>('PUT', `/admin/v1/users/${id}/card`, body)
   },
-  orgs(f: { q?: string; category?: string; status?: number; limit?: number } = {}) {
+  orgs(f: { q?: string; category?: string; status?: number; limit?: number } = {}, signal?: AbortSignal) {
     const qs = new URLSearchParams()
     Object.entries(f).forEach(([k, v]) => {
       if (v !== undefined && v !== null && v !== '') qs.set(k, String(v))
     })
-    return call<{ items: AdminOrg[]; total: number }>('GET', `/admin/v1/orgs?${qs.toString()}`)
+    return call<{ items: AdminOrg[]; total: number }>('GET', `/admin/v1/orgs?${qs.toString()}`, undefined, undefined, signal)
   },
   orgDetail(id: string) {
     return call<AdminOrgDetail>('GET', `/admin/v1/orgs/${id}`)
@@ -274,12 +314,21 @@ export const adminApi = {
     return URL.createObjectURL(await res.blob())
   },
 
-  users(params: { status?: number; q?: string; limit?: number } = {}) {
-    const qs = new URLSearchParams()
+  users(params: { status?: number; q?: string; limit?: number } = {}) {    const qs = new URLSearchParams()
     if (params.status !== undefined) qs.set('status', String(params.status))
     if (params.q) qs.set('q', params.q)
     qs.set('limit', String(params.limit ?? 100))
     return call<{ items: AdminUser[] }>('GET', `/admin/v1/users?${qs.toString()}`)
+  },
+  usersBrief(ids: string[]) {
+    return call<{ items: Array<AdminUser & { real_name?: string; phone_masked?: string }> }>(
+      'POST',
+      '/admin/v1/users/brief',
+      { ids },
+    )
+  },
+  userDetail(id: string) {
+    return call<AdminUser & { real_name?: string; phone_masked?: string }>('GET', `/admin/v1/users/${id}`)
   },
   banUser(id: string, reason: string) {
     return call<{ status: number }>('POST', `/admin/v1/users/${id}/ban`, { reason })
@@ -288,18 +337,34 @@ export const adminApi = {
     return call<{ status: number }>('POST', `/admin/v1/users/${id}/unban`)
   },
 
-  contents(params: { kind?: string; status?: number } = {}) {
+  contents(params: { kind?: string; status?: number; trashed?: boolean; page?: number; pageSize?: number } = {}) {
     const qs = new URLSearchParams()
     if (params.kind) qs.set('kind', params.kind)
     if (params.status !== undefined) qs.set('status', String(params.status))
-    qs.set('limit', '100')
-    return call<{ items: AdminContent[] }>('GET', `/admin/v1/contents?${qs.toString()}`)
+    if (params.trashed) qs.set('trashed', '1')
+    const size = params.pageSize ?? 100
+    qs.set('limit', String(size))
+    qs.set('offset', String(((params.page ?? 1) - 1) * size))
+    return call<{ items: AdminContent[]; total?: number }>('GET', `/admin/v1/contents?${qs.toString()}`)
   },
   contentDetail(id: string) {
     return call<AdminContent & { fields?: Record<string, unknown> }>('GET', `/admin/v1/contents/${id}`)
   },
+  contentPrevious(id: string) {
+    return call<{ title?: string; summary?: string; region_code?: string; fields?: Record<string, unknown> } | null>('GET', `/admin/v1/contents/${id}/previous`)
+  },
+  contentSignups(id: string) {
+    return call<{ items: Array<{ user_id: string; nickname?: string; signed_up_at: string }> }>('GET', `/admin/v1/contents/${id}/signups`)
+  },
   createProduct(body: AdminProductInput) {
     return call<AdminContent & { fields?: Record<string, unknown> }>('POST', '/admin/v1/products', body)
+  },
+  batchContents(ids: string[], action: 'review' | 'takedown' | 'trash', approve = false, reason = '') {
+    return call<{ items: Array<{ id: string; ok: boolean; error?: string }>; succeeded: number; failed: number }>(
+      'POST',
+      '/admin/v1/contents/batch',
+      { ids, action, approve, reason },
+    )
   },
   reviewContent(id: string, approve: boolean, reason: string) {
     return call<AdminContent>('POST', `/admin/v1/contents/${id}/review`, { approve, reason })
@@ -307,12 +372,42 @@ export const adminApi = {
   takedownContent(id: string, reason: string) {
     return call<{ id: string }>('POST', `/admin/v1/contents/${id}/takedown`, { reason })
   },
+  restoreContent(id: string, reason: string) {
+    return call<AdminContent>('POST', `/admin/v1/contents/${id}/restore`, { reason })
+  },
+  requestRestore(id: string) {
+    return call<AdminContent>('POST', `/admin/v1/contents/${id}/restore/request`, {})
+  },
+  rejectRestore(id: string) {
+    return call<AdminContent>('POST', `/admin/v1/contents/${id}/restore/reject`, {})
+  },
+  deleteContent(id: string) {
+    return call<{ id: string }>('DELETE', `/admin/v1/contents/${id}`)
+  },
+  purgeContent(id: string) {
+    return call<{ id: string }>('DELETE', `/admin/v1/contents/${id}/purge`)
+  },
+  undeleteContent(id: string) {
+    return call<{ id: string }>('POST', `/admin/v1/contents/${id}/undelete`, {})
+  },
 
-  orders(params: { status?: number } = {}) {
+  orders(params: { status?: number; page?: number; pageSize?: number } = {}) {
     const qs = new URLSearchParams()
     if (params.status !== undefined) qs.set('status', String(params.status))
-    qs.set('limit', '100')
-    return call<{ items: AdminOrder[] }>('GET', `/admin/v1/orders?${qs.toString()}`)
+    const size = params.pageSize ?? 100
+    qs.set('limit', String(size))
+    qs.set('offset', String(((params.page ?? 1) - 1) * size))
+    return call<{ items: AdminOrder[]; total?: number }>('GET', `/admin/v1/orders?${qs.toString()}`)
+  },
+  batchDeleteOrders(ids: string[]) {
+    return call<{ items: Array<{ id: string; ok: boolean; error?: string }>; succeeded: number; failed: number }>(
+      'POST',
+      '/admin/v1/orders/batch-delete',
+      { ids },
+    )
+  },
+  deleteOrder(id: string) {
+    return call<{ deleted: boolean }>('DELETE', `/admin/v1/orders/${id}`)
   },
 
   members(params: { level?: number; status?: number } = {}) {
@@ -323,8 +418,24 @@ export const adminApi = {
     return call<{ items: AdminMember[] }>('GET', `/admin/v1/members?${qs.toString()}`)
   },
 
-  reviewTasks() {
-    return call<{ items: ReviewTask[] }>('GET', '/admin/v1/review-tasks?limit=100')
+  reviewTasks(page = 1, pageSize = 20, filters: { source?: number; risk?: number; overdue?: boolean } = {}) {
+    const qs = new URLSearchParams()
+    qs.set('limit', String(pageSize))
+    qs.set('offset', String((page - 1) * pageSize))
+    if (filters.source) qs.set('source', String(filters.source))
+    if (filters.risk) qs.set('risk', String(filters.risk))
+    if (filters.overdue) qs.set('overdue', '1')
+    return call<{ items: ReviewTask[]; total?: number }>('GET', `/admin/v1/review-tasks?${qs.toString()}`)
+  },
+  reviewTaskDetail(id: string) {
+    return call<ReviewDetail>('GET', `/admin/v1/review-tasks/${id}`)
+  },
+  batchResolveReviews(ids: string[], confirmed: boolean, reason: string) {
+    return call<{ items: Array<{ id: string; ok: boolean; error?: string }>; succeeded: number; failed: number }>(
+      'POST',
+      '/admin/v1/review-tasks/batch-resolve',
+      { ids, confirmed, reason },
+    )
   },
   resolveReview(id: string, confirmed: boolean, reason: string) {
     return call<unknown>('POST', `/admin/v1/review-tasks/${id}/resolve`, { confirmed, reason })
@@ -347,6 +458,9 @@ export const adminApi = {
   dictOptions(dimension: string) {
     return call<DictOption[]>('GET', `/mp/v1/dict/options?dimension=${encodeURIComponent(dimension)}`)
   },
+  updateDictOption(code: string, body: { label: string; sort: number; enabled: boolean }) {
+    return call<{ saved: boolean }>('PUT', `/admin/v1/dict/options/${encodeURIComponent(code)}`, body)
+  },
   profileTemplates() {
     return call<{ items: ProfileTemplate[]; field_pool: FieldDef[] }>('GET', '/admin/v1/profile-templates')
   },
@@ -354,6 +468,9 @@ export const adminApi = {
   // ---- 认证审核（verify）----
   pendingCerts(reviewerType = 1) {
     return call<{ items: AdminCert[] }>('GET', `/admin/v1/certs/pending?reviewer_type=${reviewerType}&limit=100`)
+  },
+  adminCerts(certType = 0, status = -1) {
+    return call<{ items: AdminCert[] }>('GET', `/admin/v1/certs?type=${certType}&status=${status}&limit=200`)
   },
   reviewCert(id: string, pass: boolean, reason: string) {
     return call<{ reviewed: boolean }>('POST', `/admin/v1/certs/${id}/review`, { pass, reason })
@@ -416,7 +533,7 @@ export const adminApi = {
       members: Array<{ user_id: string; nickname: string; joined_via: number; joined_at: number }>
       demands: Array<{ id: string; author_id: string; author_name: string; title: string; content: string; status: number; created_at: number }>
       feeds: Array<{ id: string; author_id: string; author_name: string; text: string; is_announcement: boolean; status: number; created_at: number }>
-      mounts: Array<{ id: string; item_ref: string; mount_type: number; approval_status: number; status: number; created_at: number }>
+      mounts: Array<{ id: string; item_ref: string; item_title?: string; mount_type: number; approval_status: number; status: number; created_at: number }>
     }>('GET', `/admin/v1/circles/${id}`)
   },
   removeCircleContent(circleId: string, kind: 'demands' | 'feeds' | 'mounts', itemId: string, reason: string) {
@@ -554,6 +671,18 @@ export const adminApi = {
   downloadExport(id: string) {
     return call<{ url: string }>('GET', `/admin/v1/exports/${id}/download`)
   },
+  discoveryMetrics() {
+    return call<{
+      window_hours: number
+      impressions: number
+      unique_users: number
+      unique_refs: number
+      clicks: number
+      ctr: number
+      top_refs: Array<{ ref: string; count: number }>
+      buckets?: Array<{ bucket: number; impressions: number; users: number; clicks: number; ctr: number }>
+    }>('GET', '/admin/v1/discovery/metrics')
+  },
   dashboard() {
     return call<{ metrics: Record<string, number>; sections: Record<string, Record<string, number>> }>(
       'GET',
@@ -655,8 +784,7 @@ export const adminApi = {
     return call<{ ok: boolean }>('POST', `/admin/v1/channel/settlements/${id}/pay`, { voucher_ref: voucherRef })
   },
 
-  governanceUsers(f: {
-    q?: string
+  governanceUsers(f: {    q?: string
     phone?: string
     status?: string
     realname?: string
@@ -665,7 +793,7 @@ export const adminApi = {
     to?: string
     limit?: number
     offset?: number
-  }) {
+  }, signal?: AbortSignal) {
     const qs = new URLSearchParams()
     Object.entries(f).forEach(([k, v]) => {
       if (v !== undefined && v !== null && v !== '') qs.set(k, String(v))
@@ -685,7 +813,7 @@ export const adminApi = {
         member_level: number
         member_active: boolean
       }>
-    }>('GET', `/admin/v1/governance/users?${qs.toString()}`)
+    }>('GET', `/admin/v1/governance/users?${qs.toString()}`, undefined, undefined, signal)
   },
   restrictUser(id: string, days: number, reason: string) {
     return call<{ restricted: boolean; days: number }>('POST', `/admin/v1/users/${id}/restrict`, { days, reason })
@@ -712,12 +840,12 @@ export const adminApi = {
     })
   },
 
-  audits(f: { actor_id?: string; action?: string; result?: string; target_ref?: string; limit?: number }) {
+  audits(f: { actor_id?: string; action?: string; result?: string; target_ref?: string; limit?: number }, signal?: AbortSignal) {
     const qs = new URLSearchParams()
     Object.entries(f).forEach(([k, v]) => {
       if (v !== undefined && v !== null && v !== '') qs.set(k, String(v))
     })
-    return call<{ items: AuditEntry[] }>('GET', `/admin/v1/audits?${qs.toString()}`)
+    return call<{ items: AuditEntry[] }>('GET', `/admin/v1/audits?${qs.toString()}`, undefined, undefined, signal)
   },
   auditDetail(id: number) {
     return call<AuditEntry>('GET', `/admin/v1/audits/${id}`)
@@ -732,6 +860,45 @@ export const adminApi = {
   },
   setSetting(key: string, value: string) {
     return call<{ saved: boolean }>('PUT', `/admin/v1/settings/${key}`, { value })
+  },
+  testSMS(phone: string) {
+    return call<{ sent: boolean; provider_id?: string; template_id?: string; note?: string }>(
+      'POST',
+      '/admin/v1/sms/test',
+      { phone },
+    )
+  },
+  feedback(params?: { status?: string; category?: string; limit?: number }) {
+    const q = new URLSearchParams()
+    if (params?.status) q.set('status', params.status)
+    if (params?.category) q.set('category', params.category)
+    if (params?.limit) q.set('limit', String(params.limit))
+    const qs = q.toString()
+    return call<{ items: FeedbackItem[] }>('GET', `/admin/v1/feedback${qs ? `?${qs}` : ''}`)
+  },
+  createFeedback(body: {
+    user_id: string
+    category: string
+    content: string
+    contact?: string
+    status: number
+    reply?: string
+    image_file_ids?: string[]
+  }) {
+    return call<FeedbackItem>('POST', '/admin/v1/feedback', body)
+  },
+  updateFeedback(
+    id: string,
+    body: {
+      status: number
+      reply: string
+      category?: string
+      content?: string
+      contact?: string
+      image_file_ids?: string[]
+    },
+  ) {
+    return call<{ saved: boolean }>('PUT', `/admin/v1/feedback/${id}`, body)
   },
 
   featureFlags() {
@@ -826,6 +993,12 @@ export interface AdminCard {
   target_customers?: string
   target_channels?: string
   core_strength?: string
+  org_honor?: string
+  org_delivery?: string
+  company?: string
+  job_title?: string
+  association?: string
+  identity_tag?: string
   intro?: string
   profile_tier: number
   has_contact: boolean
@@ -836,9 +1009,10 @@ export interface RealnameDetail {
   user_id: string
   real_name: string
   id_card_no: string
-  material_file_ids?: number[]
+  material_file_ids?: string[]
   status: number
   submitted_at: string
+  extra?: Record<string, string>
 }
 
 export interface AdminOrg {
@@ -888,7 +1062,7 @@ export interface AdminCert {
   cert_type: number
   status: number
   reject_reason?: string
-  material_file_ids?: number[]
+  material_file_ids?: string[]
   extra?: Record<string, string>
   submitted_at: string
 }

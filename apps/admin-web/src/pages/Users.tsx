@@ -44,7 +44,7 @@ export default function Users() {
   const [selectedRoles, setSelectedRoles] = useState<string[]>([])
   const [isSuper, setIsSuper] = useState(false)
   const [rolesLoading, setRolesLoading] = useState(false)
-  const [editing, setEditing] = useState<{ id?: string; phone_masked?: string; realname_status?: number; card?: AdminCard | null } | null>(null)
+  const [editing, setEditing] = useState<{ id?: string; phone_masked?: string; realname_status?: number; card?: AdminCard | null; cardFailed?: boolean } | null>(null)
   const [regionTree, setRegionTree] = useState<TreeNode[]>([])
   const [industryTree, setIndustryTree] = useState<TreeNode[]>([])
   const [regionLabels, setRegionLabels] = useState<Map<string, string>>(new Map())
@@ -52,12 +52,13 @@ export default function Users() {
   const [userForm] = Form.useForm()
   const nav = useNavigate()
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true)
     try {
-      const res = await adminApi.governanceUsers({ ...filters, limit: 50 })
+      const res = await adminApi.governanceUsers({ ...filters, limit: 50 }, signal)
       setRows(res.items ?? [])
     } catch (e) {
+      if (e instanceof Error && e.name === 'AbortError') return
       message.error(errText(e))
     } finally {
       setLoading(false)
@@ -65,7 +66,12 @@ export default function Users() {
   }, [filters])
 
   useEffect(() => {
-    void load()
+    const c = new AbortController()
+    const t = setTimeout(() => void load(c.signal), 300)
+    return () => {
+      clearTimeout(t)
+      c.abort()
+    }
   }, [load])
 
   useEffect(() => {
@@ -139,10 +145,12 @@ export default function Users() {
 
   const openEdit = async (u: { id: string; nickname: string; identity_type: number; phone_masked?: string; realname_status: number; real_name?: string; region_code?: string; industry_codes?: string[] }) => {
     let card: AdminCard | null = null
+    let cardFailed = false
     try {
       card = await adminApi.adminCard(u.id)
     } catch {
-      /* 名片不存在时按账号资料回填 */
+      // 名片的读取失败与“名片不存在”必须区分：失败时绝不能以空字段回写，否则会清空既有资料。
+      cardFailed = true
     }
     let roles: string[] = []
     try {
@@ -151,7 +159,7 @@ export default function Users() {
     } catch {
       /* 无权限时保持空 */
     }
-    setEditing({ id: u.id, phone_masked: u.phone_masked, realname_status: u.realname_status, card })
+    setEditing({ id: u.id, phone_masked: u.phone_masked, realname_status: u.realname_status, card, cardFailed })
     userForm.setFieldsValue({
       nickname: u.nickname,
       phone: '',
@@ -199,19 +207,23 @@ export default function Users() {
         id = created.id
       }
       const card = editing?.card
-      try {
-        await adminApi.adminUpdateOrgCard(id, {
-          org_type_code: card?.org_type_code || (identityType === 2 ? 'company' : ''),
-          name: card?.name || realName || base.nickname,
-          region_code: regionCode,
-          industry_codes: industryCodes,
-          need_codes: card?.need_codes ?? [],
-          offer_codes: card?.offer_codes ?? [],
-          core_strength: card?.core_strength ?? '',
-          intro: card?.intro ?? '',
-        })
-      } catch (e) {
-        message.warning(`账号已保存，但区域/行业更新失败：${errText(e)}`)
+      if (editing?.cardFailed) {
+        message.warning('账号已保存；名片加载失败，本次未改动名片资料')
+      } else {
+        try {
+          await adminApi.adminUpdateOrgCard(id, {
+            org_type_code: card?.org_type_code || (identityType === 2 ? 'company' : ''),
+            name: card?.name || realName || base.nickname,
+            region_code: regionCode,
+            industry_codes: industryCodes,
+            need_codes: card?.need_codes ?? [],
+            offer_codes: card?.offer_codes ?? [],
+            core_strength: card?.core_strength ?? '',
+            intro: card?.intro ?? '',
+          })
+        } catch (e) {
+          message.warning(`账号已保存，但区域/行业更新失败：${errText(e)}`)
+        }
       }
       if (roleOptions.length > 0) {
         try {

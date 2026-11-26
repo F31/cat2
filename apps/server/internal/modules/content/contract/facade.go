@@ -34,19 +34,24 @@ type OwnerRef struct {
 
 // Item 内容信封 + 类型字段。
 type Item struct {
-	ID           int64               `json:"id,string"`
-	Kind         string              `json:"kind"`
-	OwnerRef     OwnerRef            `json:"owner_ref"`
-	Title        string              `json:"title"`
-	CoverFileID  int64               `json:"cover_file_id,string,omitempty"`
-	RegionCode   string              `json:"region_code,omitempty"`
-	TagSet       dictcontract.TagSet `json:"tagset"`
-	Status       int16               `json:"status"`
-	RejectReason string              `json:"reject_reason,omitempty"`
-	PublishedAt  *time.Time          `json:"published_at,omitempty"`
-	Fields       map[string]any      `json:"fields"`
-	MemberGate   []string            `json:"member_gate,omitempty"` // 因非会员被隐藏的字段
-	UnlockReason string              `json:"unlock_reason,omitempty"`
+	ID            int64               `json:"id,string"`
+	Kind          string              `json:"kind"`
+	OwnerRef      OwnerRef            `json:"owner_ref"`
+	OwnerName     string              `json:"owner_name,omitempty"`
+	OwnerPhone    string              `json:"owner_phone,omitempty"`
+	Title         string              `json:"title"`
+	Summary       string              `json:"summary,omitempty"`
+	CoverFileID   int64               `json:"cover_file_id,string,omitempty"`
+	RegionCode    string              `json:"region_code,omitempty"`
+	TagSet        dictcontract.TagSet `json:"tagset"`
+	Status        int16               `json:"status"`
+	PendingAction string              `json:"pending_action,omitempty"`
+	RejectReason  string              `json:"reject_reason,omitempty"`
+	PublishedAt   *time.Time          `json:"published_at,omitempty"`
+	CreatedAt     *time.Time          `json:"created_at,omitempty"`
+	Fields        map[string]any      `json:"fields"`
+	MemberGate    []string            `json:"member_gate,omitempty"` // 因非会员被隐藏的字段
+	UnlockReason  string              `json:"unlock_reason,omitempty"`
 }
 
 // PublishInput 发布入参（创建草稿；Fields 按 kind 字段 schema 校验）。
@@ -113,6 +118,8 @@ type SignupUser struct {
 // Facade content 对外接口。
 type Facade interface {
 	Publish(ctx context.Context, userID int64, in PublishInput) (Item, error)
+	// Update 本人修改内容（审核中/展示中）；已展示的修改会回到审核中。
+	Update(ctx context.Context, userID, itemID int64, in PublishInput) (Item, error)
 	Submit(ctx context.Context, userID, itemID int64) (Item, error)
 	Get(ctx context.Context, viewerID, itemID int64) (Item, error)
 	ListByOwner(ctx context.Context, ownerID int64, kind string) ([]Item, error)

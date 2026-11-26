@@ -11,6 +11,7 @@ import (
 
 	"catcube/internal/kernel/db"
 	"catcube/internal/modules/content/contract"
+	"catcube/internal/modules/content/internal/domain"
 	dictcontract "catcube/internal/shared/dict/contract"
 )
 
@@ -23,6 +24,10 @@ type Item struct {
 	Kind             string
 	OwnerRef         contract.OwnerRef
 	Title            string
+	Summary          string
+	SearchMeta       []byte
+	PendingAction    string
+	PrevSnapshot     []byte
 	CoverFileID      int64
 	RegionCode       string
 	TagSet           dictcontract.TagSet
@@ -31,6 +36,7 @@ type Item struct {
 	PublishedAt      *time.Time
 	Visibility       int16
 	SearchDocVersion int
+	DeletedAt        *time.Time
 }
 
 // Store content 仓储。
@@ -43,21 +49,21 @@ func (s *Store) InsertItem(ctx context.Context, tx db.Tx, it Item) error {
 	ts, _ := json.Marshal(it.TagSet)
 	_, err := tx.Exec(ctx, `
 		INSERT INTO cnt_item (id, kind, owner_type, owner_id, title, cover_file_id, region_code, tagset,
-			status, reject_reason, published_at, visibility, owner_space_id, search_doc_version, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,1,1,1,now(),now())`,
+			status, reject_reason, published_at, summary, visibility, owner_space_id, search_doc_version, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1,1,1,now(),now())`,
 		it.ID, it.Kind, it.OwnerRef.Type, it.OwnerRef.ID, it.Title, nullID(it.CoverFileID),
-		it.RegionCode, ts, it.Status, nullStr(it.RejectReason), it.PublishedAt)
+		it.RegionCode, ts, it.Status, nullStr(it.RejectReason), it.PublishedAt, nullStr(it.Summary))
 	return err
 }
 
-const itemCols = `id, kind, owner_type, owner_id, title, COALESCE(cover_file_id,0), COALESCE(region_code,''),
-	tagset, status, COALESCE(reject_reason,''), published_at, visibility, search_doc_version`
+const itemCols = `id, kind, owner_type, owner_id, title, COALESCE(summary,''), COALESCE(search_meta,'{}'::jsonb), COALESCE(pending_action,''), prev_snapshot, COALESCE(cover_file_id,0), COALESCE(region_code,''),
+	tagset, status, COALESCE(reject_reason,''), published_at, visibility, search_doc_version, deleted_at`
 
 func scanItem(row pgx.Row) (Item, error) {
 	var it Item
 	var ts []byte
-	err := row.Scan(&it.ID, &it.Kind, &it.OwnerRef.Type, &it.OwnerRef.ID, &it.Title, &it.CoverFileID,
-		&it.RegionCode, &ts, &it.Status, &it.RejectReason, &it.PublishedAt, &it.Visibility, &it.SearchDocVersion)
+	err := row.Scan(&it.ID, &it.Kind, &it.OwnerRef.Type, &it.OwnerRef.ID, &it.Title, &it.Summary, &it.SearchMeta, &it.PendingAction, &it.PrevSnapshot, &it.CoverFileID,
+		&it.RegionCode, &ts, &it.Status, &it.RejectReason, &it.PublishedAt, &it.Visibility, &it.SearchDocVersion, &it.DeletedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return it, ErrNotFound
 	}
@@ -220,11 +226,11 @@ func (s *Store) ListSignups(ctx context.Context, userID int64) ([]SignupRecord, 
 	return out, rows.Err()
 }
 
-// AdminList 后台内容列表（kind 空=全部；status<0=全部）。
-func (s *Store) AdminList(ctx context.Context, kind string, status int16, limit int) ([]Item, error) {
+// AdminTrashList 回收站列表。
+func (s *Store) AdminTrashList(ctx context.Context, kind string, limit int) ([]Item, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+itemCols+` FROM cnt_item
-		 WHERE ($1='' OR kind=$1) AND ($2 < 0 OR status=$2)
-		 ORDER BY created_at DESC, id DESC LIMIT $3`, kind, status, limit)
+		WHERE ($1='' OR kind=$1) AND deleted_at IS NOT NULL
+		ORDER BY deleted_at DESC LIMIT $2`, kind, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -240,6 +246,46 @@ func (s *Store) AdminList(ctx context.Context, kind string, status int16, limit 
 	return out, rows.Err()
 }
 
+// SetDeleted 移入/移出回收站。
+func (s *Store) SetDeleted(ctx context.Context, itemID int64, deleted bool) error {
+	if deleted {
+		_, err := s.pool.Exec(ctx, `UPDATE cnt_item SET deleted_at=now(), updated_at=now() WHERE id=$1`, itemID)
+		return err
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE cnt_item SET deleted_at=NULL, updated_at=now() WHERE id=$1`, itemID)
+	return err
+}
+
+// AdminList 后台内容列表（kind 空=全部；status<0=全部）。
+func (s *Store) AdminList(ctx context.Context, kind string, status int16, limit, offset int) ([]Item, int, error) {
+	return s.AdminListPage(ctx, kind, status, limit, offset)
+}
+
+// AdminListPage 后台列表分页：返回当前页与总数。
+func (s *Store) AdminListPage(ctx context.Context, kind string, status int16, limit, offset int) ([]Item, int, error) {
+	var total int
+	if err := s.pool.QueryRow(ctx, `SELECT count(1) FROM cnt_item
+		WHERE ($1='' OR kind=$1) AND ($2 < 0 OR status=$2) AND deleted_at IS NULL`, kind, status).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+itemCols+` FROM cnt_item
+		 WHERE ($1='' OR kind=$1) AND ($2 < 0 OR status=$2) AND deleted_at IS NULL
+		 ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4`, kind, status, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []Item
+	for rows.Next() {
+		it, err := scanItem(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, it)
+	}
+	return out, total, rows.Err()
+}
+
 // UpdateStatus 状态流转（含驳回原因/发布时间）。
 func (s *Store) UpdateStatus(ctx context.Context, tx db.Tx, id int64, status int16, reason string, publishedAt *time.Time) error {
 	_, err := tx.Exec(ctx, `
@@ -249,37 +295,96 @@ func (s *Store) UpdateStatus(ctx context.Context, tx db.Tx, id int64, status int
 	return err
 }
 
+// DeleteItem 物理删除内容信封（子表由调用方先删）。
+func (s *Store) DeleteItem(ctx context.Context, tx db.Tx, itemID int64) error {
+	_, err := tx.Exec(ctx, `DELETE FROM cnt_item WHERE id=$1`, itemID)
+	return err
+}
+
+// SetPendingAction 设置待审核动作。
+func (s *Store) SetPendingAction(ctx context.Context, itemID int64, action string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE cnt_item SET pending_action=$2, updated_at=now() WHERE id=$1`, itemID, action)
+	return err
+}
+
+// ClearPending 清除待审核动作与编辑前快照。
+func (s *Store) ClearPending(ctx context.Context, itemID int64) error {
+	_, err := s.pool.Exec(ctx, `UPDATE cnt_item SET pending_action='', prev_snapshot=NULL, updated_at=now() WHERE id=$1`, itemID)
+	return err
+}
+
+// UpdateItem 本人修改内容主体字段（状态迁移由调用方经 UpdateStatus 负责）。
+func (s *Store) UpdateItem(ctx context.Context, tx db.Tx, it Item) error {
+	ts, _ := json.Marshal(it.TagSet)
+	_, err := tx.Exec(ctx, `
+		UPDATE cnt_item SET title=$2, cover_file_id=$3, region_code=$4, tagset=$5, summary=$6,
+			pending_action=$7, prev_snapshot=$8, search_meta=$9,
+			version=version+1, updated_at=now()
+		WHERE id=$1`, it.ID, it.Title, nullID(it.CoverFileID), it.RegionCode, ts, nullStr(it.Summary), it.PendingAction, it.PrevSnapshot, it.SearchMeta)
+	return err
+}
+
+// DeleteSub 删除类型子表行（修改时先删后插，避免字段残留）。
+func (s *Store) DeleteSub(ctx context.Context, tx db.Tx, kind string, itemID int64) error {
+	var table string
+	switch kind {
+	case contract.KindProject:
+		table = "cnt_project"
+	case contract.KindProduct:
+		table = "cnt_product"
+	case contract.KindMeeting:
+		table = "cnt_meeting"
+	case contract.KindEvent:
+		table = "cnt_event"
+	default:
+		return domain.ErrKindUnknown
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE item_id=$1`, itemID)
+	return err
+}
+
 // SaveSub 写类型子表（按 kind 落类型化列；联系方式密文由服务层预置 contact_phone_enc）。
 func (s *Store) SaveSub(ctx context.Context, tx db.Tx, kind string, itemID int64, f map[string]any) error {
 	switch kind {
 	case contract.KindProject:
+		images, _ := json.Marshal(strs(f, "image_file_ids"))
 		_, err := tx.Exec(ctx, `
-			INSERT INTO cnt_project (item_id, amount_wan, stage, core_strength, key_points, intro, target_customers, target_channels, contact_phone_enc)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-			itemID, numF(f, "amount_wan"), text(f, "stage"), text(f, "core_strength"), text(f, "key_points"),
+			INSERT INTO cnt_project (item_id, project_type, cooperation_mode, budget_text, demander, undertaker,
+				image_file_ids, cooperation_demand, amount_wan, stage, core_strength, key_points, intro, target_customers, target_channels, contact_phone_enc)
+			VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+			itemID, text(f, "project_type"), text(f, "cooperation_mode"), text(f, "budget_text"),
+			text(f, "demander"), text(f, "undertaker"), images, text(f, "cooperation_demand"),
+			numF(f, "amount_wan"), text(f, "stage"), text(f, "core_strength"), text(f, "key_points"),
 			text(f, "intro"), text(f, "target_customers"), text(f, "target_channels"), bytes(f, "contact_phone_enc"))
 		return err
 	case contract.KindProduct:
 		carousel, _ := json.Marshal(strs(f, "carousel_file_ids"))
 		_, err := tx.Exec(ctx, `
-			INSERT INTO cnt_product (item_id, carousel_file_ids, target_customers, target_channels, core_strength, key_points, intro, contact_phone_enc, warehouse_status)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-			itemID, carousel, text(f, "target_customers"), text(f, "target_channels"), text(f, "core_strength"),
+			INSERT INTO cnt_product (item_id, category, brand, spec, unit_price_text, supply_cycle, carousel_file_ids,
+				application_scenario, agency_policy, target_customers, target_channels, core_strength, key_points, intro, contact_phone_enc, warehouse_status)
+			VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+			itemID, text(f, "category"), text(f, "brand"), text(f, "spec"), text(f, "unit_price_text"),
+			text(f, "supply_cycle"), carousel, text(f, "application_scenario"), text(f, "agency_policy"),
+			text(f, "target_customers"), text(f, "target_channels"), text(f, "core_strength"),
 			text(f, "key_points"), text(f, "intro"), bytes(f, "contact_phone_enc"), numI(f, "warehouse_status"))
 		return err
 	case contract.KindMeeting:
 		_, err := tx.Exec(ctx, `
-			INSERT INTO cnt_meeting (item_id, start_at, end_at, location, venue_point, participant_limit, signup_method, intro)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-			itemID, tm(f, "start_at"), tm(f, "end_at"), text(f, "location"), text(f, "venue_point"),
-			numI(f, "participant_limit"), text(f, "signup_method"), text(f, "intro"))
+			INSERT INTO cnt_meeting (item_id, theme, host, cover_file_id, start_at, end_at, location, venue_point,
+				participant_limit, signup_method, attendee_target, agenda, intro)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+			itemID, text(f, "theme"), text(f, "host"), numI(f, "cover_file_id"), tm(f, "start_at"), tm(f, "end_at"),
+			text(f, "location"), text(f, "venue_point"), numI(f, "participant_limit"), text(f, "signup_method"),
+			text(f, "attendee_target"), text(f, "agenda"), text(f, "intro"))
 		return err
 	case contract.KindEvent:
 		_, err := tx.Exec(ctx, `
-			INSERT INTO cnt_event (item_id, poster_file_id, start_at, end_at, location, participant_limit, participant_count, signup_method, intro)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-			itemID, numI(f, "poster_file_id"), tm(f, "start_at"), tm(f, "end_at"), text(f, "location"),
-			numI(f, "participant_limit"), numI(f, "participant_count"), text(f, "signup_method"), text(f, "intro"))
+			INSERT INTO cnt_event (item_id, event_type, host, poster_file_id, start_at, end_at, location,
+				participant_limit, participant_count, signup_method, ticketing_plan, intro)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+			itemID, text(f, "event_type"), text(f, "host"), numI(f, "poster_file_id"), tm(f, "start_at"), tm(f, "end_at"),
+			text(f, "location"), numI(f, "participant_limit"), numI(f, "participant_count"),
+			text(f, "signup_method"), text(f, "ticketing_plan"), text(f, "intro"))
 		return err
 	}
 	return errors.New("content: 未知 kind")
@@ -290,7 +395,9 @@ func (s *Store) GetSub(ctx context.Context, kind string, itemID int64) (map[stri
 	out := map[string]any{}
 	switch kind {
 	case contract.KindProject:
-		rows, err := s.pool.Query(ctx, `SELECT item_id, amount_wan, stage, core_strength, key_points, intro, target_customers, target_channels, contact_phone_enc FROM cnt_project WHERE item_id=$1`, itemID)
+		rows, err := s.pool.Query(ctx, `SELECT item_id, project_type, cooperation_mode, budget_text, demander, undertaker,
+			image_file_ids, cooperation_demand, amount_wan, stage, core_strength, key_points, intro, target_customers, target_channels, contact_phone_enc
+			FROM cnt_project WHERE item_id=$1`, itemID)
 		if err != nil {
 			return out, err
 		}
@@ -300,11 +407,23 @@ func (s *Store) GetSub(ctx context.Context, kind string, itemID int64) (map[stri
 		}
 		var itemID2 int64
 		var amount *float64
+		var projectType, cooperationMode, budgetText, demander, undertaker, cooperationDemand *string
+		var images []byte
 		var stage, core, kp, intro, tc, tch *string
 		var phone []byte
-		if err := rows.Scan(&itemID2, &amount, &stage, &core, &kp, &intro, &tc, &tch, &phone); err != nil {
+		if err := rows.Scan(&itemID2, &projectType, &cooperationMode, &budgetText, &demander, &undertaker,
+			&images, &cooperationDemand, &amount, &stage, &core, &kp, &intro, &tc, &tch, &phone); err != nil {
 			return out, err
 		}
+		var imageIDs []string
+		_ = json.Unmarshal(images, &imageIDs)
+		out["image_file_ids"] = imageIDs
+		putS(out, "project_type", projectType)
+		putS(out, "cooperation_mode", cooperationMode)
+		putS(out, "budget_text", budgetText)
+		putS(out, "demander", demander)
+		putS(out, "undertaker", undertaker)
+		putS(out, "cooperation_demand", cooperationDemand)
 		putF(out, "amount_wan", amount)
 		putS(out, "stage", stage)
 		putS(out, "core_strength", core)
@@ -317,7 +436,9 @@ func (s *Store) GetSub(ctx context.Context, kind string, itemID int64) (map[stri
 		}
 		return out, nil
 	case contract.KindProduct:
-		rows, err := s.pool.Query(ctx, `SELECT item_id, carousel_file_ids, target_customers, target_channels, core_strength, key_points, intro, contact_phone_enc, warehouse_status FROM cnt_product WHERE item_id=$1`, itemID)
+		rows, err := s.pool.Query(ctx, `SELECT item_id, category, brand, spec, unit_price_text, supply_cycle, carousel_file_ids,
+			application_scenario, agency_policy, target_customers, target_channels, core_strength, key_points, intro, contact_phone_enc, warehouse_status
+			FROM cnt_product WHERE item_id=$1`, itemID)
 		if err != nil {
 			return out, err
 		}
@@ -327,14 +448,23 @@ func (s *Store) GetSub(ctx context.Context, kind string, itemID int64) (map[stri
 		}
 		var itemID2, warehouse int64
 		var carousel []byte
+		var category, brand, spec, unitPrice, supplyCycle, applicationScenario, agencyPolicy *string
 		var tc, tch, core, kp, intro *string
 		var phone []byte
-		if err := rows.Scan(&itemID2, &carousel, &tc, &tch, &core, &kp, &intro, &phone, &warehouse); err != nil {
+		if err := rows.Scan(&itemID2, &category, &brand, &spec, &unitPrice, &supplyCycle, &carousel,
+			&applicationScenario, &agencyPolicy, &tc, &tch, &core, &kp, &intro, &phone, &warehouse); err != nil {
 			return out, err
 		}
 		var codes []string
 		_ = json.Unmarshal(carousel, &codes)
 		out["carousel_file_ids"] = codes
+		putS(out, "category", category)
+		putS(out, "brand", brand)
+		putS(out, "spec", spec)
+		putS(out, "unit_price_text", unitPrice)
+		putS(out, "supply_cycle", supplyCycle)
+		putS(out, "application_scenario", applicationScenario)
+		putS(out, "agency_policy", agencyPolicy)
 		putS(out, "target_customers", tc)
 		putS(out, "target_channels", tch)
 		putS(out, "core_strength", core)
@@ -361,31 +491,45 @@ func (s *Store) getTimed(ctx context.Context, kind string, itemID int64) (map[st
 	)
 	var err error
 	if kind == contract.KindMeeting {
-		err = s.pool.QueryRow(ctx, `SELECT item_id, start_at, end_at, location, venue_point, participant_limit, signup_method, intro FROM cnt_meeting WHERE item_id=$1`, itemID).
-			Scan(&itemID2, &start, &end, &location, &venue, &participantLimit, &signup, &intro)
+		var theme, host, attendeeTarget, agenda *string
+		var cover *int64
+		err = s.pool.QueryRow(ctx, `SELECT item_id, theme, host, cover_file_id, start_at, end_at, location, venue_point,
+			participant_limit, signup_method, attendee_target, agenda, intro FROM cnt_meeting WHERE item_id=$1`, itemID).
+			Scan(&itemID2, &theme, &host, &cover, &start, &end, &location, &venue, &participantLimit, &signup,
+				&attendeeTarget, &agenda, &intro)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return out, nil
 			}
 			return out, err
 		}
+		putS(out, "theme", theme)
+		putS(out, "host", host)
+		putI(out, "cover_file_id", cover)
 		putT(out, "start_at", start)
 		putT(out, "end_at", end)
 		putS(out, "location", location)
 		putS(out, "venue_point", venue)
 		putI(out, "participant_limit", participantLimit)
 		putS(out, "signup_method", signup)
+		putS(out, "attendee_target", attendeeTarget)
+		putS(out, "agenda", agenda)
 		putS(out, "intro", intro)
 		return out, nil
 	}
-	err = s.pool.QueryRow(ctx, `SELECT item_id, poster_file_id, start_at, end_at, location, participant_limit, participant_count, signup_method, intro FROM cnt_event WHERE item_id=$1`, itemID).
-		Scan(&itemID2, &poster, &start, &end, &location, &participantLimit, &participantCount, &signup, &intro)
+	var eventType, host, ticketing *string
+	err = s.pool.QueryRow(ctx, `SELECT item_id, event_type, host, poster_file_id, start_at, end_at, location,
+		participant_limit, participant_count, signup_method, ticketing_plan, intro FROM cnt_event WHERE item_id=$1`, itemID).
+		Scan(&itemID2, &eventType, &host, &poster, &start, &end, &location, &participantLimit, &participantCount,
+			&signup, &ticketing, &intro)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return out, nil
 		}
 		return out, err
 	}
+	putS(out, "event_type", eventType)
+	putS(out, "host", host)
 	putI(out, "poster_file_id", poster)
 	putT(out, "start_at", start)
 	putT(out, "end_at", end)
@@ -393,6 +537,7 @@ func (s *Store) getTimed(ctx context.Context, kind string, itemID int64) (map[st
 	putI(out, "participant_limit", participantLimit)
 	putI(out, "participant_count", participantCount)
 	putS(out, "signup_method", signup)
+	putS(out, "ticketing_plan", ticketing)
 	putS(out, "intro", intro)
 	return out, nil
 }

@@ -19,13 +19,16 @@ import (
 	"catcube/internal/adapters/llm"
 	"catcube/internal/adapters/local"
 	"catcube/internal/adapters/moderation"
+	"catcube/internal/adapters/ocr"
 	"catcube/internal/adapters/oss"
 	"catcube/internal/adapters/pay"
 	"catcube/internal/adapters/pg"
 	"catcube/internal/adapters/realname"
 	"catcube/internal/adapters/redis"
+	"catcube/internal/adapters/sms"
 	"catcube/internal/adapters/wechat"
 	"catcube/internal/bff"
+	"catcube/internal/kernel/adminauth"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/config"
 	"catcube/internal/kernel/db"
@@ -34,6 +37,7 @@ import (
 	"catcube/internal/kernel/menu"
 	"catcube/internal/kernel/migrate"
 	"catcube/internal/kernel/module"
+	"catcube/internal/kernel/netutil"
 	"catcube/internal/kernel/obs"
 	"catcube/internal/kernel/policy"
 	"catcube/internal/kernel/rbac"
@@ -166,9 +170,16 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		}
 		return v, true
 	})
+	// JWT 签名私钥：生产必须显式注入同一把密钥（多副本验签/重启不失效）
+	if cfg.IsProduction() && strings.TrimSpace(cfg.JWTPrivateKey) == "" {
+		return nil, fmt.Errorf("生产必须配置 CATCUBE_JWT_KEY 或 CATCUBE_JWT_KEY_FILE（RSA 私钥 PEM）")
+	}
 	identityDeps := identity.Deps{
 		Pool: pool, Bus: bus, Encryptor: encryptor, BlindKey: blindKey, DevSMSCode: cfg.DevSMSCode,
-		Audit: auditRec, Settings: settingsReg,
+		JWTKey: []byte(cfg.JWTPrivateKey),
+		Audit:  auditRec, Settings: settingsReg,
+		// 短信通道按后台「系统设置 → 短信网关」热配置选择（Router 每次发送时读取，可热切换/新增供应商）
+		SMS: sms.NewRouter(settingsReg),
 	}
 	// 小程序接入信息优先从后台「小程序设置」读取（super admin 可改，热生效）；
 	// 未配置时回退环境变量，仍为空则使用开发态实现。
@@ -178,6 +189,11 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 	identityDeps.PhoneCode = wechatClient
 	var miniCoder ports.MiniProgramCoder = wechatClient
 	storage := oss.NewClient(cfg.OSSEndpoint, cfg.OSSBucket, cfg.CDNHost, cfg.OSSAK, cfg.OSSSK)
+	if cfg.IsProduction() && strings.TrimSpace(cfg.OSSEndpoint) == "" {
+		// 生产未配置对象存储：fail-closed，禁止再返回开发态占位直传地址
+		slog.Warn("生产未配置对象存储，上传/媒体访问将明确失败（禁止开发态占位）")
+		storage = oss.NewDisabledClient()
+	}
 
 	// 微信支付：商户配置齐全时启用 V3 真实适配器；未配置才回退开发态。
 	var payClient ports.Pay = pay.NewDevClient()
@@ -232,8 +248,8 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 	}
 	trustMod := trust.New(trust.Deps{Pool: pool, Moderation: moderationClient, Bus: bus, Auth: authFunc, Audit: auditRec,
 		AlertReviewBacklog: cfg.AlertReviewBacklog, CallbackToken: cfg.ModerationCallbackToken})
-	dictMod := dict.New(pool)
-	mediaMod := media.New(pool, storage, authFunc)
+	dictMod := dict.New(pool, authFunc)
+	mediaMod := media.New(pool, storage, authFunc, cfg.BlindKeyBytes())
 	trustMod.SetMediaResolver(func(ctx context.Context, fileID string) (string, error) {
 		id, err := strconv.ParseInt(strings.TrimSpace(fileID), 10, 64)
 		if err != nil || id <= 0 {
@@ -242,15 +258,21 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		return mediaMod.Facade().URL(ctx, id, "orig")
 	})
 	entityReg := entityref.NewRegistry()
-	profileMod := profile.New(profile.Deps{
-		Pool: pool, Bus: bus, Media: mediaMod.Facade(), Dict: dictMod.Facade(),
-		Identity: identityMod.Facade(), Encryptor: encryptor, EntityRegistry: entityReg,
-		Audit: auditRec,
+	// OCR 凭据优先读后台「系统设置 → OCR 接入」，环境变量仅作兜底。
+	ocrClient := ocr.NewDynamic(settingsReg, ocr.TencentConfig{
+		SecretID: cfg.TencentOCRSecretID, SecretKey: cfg.TencentOCRSecretKey,
+		Region: cfg.TencentOCRRegion,
 	})
 	verifyMod := verify.New(verify.Deps{
 		Pool: pool, Bus: bus, Verify: realname.NewDevClient(),
 		Identity: identityMod.Facade(), Encryptor: encryptor, Audit: auditRec,
 		ManualReview: cfg.RealnameManualReview,
+		Media:        mediaMod.Facade(), OCR: ocrClient, OCRReject: cfg.OCRMismatchReject,
+	})
+	profileMod := profile.New(profile.Deps{
+		Pool: pool, Bus: bus, Media: mediaMod.Facade(), Dict: dictMod.Facade(),
+		Identity: identityMod.Facade(), Encryptor: encryptor, EntityRegistry: entityReg,
+		Audit: auditRec, RealName: verifyMod.Facade(),
 	})
 	contentMod := content.New(content.Deps{
 		Pool: pool, Bus: bus, Dict: dictMod.Facade(), Trust: trustMod.Facade(), Media: mediaMod.Facade(),
@@ -637,7 +659,11 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 			adminJSON(w, 1, "参数错误", nil)
 			return
 		}
-		uid, _, _ := editorOf(req)
+		uid, super, _ := editorOf(req)
+		if !super {
+			adminJSON(w, 3, "仅超管可修改角色数据范围", nil)
+			return
+		}
 		code := req.PathValue("code")
 		if err := a.RBAC.SetRoleScope(req.Context(), code, body.RegionCodes, body.IncludeSubtree); err != nil {
 			auditRBAC(req, uid, "ops:rbac:role:scope", map[string]any{"code": code, "err": err.Error()}, audit.ResultDenied)
@@ -807,20 +833,20 @@ func adminToken(req *http.Request) string {
 // 再校验 IP 白名单与短信二次验证（登录失败达阈值，p4 §3.4）。未登录→401；不允许→403 并记 denied 审计。
 func requireAdmin(id idcontract.Facade, rbacStore *rbac.Store, settingsReg *settings.Registry, rec *audit.Recorder, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		token := adminToken(req)
-		if token == "" {
-			http.Error(w, `{"code":2,"message":"未登录"}`, http.StatusUnauthorized)
-			return
+		guard := adminauth.Guard{
+			Authenticate: id.Authenticate,
+			UserBrief: func(ctx context.Context, uid int64) (int, int16, error) {
+				b, err := id.UserBrief(ctx, uid)
+				return b.AuthzVer, b.Status, err
+			},
+			IsAdmin: rbacStore.IsAdmin,
 		}
-		uid, _, err := id.Authenticate(req.Context(), token)
-		if err != nil {
-			http.Error(w, `{"code":2,"message":"登录已失效"}`, http.StatusUnauthorized)
-			return
-		}
-		admin, err := rbacStore.IsAdmin(req.Context(), uid)
-		if err != nil || !admin {
-			recordAdminDenied(req, rec, uid, "admin:access:denied")
-			http.Error(w, `{"code":3,"message":"无后台权限"}`, http.StatusForbidden)
+		uid, gerr := guard.Check(req.Context(), adminToken(req), "")
+		if gerr != nil {
+			if gerr.Status == http.StatusForbidden {
+				recordAdminDenied(req, rec, uid, "admin:access:denied")
+			}
+			http.Error(w, fmt.Sprintf(`{"code":%d,"message":"%s"}`, gerr.Code, gerr.Message), gerr.Status)
 			return
 		}
 		// IP 白名单（超管后台可配；空=不限制，支持前缀）
@@ -840,7 +866,10 @@ func requireAdmin(id idcontract.Facade, rbacStore *rbac.Store, settingsReg *sett
 				}
 			}
 		}
-		next(w, req.WithContext(context.WithValue(req.Context(), adminCtxKey{}, uid)))
+		super, _ := rbacStore.IsSuper(req.Context(), uid)
+		codes, subtree, _ := rbacStore.RegionScope(req.Context(), uid)
+		ctx := adminauth.WithScope(req.Context(), adminauth.Scope{Codes: codes, Subtree: subtree, Restricted: !super})
+		next(w, req.WithContext(context.WithValue(ctx, adminCtxKey{}, uid)))
 	}
 }
 
@@ -871,17 +900,7 @@ func adminUID(req *http.Request) (int64, bool) {
 }
 
 func clientIP(req *http.Request) string {
-	if xff := req.Header.Get("X-Forwarded-For"); xff != "" {
-		if i := strings.IndexByte(xff, ','); i > 0 {
-			return strings.TrimSpace(xff[:i])
-		}
-		return strings.TrimSpace(xff)
-	}
-	host := req.RemoteAddr
-	if i := strings.LastIndexByte(host, ':'); i > 0 {
-		host = host[:i]
-	}
-	return host
+	return netutil.ClientIP(req)
 }
 
 // requirePerm 在后台准入之上再校验权限点（服务端唯一权威，p4 §3.2/§3.3）。

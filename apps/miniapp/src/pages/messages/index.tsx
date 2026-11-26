@@ -1,10 +1,16 @@
+import { fontClass } from '../../services/font'
 import { useCallback, useEffect, useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
 import { View, Text } from '@tarojs/components'
 import type { Session } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
+import { consumeAuthBack } from '../../utils/authBack'
+import { getToken } from '../../utils/token'
 import CursorList from '../../components/CursorList'
+import SubscribeAsk from '../../components/SubscribeAsk'
+import NavBar from '../../components/NavBar'
+import { askSubscribe } from '../../services/subscribe'
 
 function formatSessionTime(value?: string | null): string {
   if (!value) return ''
@@ -26,8 +32,8 @@ export default function Messages() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [noticeUnread, setNoticeUnread] = useState(0)
   const [sessionUnread, setSessionUnread] = useState(0)
+  const [showSubscribe, setShowSubscribe] = useState(true)
 
-  // 列表统一游标分页（当前后端一次性返回，next_cursor=null 即到底）。
   const load = useCallback(async (_cursor: string | null) => {
     await ensureLogin()
     const res = await api.listSessions()
@@ -39,13 +45,17 @@ export default function Messages() {
   useEffect(() => {
     const total = noticeUnread + sessionUnread
     if (total > 0) {
-      void Taro.setTabBarBadge({ index: 2, text: total > 99 ? '99+' : String(total) }).catch(() => undefined)
+      void Taro.setTabBarBadge({ index: 3, text: total > 99 ? '99+' : String(total) }).catch(() => undefined)
     } else {
-      void Taro.removeTabBarBadge({ index: 2 }).catch(() => undefined)
+      void Taro.removeTabBarBadge({ index: 3 }).catch(() => undefined)
     }
   }, [noticeUnread, sessionUnread])
 
   useDidShow(() => {
+    if (consumeAuthBack() && !getToken()) {
+      void Taro.switchTab({ url: '/pages/discover/index' }).catch(() => undefined)
+      return
+    }
     setRefreshKey((k) => k + 1)
     void ensureLogin()
       .then(() => api.listNotices(true, 1))
@@ -61,8 +71,20 @@ export default function Messages() {
   }
 
   return (
-    <View className="page">
+    <>
+      <NavBar title="消息" />
+      <View className={`page ${fontClass()}`}>
+      <SubscribeAsk
+        visible={showSubscribe}
+        text="开启微信消息提醒，收到私信或系统通知时可在微信服务通知中查看"
+        actionText="开启"
+        onAction={() => {
+          setShowSubscribe(false)
+          void askSubscribe()
+        }}
+      />
       <View className="session-item" onClick={() => Taro.navigateTo({ url: '/pages/msg/notices' })}>
+        <View className="session-item__avatar session-item__avatar--system">通</View>
         <View className="session-item__main">
           <Text className="session-item__title">系统通知</Text>
           <Text className="session-item__sub">入圈审核、任务报备、分摊结果等</Text>
@@ -75,19 +97,26 @@ export default function Messages() {
         load={load}
         keyOf={(s) => s.id}
         emptyText="暂无消息"
-        renderItem={(s) => (
-          <View className="session-item session-list__row" onClick={() => openChat(s)}>
-            <View className="session-item__main">
-              <Text className="session-item__title">{s.title || s.peer?.title || `用户 ${s.peer?.user_id ?? ''}`}</Text>
-              <Text className="session-item__preview">{s.last_preview || '暂无消息'}</Text>
+        renderItem={(s) => {
+          const name = s.title || s.peer?.title || `用户 ${s.peer?.user_id ?? ''}`
+          return (
+            <View className="session-item session-list__row" onClick={() => openChat(s)}>
+              <View className={`session-item__avatar ${s.kind === 2 ? 'session-item__avatar--group' : ''}`}>
+                {name.slice(0, 1)}
+              </View>
+              <View className="session-item__main">
+                <Text className="session-item__title">{name}</Text>
+                <Text className="session-item__preview">{s.last_preview || '暂无消息'}</Text>
+              </View>
+              <View className="session-item__meta">
+                <Text className="session-item__time">{formatSessionTime(s.last_message_at)}</Text>
+                {s.unread > 0 ? <Text className="badge">{s.unread}</Text> : null}
+              </View>
             </View>
-            <View className="session-item__meta">
-              <Text className="session-item__time">{formatSessionTime(s.last_message_at)}</Text>
-              {s.unread > 0 ? <Text className="badge">{s.unread}</Text> : null}
-            </View>
-          </View>
-        )}
+          )
+        }}
       />
-    </View>
+      </View>
+    </>
   )
 }

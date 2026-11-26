@@ -57,6 +57,7 @@ type ApportionPayload struct {
 	InitiatorID   int64           `json:"initiator_id,string"`
 	TargetN       int             `json:"target_n"`
 	PledgedCount  int             `json:"pledged_count"`
+	PledgerIDs    []int64         `json:"pledger_ids,omitempty"` // 实际认筹人（成团后需加入立方）
 	PriceSnapshot json.RawMessage `json:"price_snapshot,omitempty"`
 }
 

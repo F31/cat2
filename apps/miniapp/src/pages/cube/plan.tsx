@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow, useRouter, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button, Input } from '@tarojs/components'
@@ -71,7 +72,7 @@ export default function CubePlanPage() {
   }
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <StateView loading={loading} error={error} onRetry={() => void load()}>
         <View className="detail-block">
           <Text className="detail-block__title">订阅三档（后台可配）</Text>

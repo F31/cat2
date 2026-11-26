@@ -190,7 +190,7 @@ func (s *Store) ListDiscover(ctx context.Context, q, region string, typ int16, s
 	rows, err := s.pool.Query(ctx, `SELECT `+circleCols+` FROM cir_circle c
 		WHERE c.status=0
 		  AND ($1 = '' OR c.name ILIKE '%' || $1 || '%' OR COALESCE(c.intro,'') ILIKE '%' || $1 || '%')
-		  AND ($2 = '' OR c.region_code=$2)
+		  AND ($2 = '' OR left(c.region_code, length($2))=$2)
 		  AND ($3 = 0 OR c.type=$3)
 		ORDER BY `+order+` LIMIT $4 OFFSET $5`, q, region, typ, limit, offset)
 	if err != nil {
@@ -348,11 +348,8 @@ func (s *Store) DecideApplication(ctx context.Context, q Querier, circleID, appl
 	return tag.RowsAffected() > 0, nil
 }
 
-// InsertInvite 新建邀请码（同一时间单圈单有效码）。
+// InsertInvite 新建邀请码（同一圈可同时存在多个有效码；重置由 ResetInvites 统一作废）。
 func (s *Store) InsertInvite(ctx context.Context, q Querier, id, circleID, createdBy int64, code string, expire time.Time) error {
-	if _, err := q.Exec(ctx, `UPDATE cir_invite SET status=1 WHERE circle_id=$1 AND status=0`, circleID); err != nil {
-		return err
-	}
 	_, err := q.Exec(ctx, `
 		INSERT INTO cir_invite (id, circle_id, code, created_by, expire_at, status)
 		VALUES ($1,$2,$3,$4,$5,0)`, id, circleID, code, createdBy, expire)
@@ -362,7 +359,7 @@ func (s *Store) InsertInvite(ctx context.Context, q Querier, id, circleID, creat
 // GetInvite 取有效邀请码。
 func (s *Store) GetInvite(ctx context.Context, code string) (circleID int64, expire time.Time, err error) {
 	err = s.pool.QueryRow(ctx,
-		`SELECT circle_id, expire_at FROM cir_invite WHERE code=$1 AND status=0`, code).Scan(&circleID, &expire)
+		`SELECT circle_id, expire_at FROM cir_invite WHERE upper(code)=upper($1) AND status=0`, code).Scan(&circleID, &expire)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, time.Time{}, ErrNotFound
 	}

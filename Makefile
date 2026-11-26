@@ -1,4 +1,4 @@
-.PHONY: gen lint test test-integration up up-single down down-single archcheck logscan install build-web typecheck dev-admin dev-miniapp perf-seed loadtest
+.PHONY: gen lint test test-integration up up-single down down-single archcheck logscan install build-web typecheck dev-admin dev-miniapp perf-seed loadtest release upload-weapp
 
 SERVER_DIR := apps/server
 
@@ -36,6 +36,15 @@ typecheck: ## 前端类型检查（api-client + admin-web + miniapp）
 	pnpm --filter @catcube/api-client build
 	pnpm --filter admin-web typecheck
 	pnpm --filter miniapp typecheck
+
+ARGS ?=
+release: ## 发布流水线（gen → typecheck → build；ARGS 透传，如 ARGS="--smoke http://127.0.0.1:8080 --token xxx"）
+	node scripts/release.mjs $(ARGS)
+
+VERSION ?=
+DESC ?=
+upload-weapp: ## 上传小程序体验版（需 WX_PRIVATE_KEY_PATH；VERSION=1.2.3 DESC="说明"）
+	node scripts/upload-weapp.mjs --version $(VERSION) --desc "$(DESC)"
 
 build-web: ## 前端构建（后台产物 + 小程序 weapp 产物）
 	pnpm --filter admin-web build

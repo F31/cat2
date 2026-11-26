@@ -338,19 +338,53 @@ func (p *PayClient) VerifyNotify(ctx context.Context, headers map[string]string,
 	return tx.OutTradeNo, tx.Amount.Total, nil
 }
 
-// Refund 申请原路退款（受理即成功；最终结果以微信退款通知/查询为准）。
-func (p *PayClient) Refund(ctx context.Context, outTradeNo, refundNo string, amountFen, totalFen int64) error {
+// Refund 申请原路退款，返回微信退款单号（受理成功 ≠ 到账，最终态用 QueryRefund 确认）。
+func (p *PayClient) Refund(ctx context.Context, outTradeNo, refundNo string, amountFen, totalFen int64) (string, error) {
 	if outTradeNo == "" || refundNo == "" {
-		return errors.New("wechat pay: 退款单号为空")
+		return "", errors.New("wechat pay: 退款单号为空")
 	}
 	if amountFen <= 0 || totalFen <= 0 || amountFen > totalFen {
-		return errors.New("wechat pay: 退款金额非法")
+		return "", errors.New("wechat pay: 退款金额非法")
 	}
-	_, err := p.doV3(ctx, http.MethodPost, "/v3/refund/domestic/refunds", map[string]any{
+	raw, err := p.doV3(ctx, http.MethodPost, "/v3/refund/domestic/refunds", map[string]any{
 		"out_trade_no": outTradeNo, "out_refund_no": refundNo,
 		"amount": map[string]any{"refund": amountFen, "total": totalFen, "currency": "CNY"},
 	})
-	return err
+	if err != nil {
+		return "", err
+	}
+	var resp struct {
+		RefundID string `json:"refund_id"`
+		Status   string `json:"status"`
+	}
+	_ = json.Unmarshal(raw, &resp)
+	return resp.RefundID, nil
+}
+
+// QueryRefund 查询退款最终状态（PROCESSING/SUCCESS/FAILED）。
+func (p *PayClient) QueryRefund(ctx context.Context, refundNo string) (string, string, error) {
+	if refundNo == "" {
+		return "", "", errors.New("wechat pay: 退款单号为空")
+	}
+	raw, err := p.doV3(ctx, http.MethodGet, "/v3/refund/domestic/refunds/"+url.PathEscape(refundNo), nil)
+	if err != nil {
+		return "", "", err
+	}
+	var resp struct {
+		RefundID string `json:"refund_id"`
+		Status   string `json:"status"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return "", "", err
+	}
+	switch resp.Status {
+	case "SUCCESS":
+		return ports.RefundStatusSuccess, resp.RefundID, nil
+	case "CLOSED", "ABNORMAL":
+		return ports.RefundStatusFailed, resp.RefundID, nil
+	default:
+		return ports.RefundStatusProcessing, resp.RefundID, nil
+	}
 }
 
 var _ ports.Pay = (*PayClient)(nil)

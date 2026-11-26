@@ -130,16 +130,21 @@ func overlapRatio(a, b []string) float64 {
 	return float64(n) / float64(len(a))
 }
 
-// industryFactor 同子行业 > 同行业：完全一致=1；同父级（前 2 位）=0.5；否则 0。
+// industryFactor 行业相似度：完全一致=1；父子/跨层级=0.8；同父=0.5；否则 0。
 func industryFactor(a, b []string) float64 {
 	best := 0.0
 	for _, x := range a {
 		for _, y := range b {
-			if x == y {
+			switch {
+			case x == y:
 				if 1.0 > best {
 					best = 1.0
 				}
-			} else if parent(x) == parent(y) && parent(x) != "" {
+			case strings.HasPrefix(x, y) || strings.HasPrefix(y, x):
+				if 0.8 > best {
+					best = 0.8
+				}
+			case parent(x) == parent(y) && parent(x) != "":
 				if 0.5 > best {
 					best = 0.5
 				}
@@ -149,13 +154,15 @@ func industryFactor(a, b []string) float64 {
 	return best
 }
 
-// regionFactor 完全一致=1；同省（前 2 位）=0.5；否则 0。
+// regionFactor 完全一致=1；同区县（前 4 位）=0.8；同省（前 2 位）=0.5；否则 0。
 func regionFactor(a, b string) float64 {
 	switch {
 	case a == "" || b == "":
 		return 0
 	case a == b:
 		return 1
+	case len(a) >= 4 && len(b) >= 4 && a[:4] == b[:4]:
+		return 0.8
 	case parent(a) == parent(b) && parent(a) != "":
 		return 0.5
 	default:
@@ -177,8 +184,13 @@ func identityFactor(a, b string) float64 {
 func isPerson(t string) bool { return t == TypeUser }
 
 func parent(code string) string {
-	if len(code) >= 2 {
+	switch {
+	case len(code) >= 4:
+		return code[:3]
+	case len(code) == 3:
 		return code[:2]
+	case len(code) >= 2:
+		return code[:1]
 	}
 	return code
 }

@@ -5,11 +5,14 @@ package bff
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"catcube/internal/kernel/adminauth"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/obs"
 	"catcube/internal/kernel/rbac"
@@ -57,9 +60,13 @@ func New(deps Deps) *Aggregator { return &Aggregator{deps: deps} }
 // Register 注册聚合路由（bff 不属于依赖阶梯，直接挂 mux）。
 func (a *Aggregator) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/mp/v1/feed", a.optionalAuth(a.handleFeed))
+	mux.HandleFunc("GET /api/mp/v1/feed/home", a.optionalAuth(a.handleHomeFeed))
 	mux.HandleFunc("POST /api/mp/v1/feed/refresh", a.optionalAuth(a.handleFeed))
+	mux.HandleFunc("GET /api/mp/v1/search", a.optionalAuth(a.handleSearch))
 	// 详情页游客可看（浏览/搜索/详情=游客可），登录态可选：已登录回关注/会员态，未登录 uid=0。
 	mux.HandleFunc("GET /api/mp/v1/aggregate/detail", a.optionalAuth(a.handleDetail))
+	mux.HandleFunc("GET /api/mp/v1/objects/detail", a.optionalAuth(a.handleObjectDetail))
+	mux.HandleFunc("GET /api/mp/v1/objects", a.optionalAuth(a.handleObjects))
 	// 联系方式揭示：会员权益（手机号），非会员 120007 由前端引导开通。
 	mux.HandleFunc("GET /api/mp/v1/aggregate/contact", a.auth(a.handleContact))
 	// 猫立方首页聚合（立方列表+待办数+未读单次返回）
@@ -153,9 +160,186 @@ func (a *Aggregator) handleCircleDetail(w http.ResponseWriter, req *http.Request
 	out := CircleDetailData{Circle: d, MemberCount: d.MemberCount, Joined: d.Joined}
 	// 非成员裁剪：仅「关于本圈」+加入状态，不返回动态/需求/成员明细
 	if card, err := a.deps.Profile.CardOf(req.Context(), d.OwnerUserID); err == nil {
+		if uid == 0 {
+			card = guestCard(card)
+		}
 		out.Owner = &card
 	}
 	writeData(w, out)
+}
+
+// HomeFeedData 广场首屏：为你推荐 + 最新发布 + 画像进度 + 未读。
+type HomeFeedData struct {
+	Recommended     []discoverycontract.Card   `json:"recommended"`
+	Latest          []discoverycontract.Card   `json:"latest"`
+	NextOffset      int                        `json:"next_offset"`
+	ProfileProgress profilecontract.Completion `json:"profile_progress"`
+	Unread          UnreadData                 `json:"unread"`
+}
+
+func (a *Aggregator) enrichCardOwners(ctx context.Context, cards []discoverycontract.Card) {
+	cache := map[int64]profilecontract.Card{}
+	for i := range cards {
+		if cards[i].Type != "user" && cards[i].Type != "org" && !strings.HasPrefix(cards[i].Type, "content.") {
+			continue
+		}
+		sep := strings.LastIndex(cards[i].Ref, ":")
+		if sep < 0 {
+			continue
+		}
+		id, err := strconv.ParseInt(cards[i].Ref[sep+1:], 10, 64)
+		if err != nil || id == 0 {
+			continue
+		}
+		ownerID := id
+		if strings.HasPrefix(cards[i].Type, "content.") {
+			item, err := a.deps.Content.Get(ctx, 0, id)
+			if err != nil {
+				continue
+			}
+			ownerID = item.OwnerRef.ID
+			cards[i].Cover = strconv.FormatInt(item.CoverFileID, 10)
+			if item.CoverFileID == 0 {
+				cards[i].Cover = ""
+			}
+			cards[i].Images = mediaList(item.Fields, "carousel_file_ids", "image_file_ids")
+			if len(cards[i].Images) == 0 && cards[i].Cover != "" {
+				cards[i].Images = []string{cards[i].Cover}
+			}
+		}
+		p, ok := cache[ownerID]
+		if !ok {
+			p, _ = a.deps.Profile.CardOf(ctx, ownerID)
+			cache[ownerID] = p
+		}
+		cards[i].OwnerName = p.Name
+		cards[i].OwnerID = strconv.FormatInt(ownerID, 10)
+		cards[i].OwnerOrg = p.Company
+		if cards[i].OwnerOrg == "" {
+			cards[i].OwnerOrg = p.Name
+		}
+		cards[i].OwnerSub = strings.Trim(strings.Join([]string{p.Company, p.JobTitle}, " · "), " ·")
+		if cards[i].OwnerSub == "" {
+			cards[i].OwnerSub = p.Background
+		}
+		cards[i].OwnerExtra = strings.Trim(strings.Join([]string{p.Association, p.IdentityTag}, " · "), " ·")
+		cards[i].OwnerAssociation = p.Association
+		cards[i].OwnerIdentity = p.IdentityTag
+		cards[i].OwnerAdvantage = p.AdvantageField
+		if p.AvatarFileID != 0 {
+			cards[i].Avatar = strconv.FormatInt(p.AvatarFileID, 10)
+		}
+	}
+}
+
+// guestCard 游客视角只保留摘要字段，避免聚合接口绕过名片公开权限。
+func guestCard(card profilecontract.Card) profilecontract.Card {
+	card.NeedCodes = nil
+	card.OfferCodes = nil
+	card.AdvantageField = ""
+	card.Background = ""
+	card.TargetCustomers = ""
+	card.TargetChannels = ""
+	card.CoreStrength = ""
+	card.OrgHonor = ""
+	card.OrgDelivery = ""
+	return card
+}
+
+func withoutSelf(cards []discoverycontract.Card, uid int64) []discoverycontract.Card {
+	if uid == 0 {
+		return cards
+	}
+	self := strconv.FormatInt(uid, 10)
+	out := cards[:0]
+	for _, c := range cards {
+		if c.OwnerID == self {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func mediaList(fields map[string]any, keys ...string) []string {
+	for _, key := range keys {
+		raw, ok := fields[key]
+		if !ok {
+			continue
+		}
+		list, ok := raw.([]any)
+		if !ok {
+			continue
+		}
+		out := make([]string, 0, len(list))
+		for _, v := range list {
+			s := strings.TrimSpace(fmt.Sprint(v))
+			if s != "" && s != "<nil>" && s != "0" {
+				out = append(out, s)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return nil
+}
+
+func (a *Aggregator) handleHomeFeed(w http.ResponseWriter, req *http.Request) {
+	uid := userIDFrom(req.Context())
+	offset, _ := strconv.Atoi(req.URL.Query().Get("offset"))
+	limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	// 登录用户按画像匹配（权重由后台“匹配规则配置”控制）；异常时回退公开流。
+	var rec []discoverycontract.Card
+	var latest []discoverycontract.Card
+	var err error
+	if uid == 0 {
+		rec, err = a.deps.Discovery.PublicFeed(req.Context(), "", 10, 0)
+		if err == nil {
+			latest, err = a.deps.Discovery.PublicFeed(req.Context(), "", limit, offset)
+		}
+	} else {
+		rec, err = a.deps.Discovery.Recommended(req.Context(), uid, 10)
+		if err == nil {
+			latest, err = a.deps.Discovery.FeedFiltered(req.Context(), uid, "", limit, offset)
+		}
+		if err != nil {
+			slog.Warn("home feed personalized failed, fallback public", "err", err)
+			rec, err = a.deps.Discovery.PublicFeed(req.Context(), "", 10, 0)
+			if err == nil {
+				latest, err = a.deps.Discovery.PublicFeed(req.Context(), "", limit, offset)
+			}
+		}
+	}
+	if err != nil {
+		writeErr(w, 9, "服务错误")
+		return
+	}
+	if rec == nil {
+		rec = []discoverycontract.Card{}
+	}
+	if latest == nil {
+		latest = []discoverycontract.Card{}
+	}
+	a.enrichCardOwners(req.Context(), rec)
+	a.enrichCardOwners(req.Context(), latest)
+	rec = withoutSelf(rec, uid)
+	latest = withoutSelf(latest, uid)
+	var progress profilecontract.Completion
+	var follow, msgUnread int
+	if uid > 0 {
+		progress, _ = a.deps.Profile.CompletionOf(req.Context(), uid)
+		follow, _ = a.deps.Social.Unread(req.Context(), uid)
+		msgUnread, _ = a.deps.Msg.UnreadTotal(req.Context(), uid)
+	}
+	writeData(w, HomeFeedData{
+		Recommended: rec, Latest: latest, NextOffset: offset + limit,
+		ProfileProgress: progress,
+		Unread:          UnreadData{Follow: follow, Msg: msgUnread, Total: follow + msgUnread},
+	})
 }
 
 // FeedData 首屏聚合：卡片流 + 画像进度 + 未读数。
@@ -179,6 +363,7 @@ type DetailData struct {
 	Card      *profilecontract.Card      `json:"card,omitempty"`
 	Content   *contentcontract.Item      `json:"content,omitempty"`
 	Owner     *profilecontract.Card      `json:"owner,omitempty"`
+	Works     []contentcontract.Item     `json:"works,omitempty"`
 	Badges    []verifycontract.Badge     `json:"badges,omitempty"`
 	Member    *membershipcontract.Member `json:"member,omitempty"`
 	Following bool                       `json:"following"`
@@ -194,6 +379,40 @@ type FromCircle struct {
 	Status  int16  `json:"status"`
 	Joined  bool   `json:"joined"`
 	CanJoin bool   `json:"can_join"`
+}
+
+func (a *Aggregator) handleSearch(w http.ResponseWriter, req *http.Request) {
+	q := req.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	items, next, err := a.deps.Discovery.SearchPage(req.Context(), discoverycontract.SearchQuery{
+		Keyword: q.Get("q"), Type: q.Get("type"), Region: q.Get("region"),
+		Industry: csv(q.Get("industry")), Need: csv(q.Get("need")), Offer: csv(q.Get("offer")),
+		Limit: limit, Cursor: q.Get("cursor"),
+	})
+	if err != nil {
+		writeErrCode(w, http.StatusInternalServerError, 9, "服务错误")
+		return
+	}
+	// 搜索直接读投影，缺发布者资料；在 BFF 统一补名片名/头像。
+	a.enrichCardOwners(req.Context(), items)
+	if items == nil {
+		items = []discoverycontract.Card{}
+	}
+	writeData(w, map[string]any{"items": items, "next_cursor": next})
+}
+
+func csv(s string) []string {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	parts := strings.Split(s, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if v := strings.TrimSpace(p); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func (a *Aggregator) handleFeed(w http.ResponseWriter, req *http.Request) {
@@ -214,6 +433,26 @@ func (a *Aggregator) handleFeed(w http.ResponseWriter, req *http.Request) {
 	if err != nil {
 		writeErr(w, 9, "服务错误")
 		return
+	}
+	// 认证标识以 verify 为准：投影里的 verified 可能因「先认证、后建画像」或事件时序缺失，
+	// 这里按 ref 补齐（bff 允许跨模块只读汇总）。
+	for i := range cards {
+		t := cards[i].Type
+		if t != "user" && t != "org" {
+			continue
+		}
+		_, id, ok := splitRef(cards[i].Ref)
+		if !ok {
+			continue
+		}
+		if badges, err := a.deps.Verify.BadgesOf(req.Context(), entityref.Ref{Type: t, ID: id}); err == nil {
+			for _, b := range badges {
+				if b.Code == verifycontract.BadgeRealname || b.Code == verifycontract.BadgeVerified {
+					cards[i].Verified = true
+					break
+				}
+			}
+		}
 	}
 	if cards == nil {
 		cards = []discoverycontract.Card{}
@@ -236,6 +475,221 @@ func (a *Aggregator) handleFeed(w http.ResponseWriter, req *http.Request) {
 	})
 }
 
+// ObjectOwner 统一对象的所有者投影。
+type ObjectOwner struct {
+	Type string `json:"type"`
+	Ref  string `json:"ref"`
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+}
+
+// ObjectDetailData 七类对象统一详情。
+type ObjectDetailData struct {
+	ObjectType  string                       `json:"object_type"`
+	ObjectID    string                       `json:"object_id"`
+	Ref         string                       `json:"ref"`
+	Title       string                       `json:"title"`
+	Summary     string                       `json:"summary,omitempty"`
+	Cover       string                       `json:"cover,omitempty"`
+	Region      string                       `json:"region,omitempty"`
+	Owner       *ObjectOwner                 `json:"owner,omitempty"`
+	Fields      map[string]any               `json:"fields"`
+	Media       []string                     `json:"media,omitempty"`
+	Status      int16                        `json:"status"`
+	PublishedAt *time.Time                   `json:"published_at,omitempty"`
+	Badges      []verifycontract.Badge       `json:"badges,omitempty"`
+	Member      *membershipcontract.Member   `json:"member,omitempty"`
+	Following   bool                         `json:"following"`
+	Actions     []string                     `json:"actions"`
+	Permissions map[string]bool              `json:"permissions"`
+	Card        *profilecontract.Card        `json:"card,omitempty"`
+	Content     *contentcontract.Item        `json:"content,omitempty"`
+	Circle      *circlecontract.CircleDetail `json:"circle,omitempty"`
+}
+
+func objectTypes(typ string) (objectType, legacyType string, ok bool) {
+	switch typ {
+	case "user", "person":
+		return "person", "user", true
+	case "org", "company":
+		return "org", "org", true
+	case "content.project", "project":
+		return "project", "content.project", true
+	case "content.product", "product":
+		return "product", "content.product", true
+	case "content.meeting", "meeting":
+		return "meeting", "content.meeting", true
+	case "content.event", "event":
+		return "event", "content.event", true
+	case "circle":
+		return "circle", "circle", true
+	default:
+		return "", "", false
+	}
+}
+
+// handleObjectDetail 统一对象详情：七类对象共享一套返回结构，内部按类型分发。
+func (a *Aggregator) handleObjects(w http.ResponseWriter, r *http.Request) {
+	typ := r.URL.Query().Get("type")
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	cards, err := a.deps.Discovery.ListObjects(r.Context(), typ, limit, offset)
+	if err != nil {
+		writeErrCode(w, http.StatusInternalServerError, 1, "对象列表加载失败")
+		return
+	}
+	writeData(w, map[string]any{"items": cards, "limit": limit, "offset": offset})
+}
+
+func (a *Aggregator) handleObjectDetail(w http.ResponseWriter, req *http.Request) {
+	ref := strings.TrimSpace(req.URL.Query().Get("ref"))
+	typ, id, ok := splitRef(ref)
+	if !ok {
+		writeErr(w, 1, "参数错误")
+		return
+	}
+	objectType, legacyType, ok := objectTypes(typ)
+	if !ok {
+		writeErr(w, 1, "不支持的对象类型")
+		return
+	}
+	uid := userIDFrom(req.Context())
+	out := ObjectDetailData{
+		ObjectType:  objectType,
+		ObjectID:    strconv.FormatInt(id, 10),
+		Ref:         objectType + ":" + strconv.FormatInt(id, 10),
+		Fields:      map[string]any{},
+		Actions:     []string{},
+		Permissions: map[string]bool{},
+	}
+
+	switch objectType {
+	case "person", "org":
+		card, err := a.deps.Profile.CardOf(req.Context(), id)
+		if err != nil {
+			writeErrCode(w, http.StatusNotFound, 1, "对象不存在")
+			return
+		}
+		if uid == 0 {
+			card.NeedCodes, card.OfferCodes = nil, nil
+			card.AdvantageField, card.Background = "", ""
+			card.TargetCustomers, card.TargetChannels = "", ""
+			card.CoreStrength, card.OrgHonor, card.OrgDelivery = "", "", ""
+		}
+		out.Card = &card
+		out.Title = card.Name
+		out.Summary = card.Intro
+		out.Cover = strconv.FormatInt(card.AvatarFileID, 10)
+		out.Region = card.RegionCode
+		out.Fields = map[string]any{
+			"identity_type": card.IdentityType, "subject_type_code": card.SubjectTypeCode,
+			"industry_codes": card.IndustryCodes, "need_codes": card.NeedCodes, "offer_codes": card.OfferCodes,
+			"advantage_field": card.AdvantageField, "background": card.Background,
+			"target_customers": card.TargetCustomers, "target_channels": card.TargetChannels,
+			"core_strength": card.CoreStrength, "intro": card.Intro,
+			"org_honor": card.OrgHonor, "org_delivery": card.OrgDelivery,
+		}
+		if uid == 0 {
+			for _, k := range []string{"need_codes", "offer_codes", "advantage_field", "background", "target_customers", "target_channels", "core_strength", "org_honor", "org_delivery"} {
+				delete(out.Fields, k)
+			}
+		}
+		out.Actions = []string{"follow", "contact", "share"}
+		out.Permissions["can_edit"] = uid == id
+		if badges, err := a.deps.Verify.BadgesOf(req.Context(), entityref.Ref{Type: legacyType, ID: id}); err == nil {
+			out.Badges = badges
+		}
+		if m, active, err := a.deps.Membership.Me(req.Context(), id); err == nil && active {
+			out.Member = &m
+		}
+		if uid > 0 {
+			out.Following, _ = a.deps.Social.IsFollowing(req.Context(), uid, "user:"+strconv.FormatInt(id, 10))
+		}
+	case "project", "product", "meeting", "event":
+		item, err := a.deps.Content.Get(req.Context(), uid, id)
+		if err != nil {
+			writeErrCode(w, http.StatusNotFound, 1, "对象不存在")
+			return
+		}
+		out.Content = &item
+		out.Title = item.Title
+		out.Summary = item.Summary
+		out.Status = item.Status
+		out.PublishedAt = item.PublishedAt
+		out.Region = item.RegionCode
+		out.Fields = item.Fields
+		out.Cover = strconv.FormatInt(item.CoverFileID, 10)
+		out.Media = []string{}
+		if item.CoverFileID != 0 {
+			out.Media = append(out.Media, strconv.FormatInt(item.CoverFileID, 10))
+		}
+		for _, key := range []string{"image_file_ids", "carousel_file_ids"} {
+			switch v := item.Fields[key].(type) {
+			case []any:
+				for _, x := range v {
+					out.Media = append(out.Media, fmt.Sprint(x))
+				}
+			case []string:
+				out.Media = append(out.Media, v...)
+			}
+		}
+		if item.Fields["poster_file_id"] != nil {
+			out.Media = append(out.Media, fmt.Sprint(item.Fields["poster_file_id"]))
+		}
+		ownerType := "person"
+		if item.OwnerRef.Type == "org" {
+			ownerType = "org"
+		}
+		out.Owner = &ObjectOwner{
+			Type: ownerType,
+			Ref:  ownerType + ":" + strconv.FormatInt(item.OwnerRef.ID, 10),
+			ID:   strconv.FormatInt(item.OwnerRef.ID, 10),
+		}
+		if owner, err := a.deps.Profile.CardOf(req.Context(), item.OwnerRef.ID); err == nil {
+			out.Owner.Name = owner.Name
+			out.Owner.Ref = ownerType + ":" + strconv.FormatInt(owner.UserID, 10)
+			_ = owner
+		}
+		out.Actions = []string{"follow", "contact", "share"}
+		if item.Kind == contentcontract.KindMeeting || item.Kind == contentcontract.KindEvent {
+			out.Actions = append(out.Actions, "signup")
+		}
+		out.Permissions["can_edit"] = uid > 0 && uid == item.OwnerRef.ID
+		if uid > 0 {
+			out.Following, _ = a.deps.Social.IsFollowing(req.Context(), uid, ref)
+		}
+	case "circle":
+		d, err := a.deps.Circle.Detail(req.Context(), uid, id)
+		if err != nil {
+			writeErrCode(w, http.StatusNotFound, 1, "圈子不存在")
+			return
+		}
+		out.Circle = &d
+		out.Title = d.Name
+		out.Summary = d.Intro
+		out.Region = d.RegionCode
+		out.Status = d.Status
+		out.Fields = map[string]any{
+			"type": d.Type, "member_count": d.MemberCount, "my_role": d.MyRole,
+			"joined": d.Joined, "industry_codes": d.IndustryCodes, "intro": d.Intro,
+		}
+		out.Owner = &ObjectOwner{Type: "person", Ref: "person:" + strconv.FormatInt(d.OwnerUserID, 10), ID: strconv.FormatInt(d.OwnerUserID, 10)}
+		if owner, err := a.deps.Profile.CardOf(req.Context(), d.OwnerUserID); err == nil {
+			out.Owner.Name = owner.Name
+		}
+		if d.CoverFileID != 0 {
+			out.Cover = strconv.FormatInt(d.CoverFileID, 10)
+			out.Media = []string{out.Cover}
+		}
+		out.Actions = []string{"share"}
+		if !d.Joined && d.Status == 0 {
+			out.Actions = append(out.Actions, "join")
+		}
+		out.Permissions["can_edit"] = uid > 0 && uid == d.OwnerUserID
+	}
+	writeData(w, out)
+}
+
 func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 	ref := req.URL.Query().Get("ref")
 	typ, id, ok := splitRef(ref)
@@ -249,6 +703,9 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 	switch {
 	case typ == "user" || typ == "org":
 		if card, err := a.deps.Profile.CardOf(req.Context(), id); err == nil {
+			if uid == 0 {
+				card = guestCard(card)
+			}
 			out.Card = &card
 		}
 		if badges, err := a.deps.Verify.BadgesOf(req.Context(), entityref.Ref{Type: typ, ID: id}); err == nil {
@@ -256,6 +713,20 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 		}
 		if m, active, err := a.deps.Membership.Me(req.Context(), id); err == nil && active {
 			out.Member = &m
+		}
+		// 关联展示该个人/企业已发布的内容（只取展示中，最多 8 条）。
+		if items, err := a.deps.Content.ListByOwner(req.Context(), id, ""); err == nil {
+			works := make([]contentcontract.Item, 0, 8)
+			for _, it := range items {
+				if it.Status != 1 {
+					continue
+				}
+				works = append(works, it)
+				if len(works) >= 8 {
+					break
+				}
+			}
+			out.Works = works
 		}
 		if uid > 0 {
 			if following, err := a.deps.Social.IsFollowing(req.Context(), uid, ref); err == nil {
@@ -266,6 +737,9 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 		if item, err := a.deps.Content.Get(req.Context(), uid, id); err == nil {
 			out.Content = &item
 			if card, err := a.deps.Profile.CardOf(req.Context(), item.OwnerRef.ID); err == nil {
+				if uid == 0 {
+					card = guestCard(card)
+				}
 				out.Owner = &card
 			}
 		}
@@ -402,33 +876,37 @@ func (a *Aggregator) adminAuthPerm(perm string, next http.HandlerFunc) http.Hand
 				token = h[7:]
 			}
 		}
-		if token == "" {
-			writeErrCode(w, http.StatusUnauthorized, 2, "未登录")
+		guard := adminauth.Guard{
+			Authenticate: a.deps.Identity.Authenticate,
+			UserBrief: func(ctx context.Context, uid int64) (int, int16, error) {
+				b, err := a.deps.Identity.UserBrief(ctx, uid)
+				return b.AuthzVer, b.Status, err
+			},
+			IsAdmin: func(ctx context.Context, uid int64) (bool, error) {
+				if a.deps.RBAC != nil {
+					return a.deps.RBAC.IsAdmin(ctx, uid)
+				}
+				return a.deps.Identity.IsAdmin(ctx, uid)
+			},
+			HasPerm: func(ctx context.Context, uid int64, p string) (bool, error) {
+				if a.deps.RBAC == nil {
+					return true, nil
+				}
+				return a.deps.RBAC.HasPerm(ctx, uid, p)
+			},
+		}
+		uid, gerr := guard.Check(req.Context(), token, perm)
+		if gerr != nil {
+			writeErrCode(w, gerr.Status, gerr.Code, gerr.Message)
 			return
 		}
-		uid, _, err := a.deps.Identity.Authenticate(req.Context(), token)
-		if err != nil {
-			writeErrCode(w, http.StatusUnauthorized, 2, "登录已失效")
-			return
-		}
-		admin := false
+		ctx := req.Context()
 		if a.deps.RBAC != nil {
-			admin, _ = a.deps.RBAC.IsAdmin(req.Context(), uid)
-		} else {
-			admin, _ = a.deps.Identity.IsAdmin(req.Context(), uid)
+			super, _ := a.deps.RBAC.IsSuper(ctx, uid)
+			codes, subtree, _ := a.deps.RBAC.RegionScope(ctx, uid)
+			ctx = adminauth.WithScope(ctx, adminauth.Scope{Codes: codes, Subtree: subtree, Restricted: !super})
 		}
-		if !admin {
-			writeErrCode(w, http.StatusForbidden, 3, "无后台权限")
-			return
-		}
-		if perm != "" && a.deps.RBAC != nil {
-			ok, err := a.deps.RBAC.HasPerm(req.Context(), uid, perm)
-			if err != nil || !ok {
-				writeErrCode(w, http.StatusForbidden, 3, "无操作权限")
-				return
-			}
-		}
-		next(w, req.WithContext(context.WithValue(req.Context(), ctxUserID{}, uid)))
+		next(w, req.WithContext(context.WithValue(ctx, ctxUserID{}, uid)))
 	}
 }
 
@@ -453,22 +931,25 @@ func (a *Aggregator) auth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// optionalAuth 可选登录：无令牌时以游客（uid=0）继续，令牌非法则拒绝。
+// optionalAuth 可选登录：无令牌或令牌失效时以游客（uid=0）继续；只有需要登录的接口才强制 401。
 func (a *Aggregator) optionalAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
+		guest := func() {
+			next(w, req.WithContext(context.WithValue(req.Context(), ctxUserID{}, int64(0))))
+		}
 		token := bearer(req)
 		if token == "" {
-			next(w, req.WithContext(context.WithValue(req.Context(), ctxUserID{}, int64(0))))
+			guest()
 			return
 		}
 		uid, ver, err := a.deps.Identity.Authenticate(req.Context(), token)
 		if err != nil {
-			writeErr(w, 2, "登录已失效")
+			guest()
 			return
 		}
 		brief, err := a.deps.Identity.UserBrief(req.Context(), uid)
 		if err != nil || brief.AuthzVer != ver || (brief.Status != 0 && brief.Status != 1) {
-			writeErr(w, 2, "登录已失效")
+			guest()
 			return
 		}
 		next(w, req.WithContext(context.WithValue(req.Context(), ctxUserID{}, uid)))

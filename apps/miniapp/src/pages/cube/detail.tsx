@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow, useRouter } from '@tarojs/taro'
 import { View, Text, Button, Input } from '@tarojs/components'
@@ -15,6 +16,7 @@ export default function CubeDetail() {
   const [cube, setCube] = useState<Cube | null>(null)
   const [members, setMembers] = useState<CubeMember[]>([])
   const [myUserId, setMyUserId] = useState('')
+  const [regionName, setRegionName] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [removing, setRemoving] = useState<CubeMember | null>(null)
@@ -29,7 +31,16 @@ export default function CubeDetail() {
       const [c, m, me] = await Promise.all([api.cubeDetail(id), api.cubeMembers(id), api.me()])
       setCube(c)
       setMembers(m.items ?? [])
-      setMyUserId(me.user_id)
+      setMyUserId(me.id)
+      if (c.region_code) {
+        void api
+          .listDict('region', undefined, c.region_code)
+          .then((res) => {
+            const hit = (res.items ?? []).find((x) => x.code === c.region_code)
+            setRegionName(hit?.name ?? '')
+          })
+          .catch(() => undefined)
+      }
     } catch {
       setError(true)
     } finally {
@@ -147,7 +158,7 @@ export default function CubeDetail() {
 
   if (!cube && (loading || error)) {
     return (
-      <View className="page">
+      <View className={`page ${fontClass()}`}>
         <StateView loading={loading} error={error} onRetry={() => void load()} />
       </View>
     )
@@ -157,29 +168,58 @@ export default function CubeDetail() {
   const canManage = my === 1 || my === 2
 
   return (
-    <View className="page">
-      <View className="detail-head">
-        <Text className="detail-head__title">{cube.name}</Text>
-        <Text className="detail-head__type">
-          {cube.member_count} 人 · {cube.region_code || '未设区域'} · {cube.plan_level === 1 ? '基础档' : cube.plan_level === 2 ? '进阶档' : '高阶档'} · {ROLE[my] ?? '访客'}
-        </Text>
+    <View className={`page ${fontClass()}`}>
+      <View className="cube-hero">
+        <View className="cube-hero__top">
+          <View className="cube-hero__avatar"><Text>猫</Text></View>
+          <View className="cube-hero__body">
+            <Text className="cube-hero__name">{cube.name}</Text>
+            <Text className="cube-hero__meta">
+              {cube.member_count} 人 · {regionName || cube.region_code || '未设区域'} ·{' '}
+              {cube.plan_level === 1 ? '基础档' : cube.plan_level === 2 ? '进阶档' : '高阶档'} · {ROLE[my] ?? '访客'}
+            </Text>
+            <Text className="cube-hero__intro">{cube.direction || cube.intro || '多方协作、项目承接与任务跟进'}</Text>
+          </View>
+          <Text className="cube-hero__badge">猫立方</Text>
+        </View>
       </View>
 
-      <View className="menu">
-        <View className="menu__item" onClick={() => Taro.navigateTo({ url: `/pages/cube/project?id=${id}&type=1` })}>
-          <Text>重点合作闭环研究</Text>
+      <View className="section-title">核心模块</View>
+      <View className="cube-grid">
+        <View className="cube-grid__item" onClick={() => Taro.navigateTo({ url: `/pages/cube/project?id=${id}&type=1` })}>
+          <Text className="cube-grid__glyph">研</Text>
+          <Text className="cube-grid__title">重点合作闭环研究</Text>
+          <Text className="cube-grid__sub">行业与机会研究</Text>
         </View>
-        <View className="menu__item" onClick={() => Taro.navigateTo({ url: `/pages/cube/project?id=${id}&type=2` })}>
-          <Text>重点项目合作承接</Text>
+        <View className="cube-grid__item" onClick={() => Taro.navigateTo({ url: `/pages/cube/project?id=${id}&type=2` })}>
+          <Text className="cube-grid__glyph">项</Text>
+          <Text className="cube-grid__title">重点项目合作承接</Text>
+          <Text className="cube-grid__sub">项目列表与进度</Text>
         </View>
-        <View className="menu__item" onClick={() => Taro.navigateTo({ url: `/pages/cube/task?id=${id}` })}>
-          <Text>内部工作安排 / 任务</Text>
+        <View className="cube-grid__item" onClick={() => Taro.navigateTo({ url: `/pages/cube/task?id=${id}` })}>
+          <Text className="cube-grid__glyph">任</Text>
+          <Text className="cube-grid__title">内部工作安排</Text>
+          <Text className="cube-grid__sub">任务分配与跟进</Text>
         </View>
-        <View className="menu__item" onClick={() => void openChat('cube')}>
-          <Text>进入立方工作群</Text>
+        <View className="cube-grid__item" onClick={() => void openChat('cube')}>
+          <Text className="cube-grid__glyph">群</Text>
+          <Text className="cube-grid__title">立方工作群</Text>
+          <Text className="cube-grid__sub">成员即时沟通</Text>
         </View>
-        <View className="menu__item" onClick={() => Taro.navigateTo({ url: `/pages/cube/plan?id=${id}` })}>
-          <Text>订阅与分摊</Text>
+      </View>
+
+      <View className="detail-block">
+        <Text className="detail-block__title">项目承接与客户报备</Text>
+        <Text className="detail-block__body">
+          从「重点项目合作承接」建立项目，拆分任务并跟进；确认商机后提交重点客户报备，由猫王/猫蜜确认归属，避免重复跟进。
+        </Text>
+        <View className="detail-actions">
+          <Button className="btn-secondary" size="mini" onClick={() => Taro.navigateTo({ url: `/pages/cube/project?id=${id}&type=2` })}>
+            查看承接项目
+          </Button>
+          <Button className="btn-secondary" size="mini" onClick={() => Taro.navigateTo({ url: `/pages/cube/report?id=${id}` })}>
+            重点客户报备
+          </Button>
         </View>
       </View>
 

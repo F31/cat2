@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"time"
 
 	"catcube/internal/kernel/db"
@@ -33,9 +34,16 @@ type PhoneExchanger interface {
 	GetPhoneNumberByCode(ctx context.Context, code string) (string, error)
 }
 
+// SettingsReader 业务配置读取（*settings.Registry 满足；短信配置热生效）。
+type SettingsReader interface {
+	Get(ctx context.Context, spaceID int16, key string) (string, error)
+	Int(ctx context.Context, spaceID int16, key string) (int64, error)
+}
+
 // Repo 应用层所需仓储能力（PG 实现见 infra.Store）。
 type Repo interface {
 	FindUserByPhoneHMAC(ctx context.Context, hmac []byte) (infra.User, error)
+	FindUserByOpenID(ctx context.Context, openID string) (infra.User, error)
 	UserByID(ctx context.Context, id int64) (infra.User, error)
 	CreateUser(ctx context.Context, tx db.Tx, u infra.User) (int64, error)
 	BindOpenID(ctx context.Context, tx db.Tx, userID int64, openID string) error
@@ -48,8 +56,15 @@ type Repo interface {
 	RecordAttempt(ctx context.Context, tx db.Tx, userID int64, phoneHMAC []byte, success bool, ip string) error
 	RecentFailures(ctx context.Context, phoneHMAC []byte) (int, time.Time, error)
 	FailuresSinceLastSuccess(ctx context.Context, phoneHMAC []byte) (int, error)
-	SaveSMSCode(ctx context.Context, phoneHMAC, codeHash []byte, ttl time.Duration) error
 	ConsumeSMSCode(ctx context.Context, phoneHMAC, codeHash []byte) (bool, error)
+	// 短信发送台账（p7 双路径注册：先落库再发送）
+	CreateSMSCodeAndMessage(ctx context.Context, phoneHMAC, codeHash, phoneEnc []byte,
+		ttl time.Duration, scene, templateID, ip string) (int64, error)
+	RefreshSMSCode(ctx context.Context, phoneHMAC, codeHash []byte, ttl time.Duration) error
+	RecentSMSSent(ctx context.Context, phoneHMAC []byte, scene string, window time.Duration) (time.Time, bool, error)
+	CountSMSToday(ctx context.Context, phoneHMAC []byte, ip string) (phoneN, ipN int, err error)
+	ListDueSMS(ctx context.Context, limit int) ([]infra.SMSMessage, error)
+	MarkSMSResult(ctx context.Context, id int64, status int16, providerMsg, errCode string, nextRetry time.Time) error
 }
 
 // Service 身份应用服务。
@@ -61,7 +76,8 @@ type Service struct {
 	enc      *sensitive.Encryptor
 	blindKey []byte
 	bus      *eventbus.Bus
-	notify   ports.Notify
+	sms      ports.SMS
+	settings SettingsReader
 	// DevSMSCode 非空时作为固定验证码（开发/联调），生产留空走真实短信。
 	DevSMSCode string
 	// failThreshold 登录失败阈值（超管可配；p4 §3.4）。
@@ -70,23 +86,33 @@ type Service struct {
 
 // Options 构造参数。
 type Options struct {
-	Repo       Repo
-	Pool       *db.Pool
-	Tokens     *TokenService
-	WeChat     PhoneExchanger
-	Encryptor  *sensitive.Encryptor
-	BlindKey   []byte
-	Bus        *eventbus.Bus
-	Notify     ports.Notify
+	Repo      Repo
+	Pool      *db.Pool
+	Tokens    *TokenService
+	WeChat    PhoneExchanger
+	Encryptor *sensitive.Encryptor
+	BlindKey  []byte
+	Bus       *eventbus.Bus
+	SMS       ports.SMS
+	// Settings 业务配置（短信模板/参数/限额；热生效）。
+	Settings   SettingsReader
 	DevSMSCode string
 	// FailThreshold 登录失败阈值提供者（缺省 5）。
 	FailThreshold func(ctx context.Context) int
 }
 
 func NewService(o Options) *Service {
+	// 归一化 typed-nil：Deps 里未配置的 *settings.Registry 赋给接口后 != nil，
+	// 直接调用会空指针；这里显式降级为 nil，走默认值。
+	if o.Settings != nil {
+		if v := reflect.ValueOf(o.Settings); v.Kind() == reflect.Ptr && v.IsNil() {
+			o.Settings = nil
+		}
+	}
 	return &Service{
 		repo: o.Repo, pool: o.Pool, tokens: o.Tokens, wechat: o.WeChat,
-		enc: o.Encryptor, blindKey: o.BlindKey, bus: o.Bus, notify: o.Notify,
+		enc: o.Encryptor, blindKey: o.BlindKey, bus: o.Bus,
+		sms: o.SMS, settings: o.Settings,
 		DevSMSCode: o.DevSMSCode, failThreshold: o.FailThreshold,
 	}
 }
@@ -133,7 +159,7 @@ func (s *Service) sendSMSCodeToUser(ctx context.Context, userID int64, templateI
 	if err != nil || phone == "" {
 		return domain.ErrPhoneRequired
 	}
-	return s.requestSMSCode(ctx, phone, templateID)
+	return s.requestSMSCode(ctx, phone, templateID, "")
 }
 
 // VerifyStepUpCode 校验二次验证码；成功记录一次成功尝试（清除失败计数）。
@@ -197,13 +223,32 @@ func (s *Service) WeChatLogin(ctx context.Context, code, phoneCode, device, ip s
 	}
 	openID, _, err := s.wechat.Code2Session(ctx, code)
 	if err != nil {
+		slog.Warn("identity 微信 code2session 失败", "err", err)
 		return LoginResult{}, fmt.Errorf("%w: %v", domain.ErrWeChatUpstream, err)
 	}
 	if phoneCode == "" {
-		return LoginResult{}, domain.ErrPhoneRequired
+		// 静默登录：已注册用户按 openid 直接换发令牌，不再要求手机号授权；
+		// 新用户仍必须走手机号授权完成注册。
+		u, err := s.repo.FindUserByOpenID(ctx, openID)
+		if err != nil {
+			if err == infra.ErrNotFound {
+				return LoginResult{}, domain.ErrPhoneRequired
+			}
+			return LoginResult{}, err
+		}
+		if !domain.CanLogin(u.Status) {
+			return LoginResult{}, domain.StatusError(u.Status)
+		}
+		tokens, err := s.startSession(ctx, u.ID, u.AuthzVer, device)
+		if err != nil {
+			return LoginResult{}, err
+		}
+		_ = s.repo.TouchActive(ctx, u.ID)
+		return LoginResult{UserID: u.ID, Tokens: tokens, Nickname: u.Nickname}, nil
 	}
 	phone, err := s.wechat.GetPhoneNumberByCode(ctx, phoneCode)
 	if err != nil {
+		slog.Warn("identity 微信手机号换取失败", "err", err)
 		return LoginResult{}, fmt.Errorf("%w: %v", domain.ErrWeChatUpstream, err)
 	}
 	if !domain.ValidPhone(phone) {
@@ -257,7 +302,8 @@ func (s *Service) register(ctx context.Context, openID, phone string, hmac []byt
 	} else {
 		phoneEnc = []byte(phone) // 未配置密钥（开发）：明文占位，启动时已告警
 	}
-	u := infra.User{OpenID: openID, PhoneEnc: phoneEnc, PhoneHMAC: hmac, Nickname: "猫平方用户", AuthzVer: 1, IdentityType: identityType}
+	// 昵称不再写平台占位名：留空由用户在「我的」里设置，避免所有账号都叫「猫平方用户」
+	u := infra.User{OpenID: openID, PhoneEnc: phoneEnc, PhoneHMAC: hmac, AuthzVer: 1, IdentityType: identityType}
 	err := s.pool.InTx(ctx, func(tx db.Tx) error {
 		id, err := s.repo.CreateUser(ctx, tx, u)
 		if err != nil {
@@ -355,36 +401,9 @@ func (s *Service) Refresh(ctx context.Context, refreshPlain string) (contract.To
 	return contract.Tokens{AccessToken: access, RefreshToken: newPlain, ExpiresIn: int(s.tokens.AccessTTL().Seconds())}, nil
 }
 
-// RequestSMSCode 发送验证码（同号历史未用码作废，5 分钟有效）。
-func (s *Service) RequestSMSCode(ctx context.Context, phone string) error {
-	return s.requestSMSCode(ctx, phone, "login")
-}
-
-func (s *Service) requestSMSCode(ctx context.Context, phone, templateID string) error {
-	if !domain.ValidPhone(phone) {
-		return domain.ErrPhoneRequired
-	}
-	code := s.DevSMSCode
-	if code == "" {
-		code = randomCode()
-	}
-	hmac := sensitive.BlindIndex(s.blindKey, phone)
-	if err := s.repo.SaveSMSCode(ctx, hmac, codeHash(hmac, code), SMSCodeTTL); err != nil {
-		return err
-	}
-	if s.notify != nil {
-		if err := s.notify.SendSMS(ctx, phone, templateID, map[string]string{"code": code}); err != nil {
-			return err
-		}
-		return nil
-	}
-	// 未配置短信通道（开发/联调）：验证码只进日志，绝不回传响应
-	slog.Info("sms code (dev, 未配置短信通道)", "phone", maskTail(phone), "code", code)
-	return nil
-}
-
 // SMSLogin 短信验证码登录（备选通道）：锁定 → 校验码 → 查/建用户 → 会话。
-func (s *Service) SMSLogin(ctx context.Context, phone, code, device, ip string) (LoginResult, error) {
+// identityType 仅注册新用户时生效（0=默认个人），与微信路径口径一致。
+func (s *Service) SMSLogin(ctx context.Context, phone, code, device, ip string, identityType int16) (LoginResult, error) {
 	if !domain.ValidPhone(phone) || code == "" {
 		return LoginResult{}, domain.ErrPhoneRequired
 	}
@@ -412,7 +431,10 @@ func (s *Service) SMSLogin(ctx context.Context, phone, code, device, ip string) 
 	switch {
 	case err == infra.ErrNotFound:
 		isNew = true
-		if u, err = s.register(ctx, "", phone, hmac, 1); err != nil {
+		if identityType != 1 && identityType != 2 {
+			identityType = 1
+		}
+		if u, err = s.register(ctx, "", phone, hmac, identityType); err != nil {
 			return LoginResult{}, err
 		}
 	case err != nil:
@@ -447,11 +469,4 @@ func codeHash(phoneHMAC []byte, code string) []byte {
 	h.Write([]byte(":"))
 	h.Write([]byte(code))
 	return h.Sum(nil)
-}
-
-func maskTail(phone string) string {
-	if len(phone) < 4 {
-		return "***"
-	}
-	return "***" + phone[len(phone)-4:]
 }

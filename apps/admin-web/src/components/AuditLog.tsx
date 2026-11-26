@@ -11,6 +11,40 @@ const RESULT: Record<number, { text: string; color: string }> = {
 }
 const CHANNEL: Record<string, string> = { admin: '后台', mp: '小程序', jobs: '任务', open: '开放' }
 
+const ACTION_LABEL: Record<string, string> = {
+  'admin:login:password': '后台密码登录',
+  'admin:password:change': '修改后台密码',
+  'admin:password:reset': '重置后台密码',
+  'admin:password:reset:code': '生成密码重置验证码',
+  'admin:perm:denied': '权限不足被拒绝',
+  'identity:consent:record': '记录协议同意',
+  'identity:login:locked': '登录锁定',
+  'identity:user:create': '创建用户',
+  'identity:user:update': '更新用户',
+  'identity:user:ban': '封禁用户',
+  'identity:user:unban': '解封用户',
+  'identity:sms:test': '测试短信通道',
+  'profile:contact:view': '查看联系方式',
+  'profile:identity:modify:denied': '拒绝身份信息修改',
+  'profile:admin:org:update': '后台更新组织资料',
+  'content:review:approve': '内容审核通过',
+  'content:review:reject': '内容审核驳回',
+  'content:takedown': '内容下架',
+  'content:restore': '内容恢复',
+  'content:review': '内容审核',
+  'ops:feedback:handle': '处理用户反馈',
+  'ops:setting:set': '修改系统设置',
+  'ops:miniapp:set': '修改小程序配置',
+  'ops:rbac:assign': '分配角色权限',
+  'verify:cert:review': '审核认证材料',
+  'verify:cert:realname:view': '查看实名认证信息',
+  'cube:admin:chat_view': '查看猫立方群聊',
+  'trade:pay:notify:invalid_sign': '支付回调验签失败',
+  'trade:refund:execute': '执行订单退款',
+}
+const actionText = (code: string, label?: string) =>
+  label || ACTION_LABEL[code] || code.split(':').map((s) => s.trim()).filter(Boolean).join(' · ')
+
 function fmtTime(v?: number): string {
   if (!v) return '—'
   const d = new Date(v * 1000)
@@ -27,12 +61,13 @@ export default function AuditLog() {
   })
   const [detail, setDetail] = useState<AuditEntry | null>(null)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true)
     try {
-      const res = await adminApi.audits(filters)
+      const res = await adminApi.audits(filters, signal)
       setRows(res.items ?? [])
     } catch (e) {
+      if (e instanceof Error && e.name === 'AbortError') return
       message.error(e instanceof Error ? e.message : '加载失败')
     } finally {
       setLoading(false)
@@ -40,7 +75,12 @@ export default function AuditLog() {
   }, [filters])
 
   useEffect(() => {
-    void load()
+    const c = new AbortController()
+    const t = setTimeout(() => void load(c.signal), 300)
+    return () => {
+      clearTimeout(t)
+      c.abort()
+    }
   }, [load])
 
   const open = async (id: number) => {
@@ -70,7 +110,7 @@ export default function AuditLog() {
       dataIndex: 'action_label',
       render: (v: string | undefined, r) => (
         <Tooltip title={r.action}>
-          <span>{v || r.action}</span>
+          <span>{actionText(r.action, v)}</span>
         </Tooltip>
       ),
     },
@@ -132,7 +172,7 @@ export default function AuditLog() {
             <Descriptions.Item label="IP 地址">{detail.ip || '—'}</Descriptions.Item>
             <Descriptions.Item label="动作">
               <Space direction="vertical" size={0}>
-                <span>{detail.action_label || detail.action}</span>
+                <span>{actionText(detail.action, detail.action_label)}</span>
                 <code>{detail.action}</code>
               </Space>
             </Descriptions.Item>

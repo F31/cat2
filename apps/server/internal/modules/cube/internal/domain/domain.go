@@ -146,16 +146,18 @@ var MachinePlan = statemachine.Def{
 type PlanTier struct {
 	Level       int16
 	Name        string
-	CubeLimit   int // 可加入立方数；0 表示不限
+	CreateLimit int // 可创建立方数；0 表示不限
+	JoinLimit   int // 可加入立方数（不含自己创建）；0 表示不限
+	CubeLimit   int // 兼容旧字段：创建上限
 	MemberLimit int // 单立方成员上限；0 表示不限
 	PriceFen    int64
 }
 
-// DefaultTiers 三档默认（基础免费 1/≤10；进阶 3/≤50 ¥999；高阶不限/不限 ¥2999）。
+// DefaultTiers 三档默认（基础 1 创建/1 加入/≤10；进阶 3/3/≤50；高阶不限）。
 var DefaultTiers = []PlanTier{
-	{Level: 1, Name: "基础", CubeLimit: 1, MemberLimit: 10, PriceFen: 0},
-	{Level: 2, Name: "进阶", CubeLimit: 3, MemberLimit: 50, PriceFen: 99900},
-	{Level: 3, Name: "高阶", CubeLimit: 0, MemberLimit: 0, PriceFen: 299900},
+	{Level: 1, Name: "基础", CreateLimit: 1, JoinLimit: 1, CubeLimit: 1, MemberLimit: 10, PriceFen: 0},
+	{Level: 2, Name: "进阶", CreateLimit: 3, JoinLimit: 3, CubeLimit: 3, MemberLimit: 50, PriceFen: 99900},
+	{Level: 3, Name: "高阶", CreateLimit: 0, JoinLimit: 0, CubeLimit: 0, MemberLimit: 0, PriceFen: 299900},
 }
 
 // Tier 取档位定义（不存在返回基础档）。
@@ -175,6 +177,7 @@ func ValidTier(level int16) bool {
 
 var (
 	ErrNotRealname     = errors.New("cube: 需先完成实名认证")
+	ErrHoneyUnverified = errors.New("cube: 猫蜜尚未实名认证")
 	ErrHoneyRequired   = errors.New("cube: 须指定 1 名猫蜜（不可为自己）")
 	ErrInviteInvalid   = errors.New("cube: 邀请码无效或已过期")
 	ErrRemoved         = errors.New("cube: 已被移除，须重新受邀加入")

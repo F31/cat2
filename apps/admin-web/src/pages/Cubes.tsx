@@ -17,8 +17,10 @@ const ROLE: Record<number, { text: string; color: string }> = {
 }
 const fmt = (v?: number | string) => {
   if (!v) return '—'
-  if (typeof v === 'string') return v.slice(0, 19).replace('T', ' ')
-  return new Date(v * 1000).toLocaleString()
+  const d = typeof v === 'number' ? new Date(v * 1000) : new Date(v)
+  if (Number.isNaN(d.getTime())) return String(v).slice(0, 19).replace('T', ' ')
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
 // 广场 → 猫立方管理：列表/封禁/解散 + 详情（成员/猫王猫蜜调整/项目/群聊合规查看）。
@@ -33,12 +35,22 @@ export default function Cubes() {
   const [detailLoading, setDetailLoading] = useState(false)
   const [removeTarget, setRemoveTarget] = useState<{ uid: string; name: string } | null>(null)
   const [removeReason, setRemoveReason] = useState('')
+  const [userMap, setUserMap] = useState<Record<string, { name: string; phone: string }>>({})
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
       const res = await adminApi.cubes(q)
-      setRows(res.items ?? [])
+      const items = res.items ?? []
+      setRows(items)
+      const ids = Array.from(new Set(items.flatMap((c) => [c.leader_id, c.honey_id]).filter(Boolean) as string[]))
+      const brief = ids.length ? await adminApi.usersBrief(ids).catch(() => ({ items: [] })) : { items: [] }
+      const byId = new Map(brief.items.map((u) => [u.id, u]))
+      const entries = ids.map((id) => {
+        const u = byId.get(id)
+        return [id, u ? { name: u.real_name || u.nickname || id, phone: u.phone_masked || '未绑定' } : { name: id, phone: '—' }] as const
+      })
+      setUserMap(Object.fromEntries(entries))
     } catch (e) {
       message.error(e instanceof Error ? e.message : '加载失败')
     } finally {
@@ -129,11 +141,17 @@ export default function Cubes() {
     }
   }
 
+  const userLabel = (id?: string) => {
+    if (!id) return '—'
+    const u = userMap[id]
+    return u ? `${u.name}（${u.phone}）` : id
+  }
+
   const columns: ColumnsType<AdminCube> = [
     { title: '立方ID', dataIndex: 'id' },
     { title: '名称', dataIndex: 'name' },
-    { title: '猫王', dataIndex: 'leader_id' },
-    { title: '猫蜜', dataIndex: 'honey_id', render: (v?: string) => v || '—' },
+    { title: '猫王', dataIndex: 'leader_id', render: (v?: string) => userLabel(v) },
+    { title: '猫蜜', dataIndex: 'honey_id', render: (v?: string) => userLabel(v) },
     { title: '订阅档位', dataIndex: 'plan_level', render: (v: number) => PLAN[v] ?? v },
     { title: '成员数', dataIndex: 'member_count' },
     { title: '项目数', dataIndex: 'project_count', render: (v?: number) => v ?? 0 },
@@ -191,8 +209,8 @@ export default function Cubes() {
                     <Descriptions.Item label="状态"><Tag color={STATUS[detail.cube.status]?.color}>{STATUS[detail.cube.status]?.text}</Tag></Descriptions.Item>
                     <Descriptions.Item label="名称">{detail.cube.name}</Descriptions.Item>
                     <Descriptions.Item label="订阅档位">{PLAN[detail.cube.plan_level] ?? detail.cube.plan_level}</Descriptions.Item>
-                    <Descriptions.Item label="猫王">{detail.cube.leader_id}</Descriptions.Item>
-                    <Descriptions.Item label="猫蜜">{detail.cube.honey_id || '—'}</Descriptions.Item>
+                    <Descriptions.Item label="猫王">{userLabel(detail.cube.leader_id)}</Descriptions.Item>
+                    <Descriptions.Item label="猫蜜">{userLabel(detail.cube.honey_id)}</Descriptions.Item>
                     <Descriptions.Item label="成员数">{detail.cube.member_count}</Descriptions.Item>
                     <Descriptions.Item label="区域">{detail.cube.region_code || '—'}</Descriptions.Item>
                     <Descriptions.Item label="行业">{detail.cube.industry_codes?.join(' / ') || '—'}</Descriptions.Item>

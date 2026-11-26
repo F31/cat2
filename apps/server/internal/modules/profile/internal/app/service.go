@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"catcube/internal/kernel/db"
@@ -32,7 +33,7 @@ type Repo interface {
 type UpdateInput struct {
 	SubjectTypeCode      string          `json:"subject_type_code"`
 	Name                 string          `json:"name"`
-	AvatarFileID         int64           `json:"avatar_file_id"`
+	AvatarFileID         FlexID          `json:"avatar_file_id"`
 	RegionCode           string          `json:"region_code"`
 	IndustryCodes        []string        `json:"industry_codes"`
 	NeedCodes            []string        `json:"need_codes"`
@@ -41,11 +42,78 @@ type UpdateInput struct {
 	Background           string          `json:"background"`
 	TargetCustomers      string          `json:"target_customers"`
 	TargetChannels       string          `json:"target_channels"`
-	QualificationFileIDs []int64         `json:"qualification_file_ids"`
+	QualificationFileIDs *FlexIDs        `json:"qualification_file_ids"`
 	CoreStrength         string          `json:"core_strength"`
+	OrgHonor             string          `json:"org_honor"`
+	OrgDelivery          string          `json:"org_delivery"`
+	Company              string          `json:"company"`
+	JobTitle             string          `json:"job_title"`
+	Association          string          `json:"association"`
+	IdentityTag          string          `json:"identity_tag"`
 	Intro                string          `json:"intro"`
 	ContactPhone         string          `json:"contact_phone"`
 	Visibility           map[string]bool `json:"visibility_settings"`
+}
+
+// FlexID 兼容契约里的字符串 ID（"123"）与数字 ID（123）。
+// CardUpdate.avatar_file_id 在 OpenAPI 中声明为 string，而小程序上传后拿到的也是字符串；
+// 历史客户端可能传 number，两种都收，避免整包解析失败。
+type FlexID int64
+
+func (f *FlexID) UnmarshalJSON(b []byte) error {
+	raw := strings.TrimSpace(string(b))
+	if raw == "null" || raw == `""` {
+		*f = 0
+		return nil
+	}
+	raw = strings.Trim(raw, `"`)
+	if raw == "" {
+		*f = 0
+		return nil
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return fmt.Errorf("id 必须为数字或数字字符串: %q", raw)
+	}
+	*f = FlexID(n)
+	return nil
+}
+
+// FlexIDs ID 数组（元素同样兼容字符串/数字）。
+type FlexIDs []FlexID
+
+func (fs *FlexIDs) UnmarshalJSON(b []byte) error {
+	raw := strings.TrimSpace(string(b))
+	if raw == "null" {
+		*fs = nil
+		return nil
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(b, &items); err != nil {
+		return err
+	}
+	out := make([]FlexID, 0, len(items))
+	for _, item := range items {
+		var id FlexID
+		if err := id.UnmarshalJSON(item); err != nil {
+			return err
+		}
+		out = append(out, id)
+	}
+	*fs = out
+	return nil
+}
+
+// Int64s 转成 int64 切片（供仓储层使用）。
+func (fs FlexIDs) Int64s() []int64 {
+	if len(fs) == 0 {
+		return nil
+	}
+	out := make([]int64, 0, len(fs))
+	for _, id := range fs {
+		out = append(out, int64(id))
+	}
+	return out
 }
 
 // Options 构造参数。
@@ -57,6 +125,12 @@ type Options struct {
 	Dict     dictcontract.Facade
 	Identity idcontract.Facade
 	Encrypt  *sensitive.Encryptor
+	RealName RealNameProvider
+}
+
+// RealNameProvider 已实名姓名查询（verify 提供；用于判断改名是否与证件一致）。
+type RealNameProvider interface {
+	CurrentRealName(ctx context.Context, userID int64) (string, error)
 }
 
 // Service 名片应用服务。
@@ -68,11 +142,12 @@ type Service struct {
 	dict     dictcontract.Facade
 	identity idcontract.Facade
 	enc      *sensitive.Encryptor
+	realname RealNameProvider
 }
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, media: o.Media,
-		dict: o.Dict, identity: o.Identity, enc: o.Encrypt}
+		dict: o.Dict, identity: o.Identity, enc: o.Encrypt, realname: o.RealName}
 }
 
 // EnsureCard 确保名片存在（注册/首次访问时懒建，返回账号摘要）。
@@ -131,6 +206,12 @@ func (s *Service) AdminUpdateOrgCard(ctx context.Context, userID int64, in prfco
 	next.NeedCodes = in.NeedCodes
 	next.OfferCodes = in.OfferCodes
 	next.CoreStrength = in.CoreStrength
+	next.OrgHonor = in.OrgHonor
+	next.OrgDelivery = in.OrgDelivery
+	next.Company = in.Company
+	next.JobTitle = in.JobTitle
+	next.Association = in.Association
+	next.IdentityTag = in.IdentityTag
 	next.Intro = in.Intro
 	if err := domain.Validate(toDomain(next)); err != nil {
 		return prfcontract.Card{}, err
@@ -175,7 +256,7 @@ func (s *Service) UpdateCard(ctx context.Context, userID int64, in UpdateInput) 
 	next := cur
 	next.SubjectTypeCode = in.SubjectTypeCode
 	next.Name = strings.TrimSpace(in.Name)
-	next.AvatarFileID = in.AvatarFileID
+	next.AvatarFileID = int64(in.AvatarFileID)
 	next.RegionCode = in.RegionCode
 	next.IndustryCodes = in.IndustryCodes
 	next.NeedCodes = in.NeedCodes
@@ -185,6 +266,12 @@ func (s *Service) UpdateCard(ctx context.Context, userID int64, in UpdateInput) 
 	next.TargetCustomers = in.TargetCustomers
 	next.TargetChannels = in.TargetChannels
 	next.CoreStrength = in.CoreStrength
+	next.OrgHonor = in.OrgHonor
+	next.OrgDelivery = in.OrgDelivery
+	next.Company = in.Company
+	next.JobTitle = in.JobTitle
+	next.Association = in.Association
+	next.IdentityTag = in.IdentityTag
 	next.Intro = in.Intro
 	if in.Visibility != nil {
 		next.Visibility = domain.Visibility(in.Visibility)
@@ -194,9 +281,31 @@ func (s *Service) UpdateCard(ctx context.Context, userID int64, in UpdateInput) 
 	if err := domain.Validate(dc); err != nil {
 		return prfcontract.Card{}, err
 	}
-	// 认证主体信息锁定（locked_fields 由 verify 认证通过后写入）
+	// 认证主体信息锁定（locked_fields 由 verify 认证通过后写入）。
+	// 改名与证件姓名一致：直接保存，保持实名与姓名锁；
+	// 不一致：保存新姓名、解除姓名锁并重置实名，进入重新认证。
+	realnameRequired := false
+	restoreRealname := false
 	if locked := domain.LockedChange(toDomain(cur), dc, cur.LockedFields); locked != "" {
-		return prfcontract.Card{}, fmt.Errorf("%w: %s", domain.ErrFieldLocked, locked)
+		if locked != "name" {
+			return prfcontract.Card{}, fmt.Errorf("%w: %s", domain.ErrFieldLocked, locked)
+		}
+		remaining := removeLocked(cur.LockedFields, "name")
+		if other := domain.LockedChange(toDomain(cur), dc, remaining); other != "" {
+			return prfcontract.Card{}, fmt.Errorf("%w: %s", domain.ErrFieldLocked, other)
+		}
+		same := false
+		if s.realname != nil {
+			if verified, verr := s.realname.CurrentRealName(ctx, userID); verr == nil && verified != "" {
+				same = normalizeCardName(verified) == normalizeCardName(next.Name)
+			}
+		}
+		if !same {
+			next.LockedFields = remaining
+			realnameRequired = true
+		} else {
+			restoreRealname = true
+		}
 	}
 	// 标签合法性（行业/区域/需求/供给统一校验）
 	if s.dict != nil {
@@ -222,17 +331,22 @@ func (s *Service) UpdateCard(ctx context.Context, userID int64, in UpdateInput) 
 	_, _, tier := domain.Completion(dc)
 	next.ProfileTier = tier
 	next.SearchDocVersion = cur.SearchDocVersion + 1
-	next.QualificationIDs = in.QualificationFileIDs
 
-	// 资质图片引用计数（新增绑定 / 移除解绑），接 media.Bind
-	if s.media != nil {
-		added, removed := diffIDs(cur.QualificationIDs, in.QualificationFileIDs)
-		owner := fmt.Sprintf("user:%d", userID)
-		for _, id := range added {
-			_ = s.media.Bind(ctx, id, owner)
-		}
-		for _, id := range removed {
-			_ = s.media.Unbind(ctx, id, owner)
+	// 资质图片：字段缺失（未传）视为「不改动」，显式传数组（含空数组）才覆盖，
+	// 避免小程序名片页没有资质上传入口时把已有材料清空。
+	if in.QualificationFileIDs != nil {
+		ids := in.QualificationFileIDs.Int64s()
+		next.QualificationIDs = ids
+		// 资质图片引用计数（新增绑定 / 移除解绑），接 media.Bind
+		if s.media != nil {
+			added, removed := diffIDs(cur.QualificationIDs, ids)
+			owner := fmt.Sprintf("user:%d", userID)
+			for _, id := range added {
+				_ = s.media.Bind(ctx, id, owner)
+			}
+			for _, id := range removed {
+				_ = s.media.Unbind(ctx, id, owner)
+			}
 		}
 	}
 
@@ -247,7 +361,34 @@ func (s *Service) UpdateCard(ctx context.Context, userID int64, in UpdateInput) 
 	}); err != nil {
 		return prfcontract.Card{}, err
 	}
-	return toContract(next), nil
+	if realnameRequired {
+		if err := s.identity.MarkRealname(ctx, userID, 0); err != nil {
+			return prfcontract.Card{}, err
+		}
+	}
+	if restoreRealname {
+		// 姓名与已通过认证的证件姓名一致：恢复实名状态（例如先改成昵称被重置后改回）。
+		if err := s.identity.MarkRealname(ctx, userID, 1); err != nil {
+			return prfcontract.Card{}, err
+		}
+	}
+	res := toContract(next)
+	res.RealnameRequired = realnameRequired
+	return res, nil
+}
+
+func removeLocked(fields []string, target string) []string {
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		if f != target {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func normalizeCardName(s string) string {
+	return strings.ReplaceAll(strings.TrimSpace(s), " ", "")
 }
 
 // buildEvent 构造 ProfileUpdated / OrgCardUpdated。
@@ -256,6 +397,7 @@ func buildEvent(c infra.Card) eventbus.Event {
 		UserID:           c.UserID,
 		SubjectTypeCode:  c.SubjectTypeCode,
 		Name:             c.Name,
+		Intro:            c.Intro,
 		ProfileTier:      c.ProfileTier,
 		SearchDocVersion: c.SearchDocVersion,
 		Match: prfcontract.MatchProfile{
@@ -299,8 +441,13 @@ func (s *Service) PublicCard(ctx context.Context, userID int64) (prfcontract.Car
 	c.TargetChannels = d.TargetChannels
 	c.CoreStrength = d.CoreStrength
 	c.Intro = d.Intro
+	// 联系方式只经会员揭示接口下发，不在公开名片中返回明文。
+	hasContact := len(c.ContactPhoneEnc) > 0
 	c.ContactPhoneEnc = nil
-	return toContract(c), nil
+	out := toContract(c)
+	out.ContactPhone = ""
+	out.HasContact = hasContact
+	return out, nil
 }
 
 // OrgBrief 摘要。
@@ -404,6 +551,33 @@ func (s *Service) HandleUserRegistered(ctx context.Context, e eventbus.Event) er
 	return err
 }
 
+// SyncIdentityType 身份类型变化后回写名片并重发投影事件，保证 idn_user 是唯一事实源。
+func (s *Service) SyncIdentityType(ctx context.Context, userID int64, identityType int16) error {
+	cur, err := s.repo.GetByUserID(ctx, userID)
+	if errors.Is(err, infra.ErrNotFound) {
+		return nil
+	}
+	if err != nil || cur.IdentityType == identityType {
+		return err
+	}
+	cur.IdentityType = identityType
+	if identityType == 2 {
+		cur.SubjectTypeCode = "organ"
+	} else {
+		cur.SubjectTypeCode = "person"
+	}
+	cur.SearchDocVersion++
+	return s.pool.InTx(ctx, func(tx db.Tx) error {
+		if err := s.repo.Save(ctx, tx, cur); err != nil {
+			return err
+		}
+		if s.bus == nil {
+			return nil
+		}
+		return s.bus.Publish(ctx, tx, buildEvent(cur))
+	})
+}
+
 // ---- 映射辅助 ----
 
 func toDomain(c infra.Card) domain.Card {
@@ -423,7 +597,9 @@ func toContract(c infra.Card) prfcontract.Card {
 		IndustryCodes: c.IndustryCodes, NeedCodes: c.NeedCodes, OfferCodes: c.OfferCodes,
 		AdvantageField: c.AdvantageField, Background: c.Background,
 		TargetCustomers: c.TargetCustomers, TargetChannels: c.TargetChannels,
-		CoreStrength: c.CoreStrength, Intro: c.Intro, ProfileTier: c.ProfileTier,
+		CoreStrength: c.CoreStrength, OrgHonor: c.OrgHonor, OrgDelivery: c.OrgDelivery,
+		Company: c.Company, JobTitle: c.JobTitle, Association: c.Association, IdentityTag: c.IdentityTag,
+		Intro: c.Intro, ProfileTier: c.ProfileTier,
 		HasContact: len(c.ContactPhoneEnc) > 0,
 	}
 }

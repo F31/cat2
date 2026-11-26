@@ -1,3 +1,4 @@
+import { fontClass } from '../../services/font'
 import { useEffect, useState } from 'react'
 import Taro, { useRouter } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
@@ -29,7 +30,7 @@ export default function ChannelJoin() {
   }, [code])
 
   return (
-    <View className="page">
+    <View className={`page ${fontClass()}`}>
       <View className="support-head">
         <Text className="support-head__title">邀请加入</Text>
         <Text className="support-head__sub">{state === 'loading' ? '处理中…' : msg}</Text>
