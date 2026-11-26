@@ -137,7 +137,7 @@ func normalizeTestContentBody(method, path string, body any) any {
 			fields["category"] = "其他"
 		}
 		if _, ok := fields["carousel_file_ids"]; !ok {
-			fields["carousel_file_ids"] = []string{}
+			fields["carousel_file_ids"] = []string{"1"}
 		}
 		if _, ok := fields["core_strength"]; !ok {
 			fields["core_strength"] = "测试优势"
@@ -153,14 +153,14 @@ func normalizeTestContentBody(method, path string, body any) any {
 				fields["cooperation_mode"] = "其他"
 			}
 			if _, ok := fields["image_file_ids"]; !ok {
-				fields["image_file_ids"] = []string{}
+				fields["image_file_ids"] = []string{"1"}
 			}
 		case "product":
 			if _, ok := fields["category"]; !ok {
 				fields["category"] = "其他"
 			}
 			if _, ok := fields["carousel_file_ids"]; !ok {
-				fields["carousel_file_ids"] = []string{}
+				fields["carousel_file_ids"] = []string{"1"}
 			}
 			if _, ok := fields["core_strength"]; !ok {
 				fields["core_strength"] = "测试优势"
