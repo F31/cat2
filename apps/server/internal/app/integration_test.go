@@ -165,6 +165,19 @@ func normalizeTestContentBody(method, path string, body any) any {
 			if _, ok := fields["core_strength"]; !ok {
 				fields["core_strength"] = "测试优势"
 			}
+		case "event":
+			if _, ok := fields["event_type"]; !ok {
+				fields["event_type"] = "其他"
+			}
+			if _, ok := fields["host"]; !ok {
+				fields["host"] = "测试主办方"
+			}
+			if _, ok := fields["poster_file_id"]; !ok {
+				fields["poster_file_id"] = int64(1)
+			}
+			if _, ok := fields["signup_method"]; !ok {
+				fields["signup_method"] = "平台报名"
+			}
 		}
 	default:
 		return body
@@ -3622,6 +3635,7 @@ func TestIntegrationCircleMountToCube(t *testing.T) {
 		}
 	}
 	// A 建圈
+	_, admTok := loginAdmin(t, h)
 	_, env := h.do(http.MethodPost, "/api/mp/v1/circles", aTok, map[string]any{"name": "挂载圈", "type": 1})
 	var cir struct {
 		ID int64 `json:"id,string"`
@@ -3640,6 +3654,11 @@ func TestIntegrationCircleMountToCube(t *testing.T) {
 	_ = json.Unmarshal(env.Data, &bItem)
 	if _, e := h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/contents/%d/submit", bItem.ID), bTok, nil); e.Code != 0 {
 		t.Fatalf("提交项目失败: %+v", e)
+	}
+	// 挂载只针对已展示内容：先审核通过。
+	if s, e := h.do(http.MethodPost, fmt.Sprintf("/api/admin/v1/contents/%d/review", bItem.ID), admTok,
+		map[string]any{"approve": true}); s != http.StatusOK || e.Code != 0 {
+		t.Fatalf("审核项目失败: %d %+v", s, e)
 	}
 
 	// A 申请挂载 B 的内容 → 待确认（direct=false）
@@ -3886,6 +3905,7 @@ func TestIntegrationBFFCollaboration(t *testing.T) {
 func TestIntegrationAutoCircleSignupJoin(t *testing.T) {
 	h := newTestApp(t)
 	ownerID, owner := loginPhone(t, h, randPhone())
+	_, admTok := loginAdmin(t, h)
 	if s, env := h.do(http.MethodPost, "/api/mp/v1/certs", owner, map[string]any{
 		"cert_type": 1, "real_name": "活动主办方", "id_card_no": "110101199003070019", "agreed": true,
 	}); s != http.StatusOK || env.Code != 0 {
@@ -3901,8 +3921,15 @@ func TestIntegrationAutoCircleSignupJoin(t *testing.T) {
 		ID int64 `json:"id,string"`
 	}
 	_ = json.Unmarshal(env.Data, &item)
+	if item.ID == 0 {
+		t.Fatalf("创建活动失败: %+v", env)
+	}
 	if _, env := h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/contents/%d/submit", item.ID), owner, nil); env.Code != 0 {
 		t.Fatalf("提交活动失败: %+v", env)
+	}
+	if s, e := h.do(http.MethodPost, fmt.Sprintf("/api/admin/v1/contents/%d/review", item.ID), admTok,
+		map[string]any{"approve": true}); s != http.StatusOK || e.Code != 0 {
+		t.Fatalf("审核活动失败: %d %+v", s, e)
 	}
 	ref := fmt.Sprintf("content.event:%d", item.ID)
 	_, env = h.do(http.MethodPost, "/api/mp/v1/circles/from-content", owner, map[string]any{"content_ref": ref})

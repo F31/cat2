@@ -155,6 +155,7 @@ func TestIntegrationCircleShareLanding(t *testing.T) {
 	h := newTestApp(t)
 	ctx := context.Background()
 	owner, ownerTok := loginUser(t, h)
+	_, admTok := loginAdmin(t, h)
 	_, otherTok := loginUser(t, h)
 	visitorID, visitorTok := loginUser(t, h)
 
@@ -176,6 +177,10 @@ func TestIntegrationCircleShareLanding(t *testing.T) {
 	}
 	if _, e := h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/contents/%d/submit", item.ID), ownerTok, nil); e.Code != 0 {
 		t.Fatalf("项目上架失败: %+v", e)
+	}
+	if s, e := h.do(http.MethodPost, fmt.Sprintf("/api/admin/v1/contents/%d/review", item.ID), admTok,
+		map[string]any{"approve": true}); s != http.StatusOK || e.Code != 0 {
+		t.Fatalf("审核项目失败: %d %+v", s, e)
 	}
 
 	id := time.Now().UnixNano()
