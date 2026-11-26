@@ -310,9 +310,15 @@ func (m *Module) actorName(req *http.Request, actorID int64) string {
 	}
 	b, err := m.deps.Identity.UserBrief(req.Context(), actorID)
 	if err != nil {
-		return ""
+		return fmt.Sprintf("用户%d", actorID%10000)
 	}
-	return b.Nickname
+	if strings.TrimSpace(b.Nickname) != "" {
+		return b.Nickname
+	}
+	if b.PhoneMasked != "" {
+		return b.PhoneMasked
+	}
+	return fmt.Sprintf("用户%d", actorID%10000)
 }
 
 // securityMonitor denied 突增告警（p4 §5.6）。
