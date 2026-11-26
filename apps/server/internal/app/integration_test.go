@@ -116,7 +116,7 @@ func (h *testApp) do(method, path, token string, body any) (int, envelope) {
 // normalizeTestContentBody 兼容历史测试数据：内容必填字段后来收紧，旧用例只缺默认分类。
 // 仅在存在 title 时补默认值，保留“缺 title / 缺业务必填”用例的校验语义。
 func normalizeTestContentBody(method, path string, body any) any {
-	if method != http.MethodPost {
+	if method != http.MethodPost && method != http.MethodPut {
 		return body
 	}
 	m, ok := body.(map[string]any)
@@ -136,7 +136,7 @@ func normalizeTestContentBody(method, path string, body any) any {
 		if _, ok := fields["category"]; !ok {
 			fields["category"] = "其他"
 		}
-		if _, ok := fields["carousel_file_ids"]; !ok {
+		if _, ok := fields["carousel_file_ids"]; !ok || isEmptyList(fields["carousel_file_ids"]) {
 			fields["carousel_file_ids"] = []string{"1"}
 		}
 		if _, ok := fields["core_strength"]; !ok {
@@ -152,14 +152,14 @@ func normalizeTestContentBody(method, path string, body any) any {
 			if _, ok := fields["cooperation_mode"]; !ok {
 				fields["cooperation_mode"] = "其他"
 			}
-			if _, ok := fields["image_file_ids"]; !ok {
+			if _, ok := fields["image_file_ids"]; !ok || isEmptyList(fields["image_file_ids"]) {
 				fields["image_file_ids"] = []string{"1"}
 			}
 		case "product":
 			if _, ok := fields["category"]; !ok {
 				fields["category"] = "其他"
 			}
-			if _, ok := fields["carousel_file_ids"]; !ok {
+			if _, ok := fields["carousel_file_ids"]; !ok || isEmptyList(fields["carousel_file_ids"]) {
 				fields["carousel_file_ids"] = []string{"1"}
 			}
 			if _, ok := fields["core_strength"]; !ok {
@@ -184,6 +184,20 @@ func normalizeTestContentBody(method, path string, body any) any {
 	}
 	m["fields"] = fields
 	return m
+}
+
+func isEmptyList(v any) bool {
+	switch x := v.(type) {
+	case []string:
+		return len(x) == 0
+	case []any:
+		return len(x) == 0
+	case []int64:
+		return len(x) == 0
+	case []int:
+		return len(x) == 0
+	}
+	return false
 }
 
 func (h *testApp) doH(method, path, token string, body any, headers map[string]string) (int, envelope) {
