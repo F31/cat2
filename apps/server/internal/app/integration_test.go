@@ -4123,6 +4123,7 @@ func TestIntegrationNoticeQuotaDegrade(t *testing.T) {
 	h := newTestApp(t)
 	aPhone := randPhone()
 	_, aTok := loginPhone(t, h, aPhone)
+	_, admTok := loginAdmin(t, h)
 	if s, env := h.do(http.MethodPost, "/api/mp/v1/certs", aTok, map[string]any{
 		"cert_type": 1, "real_name": "张三", "id_card_no": "110101199003070019", "agreed": true,
 	}); s != http.StatusOK || env.Code != 0 {
@@ -4144,6 +4145,10 @@ func TestIntegrationNoticeQuotaDegrade(t *testing.T) {
 		}
 		_ = json.Unmarshal(env.Data, &item)
 		_, _ = h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/contents/%d/submit", item.ID), aTok, nil)
+		if s, e := h.do(http.MethodPost, fmt.Sprintf("/api/admin/v1/contents/%d/review", item.ID), admTok,
+			map[string]any{"approve": true}); s != http.StatusOK || e.Code != 0 {
+			t.Fatalf("审核内容失败: %d %+v", s, e)
+		}
 	}
 	relayAll(t, h)
 	_, env := h.do(http.MethodGet, "/api/mp/v1/notices?limit=50", aTok, nil)
