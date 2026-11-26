@@ -376,6 +376,30 @@ func (s *Store) HiddenRefs(ctx context.Context, userID int64, refs []string) (ma
 	return out, rows.Err()
 }
 
+// ShownSince 返回指定时间后已曝光 ref 及最近曝光时间（分级曝光用）。
+func (s *Store) ShownSince(ctx context.Context, userID int64, refs []string, since time.Time) (map[string]time.Time, error) {
+	out := make(map[string]time.Time, len(refs))
+	if userID == 0 || len(refs) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT doc_ref, shown_at FROM dsc_exposure
+		WHERE user_id=$1 AND doc_ref = ANY($2) AND shown_at > $3`, userID, refs, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var ref string
+		var at time.Time
+		if err := rows.Scan(&ref, &at); err != nil {
+			return nil, err
+		}
+		out[ref] = at
+	}
+	return out, rows.Err()
+}
+
 // MarkExposed 记录本次曝光（7 天冷却由读取侧过滤）。
 func (s *Store) MarkExposed(ctx context.Context, userID int64, refs []string, bucket int16) error {
 	if userID == 0 || len(refs) == 0 {

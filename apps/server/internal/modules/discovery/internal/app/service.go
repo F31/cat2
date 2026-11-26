@@ -80,6 +80,7 @@ type Repo interface {
 	TouchActive(ctx context.Context, userID int64) error
 	GetDoc(ctx context.Context, ref string) (infra.Doc, error)
 	HiddenRefs(ctx context.Context, userID int64, refs []string) (map[string]bool, error)
+	ShownSince(ctx context.Context, userID int64, refs []string, since time.Time) (map[string]time.Time, error)
 	MarkExposed(ctx context.Context, userID int64, refs []string, bucket int16) error
 	CandidatePool(ctx context.Context, my domain.Profile, excludeRefs []string, limit int) ([]infra.Doc, error)
 	AllActiveDocs(ctx context.Context, limit int) ([]infra.Doc, error)
@@ -558,36 +559,61 @@ func (s *Service) mixedFeed(ctx context.Context, userID int64, limit, offset int
 	for _, d := range docs {
 		refs = append(refs, d.Ref)
 	}
-	hidden, _ := s.repo.HiddenRefs(ctx, userID, refs)
+	shown, _ := s.repo.ShownSince(ctx, userID, refs, time.Now().Add(-7*24*time.Hour))
+	strong := make(map[string]bool, len(shown))
+	hidden := make(map[string]bool, len(shown))
+	for ref, at := range shown {
+		hidden[ref] = true
+		if time.Since(at) < 24*time.Hour {
+			strong[ref] = true
+		}
+	}
 	selfUser, selfOrg := "user:"+itoa(userID), "org:"+itoa(userID)
-	push := func(c contract.Card) {
-		if len(out) >= limit || seen[c.Ref] || hidden[c.Ref] || c.Ref == selfUser || c.Ref == selfOrg {
+	softCards := make([]contract.Card, 0, limit)
+	push := func(c contract.Card, isSoft bool) {
+		if len(out) >= limit || seen[c.Ref] || strong[c.Ref] || c.Ref == selfUser || c.Ref == selfOrg {
+			return
+		}
+		if isSoft {
+			seen[c.Ref] = true
+			softCards = append(softCards, c)
 			return
 		}
 		seen[c.Ref] = true
 		out = append(out, c)
 	}
+	add := func(c contract.Card) {
+		_, wasShown := shown[c.Ref]
+		push(c, wasShown)
+	}
 	for i := 0; i < len(rows) || i < len(docs); i++ {
 		if i < len(rows) {
-			push(cardOfCandidate(rows[i]))
+			add(cardOfCandidate(rows[i]))
 		}
 		if i < len(docs) {
-			push(cardOfDoc(docs[i]))
+			add(cardOfDoc(docs[i]))
 		}
 		if len(out) >= limit {
 			break
 		}
 	}
+	// 24h 内强去重；24h~7d 只降权，冷门小样本时补到列表尾部。
+	for _, c := range softCards {
+		if len(out) >= limit {
+			break
+		}
+		out = append(out, c)
+	}
 	if len(out) == 0 && (len(rows) > 0 || len(docs) > 0) {
-		// 用户已看遍当前小样本时，不能把广场清空；退化为允许重复展示。
-		hidden = map[string]bool{}
+		// 极端情况：全部在 24h 内看过，仍允许重复展示，不能把广场清空。
 		seen = make(map[string]bool, limit)
+		strong = map[string]bool{}
 		for i := 0; i < len(rows) || i < len(docs); i++ {
 			if i < len(rows) {
-				push(cardOfCandidate(rows[i]))
+				push(cardOfCandidate(rows[i]), false)
 			}
 			if i < len(docs) {
-				push(cardOfDoc(docs[i]))
+				push(cardOfDoc(docs[i]), false)
 			}
 			if len(out) >= limit {
 				break
