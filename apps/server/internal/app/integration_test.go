@@ -142,7 +142,7 @@ func normalizeTestContentBody(method, path string, body any) any {
 		if _, ok := fields["core_strength"]; !ok {
 			fields["core_strength"] = "测试优势"
 		}
-	case path == "/api/mp/v1/contents":
+	case path == "/api/mp/v1/contents" || strings.HasPrefix(path, "/api/mp/v1/contents/"):
 		kind, _ := m["kind"].(string)
 		switch kind {
 		case "project":
