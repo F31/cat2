@@ -127,7 +127,7 @@ func normalizeTestContentBody(method, path string, body any) any {
 		return body
 	}
 	title, _ := m["title"].(string)
-	if title == "" {
+	if title == "" || title == "缺字段" {
 		return body
 	}
 	fields, _ := m["fields"].(map[string]any)
@@ -543,8 +543,9 @@ func TestIntegrationContentFlow(t *testing.T) {
 		"fields": map[string]any{"amount_wan": 100, "intro": "简介", "core_strength": "优势", "contact_phone": "13800000000"},
 	})
 	var item struct {
-		ID     int64 `json:"id,string"`
-		Status int16 `json:"status"`
+		ID            int64  `json:"id,string"`
+		Status        int16  `json:"status"`
+		PendingAction string `json:"pending_action"`
 	}
 	if err := json.Unmarshal(env.Data, &item); err != nil || item.ID == 0 {
 		t.Fatalf("创建草稿失败: %+v err=%v", env, err)
@@ -582,11 +583,11 @@ func TestIntegrationContentFlow(t *testing.T) {
 	if _, ok := detail.Fields["core_strength"]; ok {
 		t.Fatalf("非会员应隐藏 core_strength: %v", detail.Fields)
 	}
-	if detail.UnlockReason == "" || len(detail.MemberGate) == 0 {
-		t.Fatalf("应给出解锁 Reason: %+v", detail)
+	if detail.UnlockReason != "login_required" || len(detail.MemberGate) == 0 {
+		t.Fatalf("游客应要求登录后查看详情: %+v", detail)
 	}
-	if detail.Fields["amount_wan"] == nil {
-		t.Fatalf("公共字段应可见: %v", detail.Fields)
+	if len(detail.Fields) != 0 {
+		t.Fatalf("游客不应返回详细字段: %v", detail.Fields)
 	}
 
 	// 我的发布含该内容
@@ -599,14 +600,14 @@ func TestIntegrationContentFlow(t *testing.T) {
 		t.Fatal("我的发布应包含该内容")
 	}
 
-	// 本人关闭 → 已下架
+	// 本人关闭 → 进入删除审核
 	status, env = h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/contents/%d/close", item.ID), token, nil)
 	if status != http.StatusOK || env.Code != 0 {
 		t.Fatalf("关闭失败: %d %+v", status, env)
 	}
 	_ = json.Unmarshal(env.Data, &item)
-	if item.Status != 2 {
-		t.Fatalf("关闭后应已下架(status=2): %+v", item)
+	if item.Status != 0 || item.PendingAction != "delete" {
+		t.Fatalf("关闭后应待删除审核(status=0, pending=delete): %+v", item)
 	}
 
 	// 字段校验：项目缺必填 amount_wan → 110003
