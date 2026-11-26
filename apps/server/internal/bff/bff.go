@@ -390,6 +390,10 @@ func (a *Aggregator) handleSearch(w http.ResponseWriter, req *http.Request) {
 		Limit: limit, Cursor: q.Get("cursor"),
 	})
 	if err != nil {
+		if strings.Contains(err.Error(), "未知内容类型") {
+			writeErrCode(w, http.StatusBadRequest, 160001, "未知内容类型")
+			return
+		}
 		writeErrCode(w, http.StatusInternalServerError, 9, "服务错误")
 		return
 	}

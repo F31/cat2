@@ -527,15 +527,9 @@ func (s *Service) FeedFiltered(ctx context.Context, userID int64, typ string, li
 		}
 		return docsToCards(docs), nil
 	}
-	// 广场统一按时间倒序展示公开内容；圈子只在自己的「圈子」频道展示。
+	// typ 为空与 Feed 一致：人/企业候选 + 公开内容混排，而不是退回全量时间序。
 	if typ == "" {
-		docs, err := s.repo.Search(ctx, infra.Filter{
-			Limit: limit, Offset: offset, ExcludeTypes: []string{"circle", "demand"},
-		})
-		if err != nil {
-			return nil, err
-		}
-		return docsToCards(docs), nil
+		return s.mixedFeed(ctx, userID, limit, offset)
 	}
 	rows, err := s.repo.ListCandidatesFiltered(ctx, userID, typ, limit, offset)
 	if err != nil {
