@@ -742,13 +742,20 @@ func TestIntegrationSignupFlow(t *testing.T) {
 	// 已结束活动拒绝报名
 	past := time.Now().Add(-2 * time.Hour).Format(time.RFC3339)
 	_, env = h.do(http.MethodPost, "/api/mp/v1/contents", owner, map[string]any{
-		"kind": "event", "title": "已结束活动",
-		"fields": map[string]any{"start_at": past, "end_at": time.Now().Add(-time.Hour).Format(time.RFC3339), "location": "上海市"},
+		"kind": "meeting", "title": "已结束活动",
+		"fields": map[string]any{
+			"theme": "已结束活动", "host": "测试主办", "start_at": past,
+			"end_at":   time.Now().Add(-time.Hour).Format(time.RFC3339),
+			"location": "上海市", "signup_method": "平台报名",
+		},
 	})
 	var closed struct {
 		ID int64 `json:"id,string"`
 	}
 	_ = json.Unmarshal(env.Data, &closed)
+	if closed.ID == 0 {
+		t.Fatalf("创建已结束活动失败: %+v", env)
+	}
 	if _, env := h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/contents/%d/submit", closed.ID), owner, nil); env.Code != 0 {
 		t.Fatalf("提交已结束活动失败: %+v", env)
 	}

@@ -421,6 +421,10 @@ func (s *Service) Signup(ctx context.Context, userID, itemID int64) (contentcont
 		return contentcontract.SignupState{}, domain.ErrNotSignupable
 	}
 	if it.Status != contentcontract.StatusPublished {
+		// 已下架/已结束的活动仍返回「报名已截止」，便于前端提示；审核中一律 404。
+		if signupKind(it.Kind) && it.Status == contentcontract.StatusTakenDown {
+			return contentcontract.SignupState{}, domain.ErrSignupClosed
+		}
 		return contentcontract.SignupState{}, domain.ErrNotFound
 	}
 	fields, _ := s.repo.GetSub(ctx, it.Kind, itemID)
