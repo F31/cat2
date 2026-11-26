@@ -17,6 +17,7 @@ func TestIntegrationCircleBatchAdmin(t *testing.T) {
 	ctx := context.Background()
 	_, admTok := loginAdmin(t, h)
 	uid, userTok := loginUser(t, h)
+	_, viewerTok := loginUser(t, h)
 	id := time.Now().UnixNano()
 	if _, err := h.app.Pool.Exec(ctx, `
 		INSERT INTO cir_circle (id, name, owner_user_id, status) VALUES ($1,'批量测试圈',$2,0)`, id, uid); err != nil {
@@ -37,7 +38,7 @@ func TestIntegrationCircleBatchAdmin(t *testing.T) {
 	if status != 3 || prev != 0 {
 		t.Fatalf("封禁状态不符: status=%d prev=%d env=%+v", status, prev, env)
 	}
-	if s, e := h.do(http.MethodGet, fmt.Sprintf("/api/mp/v1/circles/%d", id), "", nil); s != http.StatusNotFound && e.Code != 140001 {
+	if s, e := h.do(http.MethodGet, fmt.Sprintf("/api/mp/v1/circles/%d", id), viewerTok, nil); s != http.StatusNotFound && e.Code != 140001 {
 		t.Fatalf("封禁圈前台应不可见: %d %+v", s, e)
 	}
 	// 审计逐圈写入
