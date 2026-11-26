@@ -9,11 +9,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"math/rand"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
 	neturl "net/url"
 	"os"
 	"regexp"
@@ -990,7 +993,12 @@ func TestIntegrationSocialFlow(t *testing.T) {
 		"cert_type": 1, "real_name": "张三", "id_card_no": "110101199003070019", "agreed": true,
 	})
 	_, env = h.do(http.MethodPost, "/api/mp/v1/contents", author, map[string]any{
-		"kind": "project", "title": "新项目", "fields": map[string]any{"amount_wan": 10, "intro": "x"},
+		"kind": "meeting", "title": "新项目",
+		"fields": map[string]any{
+			"theme": "新项目", "host": "测试主办", "start_at": time.Now().Add(24 * time.Hour).Format(time.RFC3339),
+			"end_at":   time.Now().Add(26 * time.Hour).Format(time.RFC3339),
+			"location": "上海市", "signup_method": "平台报名", "intro": "x",
+		},
 	})
 	var item struct {
 		ID int64 `json:"id,string"`
@@ -1685,7 +1693,7 @@ func TestIntegrationAdminFlow(t *testing.T) {
 	}
 	_ = json.Unmarshal(env.Data, &orders)
 	if len(orders.Items) == 0 {
-		t.Fatal("后台订单列表应至少有会员开通订单")
+		t.Fatalf("后台订单列表应至少有会员开通订单: %+v", env)
 	}
 
 	// 内容列表可用
@@ -1794,6 +1802,7 @@ func TestIntegrationFeedContentTypeReadsProjection(t *testing.T) {
 			map[string]any{"approve": true}); status != http.StatusOK || env.Code != 0 {
 			t.Fatalf("审核通过失败: %d %+v", status, env)
 		}
+		relayAll(t, h)
 	}
 	feedRefs := func(tok, query string) []string {
 		status, env := h.do(http.MethodGet, "/api/mp/v1/feed"+query, tok, nil)
@@ -2052,8 +2061,13 @@ func TestIntegrationMediaUpload(t *testing.T) {
 	// 小程序缩略图：multipart 上传 → 取签名 URL → 无 Bearer 也能读回字节 → 篡改签名被拒
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
-	part, _ := mw.CreateFormFile("file", "a.png")
-	_, _ = part.Write([]byte("\x89PNG\r\n\x1a\nfake-image-bytes"))
+	partHeader := textproto.MIMEHeader{}
+	partHeader.Set("Content-Disposition", `form-data; name="file"; filename="a.png"`)
+	partHeader.Set("Content-Type", "image/png")
+	part, _ := mw.CreatePart(partHeader)
+	var pngBuf bytes.Buffer
+	_ = png.Encode(&pngBuf, image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	_, _ = part.Write(pngBuf.Bytes())
 	_ = mw.Close()
 	req, _ := http.NewRequest(http.MethodPost, h.srv.URL+"/api/mp/v1/media/upload", &buf)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
@@ -5198,7 +5212,7 @@ func TestIntegrationPermissionMatrixFull(t *testing.T) {
 		{Name: "后台菜单", Role: matrix.Guest, Method: http.MethodGet, Path: "/api/admin/v1/menus", Want: matrix.AnyDenied()},
 		// 已登录但未实名/非会员
 		{Name: "建立方", Role: matrix.Unrealname, Method: http.MethodPost, Path: "/api/mp/v1/cubes", Token: tok, Body: map[string]any{"name": "x", "honey_user_id": fmt.Sprintf("%d", target)}, Want: matrix.Denied(http.StatusForbidden, 130003)},
-		{Name: "建圈", Role: matrix.Unrealname, Method: http.MethodPost, Path: "/api/mp/v1/circles", Token: tok, Body: map[string]any{"name": "x"}, Want: matrix.AnyDenied()},
+		{Name: "建圈", Role: matrix.Unrealname, Method: http.MethodPost, Path: "/api/mp/v1/circles", Token: tok, Body: map[string]any{"name": "x"}, Want: matrix.Denied(http.StatusBadRequest, 140003)},
 		{Name: "看联系方式", Role: matrix.NonMember, Method: http.MethodGet, Path: fmt.Sprintf("/api/mp/v1/aggregate/contact?ref=user:%d", target), Token: tok, Want: matrix.Denied(http.StatusForbidden, 120007)},
 		{Name: "发起单聊", Role: matrix.NonMember, Method: http.MethodPost, Path: "/api/mp/v1/sessions", Token: tok, Body: map[string]any{"target_ref": fmt.Sprintf("user:%d", target)}, Want: matrix.Denied(http.StatusForbidden, 70004)},
 		// 非管理员令牌访问后台

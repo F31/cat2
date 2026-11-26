@@ -115,7 +115,7 @@ func (s *Store) AdminListOrders(ctx context.Context, status int16, limit, offset
 	if err := s.pool.QueryRow(ctx, `
 		SELECT count(1) FROM trd_order o LEFT JOIN idn_user u ON u.id=o.buyer_id
 		WHERE o.deleted_at IS NULL AND ($1 < 0 OR o.status=$1)
-		  AND (cardinality($2::text[])=0 OR u.region_code = ANY($2)
+		  AND (COALESCE(cardinality($2::text[]),0)=0 OR u.region_code = ANY($2)
 		    OR ($3 AND EXISTS (SELECT 1 FROM unnest($2::text[]) c
 		      WHERE u.region_code LIKE (CASE WHEN c LIKE '%0000' THEN left(c,2) WHEN c LIKE '%00' THEN left(c,4) ELSE c END) || '%')))`,
 		status, regions, subtree).Scan(&total); err != nil {
@@ -125,7 +125,7 @@ func (s *Store) AdminListOrders(ctx context.Context, status int16, limit, offset
 		 WHERE id IN (
 		   SELECT o.id FROM trd_order o LEFT JOIN idn_user u ON u.id=o.buyer_id
 		   WHERE o.deleted_at IS NULL AND ($1 < 0 OR o.status=$1)
-		     AND (cardinality($2::text[])=0 OR u.region_code = ANY($2)
+		     AND (COALESCE(cardinality($2::text[]),0)=0 OR u.region_code = ANY($2)
 		       OR ($3 AND EXISTS (SELECT 1 FROM unnest($2::text[]) c
 		         WHERE u.region_code LIKE (CASE WHEN c LIKE '%0000' THEN left(c,2) WHEN c LIKE '%00' THEN left(c,4) ELSE c END) || '%'))))
 		 ORDER BY created_at DESC, id DESC LIMIT $4 OFFSET $5`, status, regions, subtree, limit, offset)
