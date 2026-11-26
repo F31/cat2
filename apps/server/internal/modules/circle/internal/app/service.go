@@ -1103,13 +1103,17 @@ func (s *Service) Mount(ctx context.Context, circleID, userID int64, itemRef str
 	if err != nil {
 		return contract.Mount{}, false, domain.ErrInvalidInput
 	}
-	// 同一内容在同一圈只允许一条有效/待确认记录，避免重复申请。
-	var exists bool
+	// 同一内容在同一圈只允许一条有效/待确认记录；重复申请按幂等返回已有记录。
+	var existingID int64
 	_ = s.pool.QueryRow(ctx,
-		`SELECT EXISTS(SELECT 1 FROM cir_mount WHERE circle_id=$1 AND item_ref=$2 AND status=0 AND approval_status<>2)`,
-		circleID, itemRef).Scan(&exists)
-	if exists {
-		return contract.Mount{}, false, domain.ErrInvalidState
+		`SELECT id FROM cir_mount WHERE circle_id=$1 AND item_ref=$2 AND status=0 AND approval_status<>2 ORDER BY created_at DESC LIMIT 1`,
+		circleID, itemRef).Scan(&existingID)
+	if existingID != 0 {
+		existing, err := s.repo.GetMount(ctx, existingID)
+		if err != nil {
+			return contract.Mount{}, false, err
+		}
+		return toMount(existing), existing.ApprovalStatus == 1, nil
 	}
 	n, err := s.repo.CountMounts(ctx, circleID)
 	if err != nil {
