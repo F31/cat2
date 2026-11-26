@@ -439,6 +439,8 @@ func (s *Service) recompute(ctx context.Context, userID int64, my domain.Profile
 		}
 		pool = mergeUnique(pool, fallback, selfRefs)
 	}
+	// 冷启动兜底只允许人/企业/内容进入推荐，圈子与需求不在 feed 卡片范围。
+	pool = filterPoolTypes(pool, "circle", "demand")
 	pool = diversifyPool(pool, 200)
 	pool = capPerOwner(pool, 2)
 	w := s.weightsFor(ctx, userID)
@@ -1037,6 +1039,20 @@ func capPerOwner(list []infra.Doc, n int) []infra.Doc {
 }
 
 // diversifyPool 给候选池设类型配额，避免内容把人和企业挤掉；未用满的配额由溢出项补齐。
+func filterPoolTypes(list []infra.Doc, excluded ...string) []infra.Doc {
+	skip := make(map[string]bool, len(excluded))
+	for _, t := range excluded {
+		skip[t] = true
+	}
+	out := list[:0]
+	for _, d := range list {
+		if !skip[d.Type] {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 func diversifyPool(list []infra.Doc, limit int) []infra.Doc {
 	if len(list) <= 1 || limit <= 0 {
 		return list
