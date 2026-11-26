@@ -106,6 +106,8 @@ func (m *Module) Register(r *module.Registry) error {
 		audit.Point{Action: "content:review", Path: "/api/admin/v1/contents/{id}/review", Required: true, LogFailed: true, Module: "content"},
 		audit.Point{Action: "content:takedown", Path: "/api/admin/v1/contents/{id}/takedown", Required: true, LogFailed: true, Module: "content"},
 		audit.Point{Action: "content:restore", Path: "/api/admin/v1/contents/{id}/restore", Required: true, LogFailed: true, Module: "content"},
+		audit.Point{Action: "content:restore:request", Path: "/api/admin/v1/contents/{id}/restore/request", Required: true, LogFailed: true, Module: "content"},
+		audit.Point{Action: "content:restore:reject", Path: "/api/admin/v1/contents/{id}/restore/reject", Required: true, LogFailed: true, Module: "content"},
 		audit.Point{Action: "content:batch", Path: "/api/admin/v1/contents/batch", Required: true, LogFailed: true, Module: "content"},
 	)
 	return nil

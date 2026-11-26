@@ -1858,6 +1858,106 @@ paths:
             text/csv:
               schema: { type: string, format: binary }
 
+  /users/brief:
+    post:
+      summary: 批量用户摘要
+      responses:
+        '200': { description: OK }
+  /feedback:
+    get:
+      summary: 反馈列表
+      responses:
+        '200': { description: OK }
+    post:
+      summary: 提交反馈
+      responses:
+        '200': { description: OK }
+  /feedback/{id}:
+    get:
+      summary: 反馈详情
+      responses:
+        '200': { description: OK }
+  /review-tasks/batch-resolve:
+    post:
+      summary: 批量处理审核任务
+      responses:
+        '200': { description: OK }
+  /review-tasks/{id}:
+    get:
+      summary: 审核任务详情
+      responses:
+        '200': { description: OK }
+  /certs:
+    get:
+      summary: 认证列表
+      responses:
+        '200': { description: OK }
+  /contents/batch:
+    post:
+      summary: 批量内容操作
+      responses:
+        '200': { description: OK }
+  /contents/{id}/previous:
+    get:
+      summary: 内容修改前版本
+      responses:
+        '200': { description: OK }
+  /contents/{id}/signups:
+    get:
+      summary: 内容报名名单
+      responses:
+        '200': { description: OK }
+  /contents/{id}/restore:
+    post:
+      summary: 恢复内容
+      responses:
+        '200': { description: OK }
+  /contents/{id}/restore/request:
+    post:
+      summary: 申请恢复内容
+      responses:
+        '200': { description: OK }
+  /contents/{id}/restore/reject:
+    post:
+      summary: 驳回恢复申请
+      responses:
+        '200': { description: OK }
+  /contents/{id}/purge:
+    delete:
+      summary: 彻底删除内容
+      responses:
+        '200': { description: OK }
+  /contents/{id}/undelete:
+    post:
+      summary: 恢复已删除内容
+      responses:
+        '200': { description: OK }
+  /orders/batch-delete:
+    post:
+      summary: 批量删除已关闭订单
+      responses:
+        '200': { description: OK }
+  /orders/{id}:
+    get:
+      summary: 订单详情
+      responses:
+        '200': { description: OK }
+  /discovery/metrics:
+    get:
+      summary: 匹配曝光指标
+      responses:
+        '200': { description: OK }
+  /discovery/reconcile:
+    post:
+      summary: 投影对账
+      responses:
+        '200': { description: OK }
+  /discovery/rebuild:
+    post:
+      summary: 影子表重建
+      responses:
+        '200': { description: OK }
+
 components:
   securitySchemes:
     bearerAuth:
