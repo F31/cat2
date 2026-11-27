@@ -7,11 +7,13 @@ import { usersApi } from './users'
 import { contentsApi, type AdminContent } from './contents'
 import { settingsApi } from './settings'
 import { circlesApi } from './circles'
+import { cubesApi } from './cubes'
 
 export type { AdminUser } from './users'
 export type { AdminContent } from './contents'
 export type { SettingItem, FeatureFlag } from './settings'
 export type { AdminCircle } from './circles'
+export type { AdminCube, AdminCubeProject } from './cubes'
 
 export type { AdminOrder } from './orders'
 export { ApiError } from './http'
@@ -121,6 +123,7 @@ export const adminApi = {
   ...contentsApi,
   ...settingsApi,
   ...circlesApi,
+  ...cubesApi,
   // 开发态登录：微信登录适配器以手机号为 code。
   loginPassword(phone: string, password: string) {
     return call<{ user_id: string; tokens: { access_token: string } }>('POST', '/admin/v1/auth/password', {
@@ -318,61 +321,7 @@ export const adminApi = {
   },
 
   // ---- 猫立方 / 圈子管理 ----
-  cubes(q?: string) {
-    const qs = new URLSearchParams()
-    if (q) qs.set('q', q)
-    qs.set('limit', '100')
-    return call<{ items: AdminCube[] }>('GET', `/admin/v1/cubes?${qs.toString()}`)
-  },
 
-
-  // ---- 立方后台详情/成员/项目/群聊 ----
-  cubeDetail(id: string) {
-    return call<{
-      cube: {
-        id: string
-        name: string
-        leader_id: string
-        honey_id: string
-        plan_level: number
-        plan_expire_at?: string
-        status: number
-        member_count: number
-        region_code?: string
-        org_id?: string
-        industry_codes?: string[]
-        chain_stage?: string
-        direction?: string
-        resources?: string
-        strength?: string
-        cooperation?: string
-      }
-      members: Array<{ user_id: string; nickname: string; role: number; status: number; joined_at: number }>
-      projects: AdminCubeProject[]
-    }>('GET', `/admin/v1/cubes/${id}`)
-  },
-  cubeProjects(id: string) {
-    return call<{ items: AdminCubeProject[] }>('GET', `/admin/v1/cubes/${id}/projects`)
-  },
-  cubeRemoveMember(id: string, uid: string, reason: string) {
-    return call<{ removed: boolean }>('POST', `/admin/v1/cubes/${id}/members/${uid}/remove`, { reason })
-  },
-  cubeSetLeader(id: string, uid: string) {
-    return call<{ updated: boolean }>('POST', `/admin/v1/cubes/${id}/leader`, { user_id: uid })
-  },
-  cubeSetHoney(id: string, uid: string) {
-    return call<{ updated: boolean }>('POST', `/admin/v1/cubes/${id}/honey`, { user_id: uid })
-  },
-  cubeChats(id: string) {
-    return call<{
-      items: Array<{
-        session_id: string
-        biz_ref: string
-        title: string
-        messages: Array<{ id: string; seq: number; sender_id: string; sender_name: string; msg_type: number; content: string; created_at: number }>
-      }>
-    }>('GET', `/admin/v1/cubes/${id}/chats`)
-  },
 
   // ---- 会员代操作 ----
   forceRemoveSub(masterId: string, subUserId: string, reason: string) {
@@ -506,9 +455,7 @@ export const adminApi = {
   resolveAffiliation(id: string, pass: boolean, reason: string) {
     return call<{ resolved: boolean }>('POST', `/admin/v1/affiliations/${id}/resolve`, { pass, reason })
   },
-  adminCubeStatus(id: string, action: 'ban' | 'dissolve', reason: string) {
-    return call<{ cube_id: string; status: number }>('POST', `/admin/v1/cubes/${id}/${action}`, { reason })
-  },
+
   adminDissolveCircle(id: string, reason: string) {
     return call<{ dissolved: boolean }>('POST', `/admin/v1/circles/${id}/dissolve`, { reason })
   },
@@ -787,32 +734,7 @@ export interface AdminCert {
   submitted_at: string
 }
 
-export interface AdminCube {
-  id: string
-  name: string
-  leader_id: string
-  honey_id: string
-  plan_level: number
-  plan_expire_at?: string
-  status: number
-  member_count: number
-  region_code?: string
-  project_count?: number
-  created_at?: string
-}
 
-export interface AdminCubeProject {
-  id: string
-  cube_id: string
-  type: number
-  name: string
-  progress: number
-  status: number
-  leader_id: string
-  todo_count?: number
-  created_at?: string
-  platform_status?: number
-}
 
 export interface ChannelOperatorRow {
   id: string
