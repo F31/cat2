@@ -23,6 +23,7 @@ import (
 	"catcube/internal/kernel/obs"
 	"catcube/internal/kernel/settings"
 	"catcube/internal/modules/ai/contract"
+	"catcube/internal/modules/ai/internal/infra"
 	"catcube/internal/ports"
 	dictcontract "catcube/internal/shared/dict/contract"
 	"catcube/pkg/ids"
@@ -231,10 +232,7 @@ func (m *Module) buildFeaturePrompt(ctx context.Context, feature, kind, input st
 // activePrompt 生效提示词：DB 中 approved=true 的最高版本；无则代码默认（code-v1）。
 func (m *Module) activePrompt(ctx context.Context, feature string) (string, string) {
 	def := defaultPrompt(feature)
-	var body, version string
-	err := m.deps.Pool.QueryRow(ctx, `
-		SELECT body, version FROM ai_prompt WHERE feature=$1 AND approved=true
-		ORDER BY version DESC LIMIT 1`, feature).Scan(&body, &version)
+	body, version, err := infra.NewStore(m.deps.Pool).ApprovedPrompt(ctx, feature)
 	if err != nil || body == "" {
 		return def, "code-v1"
 	}
@@ -265,10 +263,8 @@ func (m *Module) checkQuota(ctx context.Context, userID int64) error {
 			limit = v
 		}
 	}
-	var calls, tokens int64
-	if err := m.deps.Pool.QueryRow(ctx, `
-		SELECT count(1), COALESCE(sum(tokens),0) FROM ai_call_log
-		WHERE user_id=$1 AND created_at >= date_trunc('day', now())`, userID).Scan(&calls, &tokens); err != nil {
+	calls, tokens, err := infra.NewStore(m.deps.Pool).TodayUsage(ctx, userID)
+	if err != nil {
 		return err
 	}
 	if limit > 0 && calls >= limit {
@@ -438,13 +434,11 @@ func (m *Module) Feedback(ctx context.Context, userID, callID int64, adopted boo
 	if callID == 0 {
 		return errBadFeedback
 	}
-	tag, err := m.deps.Pool.Exec(ctx,
-		`UPDATE ai_call_log SET adopted=$3 WHERE id=$1 AND user_id=$2`,
-		callID, userID, boolToInt16(adopted))
+	ok, err := infra.NewStore(m.deps.Pool).MarkAdopted(ctx, callID, userID, adopted)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
+	if !ok {
 		return errBadFeedback
 	}
 	if adopted {
@@ -486,10 +480,7 @@ func (m *Module) logCall(ctx context.Context, feature string, userID int64, toke
 }
 
 func (m *Module) logCallWithID(ctx context.Context, id int64, feature string, userID int64, tokens, latency int, outcome string, inputLen int, promptVersion string, scrubbed int) {
-	if _, err := m.deps.Pool.Exec(ctx, `
-		INSERT INTO ai_call_log (id, feature, user_id, tokens, latency_ms, outcome, input_len, prompt_version, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now())`,
-		id, feature, userID, tokens, latency, outcome, inputLen, promptVersion); err != nil {
+	if err := infra.NewStore(m.deps.Pool).InsertCallLog(ctx, id, feature, userID, int64(tokens), int64(latency), outcome, inputLen, promptVersion); err != nil {
 		obs.Default().Inc("catcube_ai_log_failed_total")
 	}
 	// 成本估算（分）：tokens × 单价/1000
