@@ -148,6 +148,8 @@ func (s *Service) Handle(ctx context.Context, e eventbus.Event) error {
 		channel = domain.ChannelSMS // 资金类优先短信（额度已消耗）
 	}
 	if channel == domain.ChannelSubscribe && !s.sendSubscribe(ctx, userID, tpl.Code, title, content) {
+		// 上游未真正受理时退还本应用侧额度，避免本地计数与微信授权额度漂移。
+		_ = s.repo.IncrQuota(ctx, userID, tpl.Code, 1)
 		channel = domain.ChannelInApp // 模板未配置/发送失败：回退站内信，不丢通知
 	}
 	return s.repo.InsertNotice(ctx, s.pool, infra.Notice{
