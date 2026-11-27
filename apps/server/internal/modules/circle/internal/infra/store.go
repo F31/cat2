@@ -687,6 +687,48 @@ func (s *Store) MarkDemandTransferred(ctx context.Context, demandID int64, ref s
 	return err
 }
 
+type CircleDetailRow struct {
+	Name, Intro, Region string
+	Type, Status        int16
+	OwnerID             int64
+	Members             int
+	Created             time.Time
+	EndAt               *time.Time
+}
+
+type MemberRow struct {
+	UserID int64
+	Via    int16
+	Joined time.Time
+}
+
+func (s *Store) CircleDetail(ctx context.Context, id int64) (CircleDetailRow, error) {
+	var r CircleDetailRow
+	err := s.pool.QueryRow(ctx, `
+		SELECT name, COALESCE(intro,''), type, status, owner_user_id, member_count, COALESCE(region_code,''), created_at, end_at
+		FROM cir_circle WHERE id=$1`, id).
+		Scan(&r.Name, &r.Intro, &r.Type, &r.Status, &r.OwnerID, &r.Members, &r.Region, &r.Created, &r.EndAt)
+	return r, err
+}
+
+func (s *Store) CircleMembers(ctx context.Context, circleID int64) ([]MemberRow, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT user_ref, joined_via, joined_at FROM cir_member WHERE circle_id=$1 AND status=0 ORDER BY joined_at`, circleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MemberRow{}
+	for rows.Next() {
+		var r MemberRow
+		if err := rows.Scan(&r.UserID, &r.Via, &r.Joined); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) RemoveContent(ctx context.Context, table string, id, circleID int64) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `UPDATE `+table+` SET status=2 WHERE id=$1 AND circle_id=$2`, id, circleID)
 	if err != nil {

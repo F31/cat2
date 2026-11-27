@@ -472,50 +472,32 @@ func (m *Module) handleDissolve(w http.ResponseWriter, req *http.Request) {
 // handleAdminDetail 平台圈子详情：关于、成员、动态、需求、挂载（最近 50 条）。
 func (m *Module) handleAdminDetail(w http.ResponseWriter, req *http.Request) {
 	id := pathID(req, "id")
-	var c map[string]any
-	var name, intro, region string
-	var typ, status int16
-	var ownerID int64
-	var members int
-	var created time.Time
-	var endAt *time.Time
-	err := m.deps.Pool.QueryRow(req.Context(), `
-		SELECT name, COALESCE(intro,''), type, status, owner_user_id, member_count, COALESCE(region_code,''), created_at, end_at
-		FROM cir_circle WHERE id=$1`, id).
-		Scan(&name, &intro, &typ, &status, &ownerID, &members, &region, &created, &endAt)
+	st := infra.NewStore(m.deps.Pool)
+	cr, err := st.CircleDetail(req.Context(), id)
 	if err != nil {
 		writeErr(w, 140001, "圈子不存在")
 		return
 	}
 	ownerName := ""
-	if b, err := m.deps.Identity.UserBrief(req.Context(), ownerID); err == nil {
+	if b, err := m.deps.Identity.UserBrief(req.Context(), cr.OwnerID); err == nil {
 		ownerName = b.Nickname
 	}
-	c = map[string]any{"id": strconv.FormatInt(id, 10), "name": name, "intro": intro, "type": typ,
-		"status": status, "owner_user_id": strconv.FormatInt(ownerID, 10), "member_count": members,
-		"region_code": region, "created_at": created.Unix()}
-	if endAt != nil {
-		c["end_at"] = endAt.Unix()
+	c := map[string]any{"id": strconv.FormatInt(id, 10), "name": cr.Name, "intro": cr.Intro, "type": cr.Type,
+		"status": cr.Status, "owner_user_id": strconv.FormatInt(cr.OwnerID, 10), "member_count": cr.Members,
+		"region_code": cr.Region, "created_at": cr.Created.Unix()}
+	if cr.EndAt != nil {
+		c["end_at"] = cr.EndAt.Unix()
 	}
 
-	memberRows, _ := m.deps.Pool.Query(req.Context(), `
-		SELECT user_ref, joined_via, joined_at FROM cir_member WHERE circle_id=$1 AND status=0 ORDER BY joined_at`, id)
+	rows, _ := st.CircleMembers(req.Context(), id)
 	memberItems := []map[string]any{}
-	if memberRows != nil {
-		defer memberRows.Close()
-		for memberRows.Next() {
-			var uid int64
-			var via int16
-			var joined time.Time
-			if memberRows.Scan(&uid, &via, &joined) == nil {
-				nick := ""
-				if b, err := m.deps.Identity.UserBrief(req.Context(), uid); err == nil {
-					nick = b.Nickname
-				}
-				memberItems = append(memberItems, map[string]any{"user_id": strconv.FormatInt(uid, 10),
-					"nickname": nick, "joined_via": via, "joined_at": joined.Unix()})
-			}
+	for _, r := range rows {
+		nick := ""
+		if b, err := m.deps.Identity.UserBrief(req.Context(), r.UserID); err == nil {
+			nick = b.Nickname
 		}
+		memberItems = append(memberItems, map[string]any{"user_id": strconv.FormatInt(r.UserID, 10),
+			"nickname": nick, "joined_via": r.Via, "joined_at": r.Joined.Unix()})
 	}
 	demands := m.adminDemands(req.Context(), id)
 	feeds := m.adminFeeds(req.Context(), id)
