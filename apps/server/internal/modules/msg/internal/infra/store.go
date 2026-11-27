@@ -440,3 +440,15 @@ func (s *Store) UpsertArchiveMeta(ctx context.Context, name string, from, to tim
 		name, from, to, rowCount)
 	return err
 }
+
+func (s *Store) MessageContent(ctx context.Context, id int64) (string, error) {
+	var content string
+	err := s.pool.QueryRow(ctx, `SELECT content FROM msg_message WHERE id=$1`, id).Scan(&content)
+	return content, err
+}
+
+func (s *Store) MessageSender(ctx context.Context, id int64) (int64, error) {
+	var sender int64
+	err := s.pool.QueryRow(ctx, `SELECT sender_id FROM msg_message WHERE id=$1`, id).Scan(&sender)
+	return sender, err
+}

@@ -148,15 +148,12 @@ type reviewProvider struct{ m *Module }
 func (p reviewProvider) SubjectType() string { return "msg.message" }
 
 func (p reviewProvider) Extract(ctx context.Context, subjectID int64) (string, []string, error) {
-	var content string
-	err := p.m.deps.Pool.QueryRow(ctx, `SELECT content FROM msg_message WHERE id=$1`, subjectID).Scan(&content)
+	content, err := infra.NewStore(p.m.deps.Pool).MessageContent(ctx, subjectID)
 	return content, nil, err
 }
 
 func (p reviewProvider) OwnerOf(ctx context.Context, subjectID int64) (int64, error) {
-	var sender int64
-	err := p.m.deps.Pool.QueryRow(ctx, `SELECT sender_id FROM msg_message WHERE id=$1`, subjectID).Scan(&sender)
-	return sender, err
+	return infra.NewStore(p.m.deps.Pool).MessageSender(ctx, subjectID)
 }
 
 // ApplyVerdict 聊天消息一期不做状态回落（结论用于记分/通知）。

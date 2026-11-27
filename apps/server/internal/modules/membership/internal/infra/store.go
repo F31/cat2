@@ -228,3 +228,22 @@ func (s *Store) AdjustMember(ctx context.Context, tx db.Tx, userID int64, level 
 	m.Status = 1
 	return s.UpsertMember(ctx, tx, m)
 }
+
+func (s *Store) ActiveUserIDs(ctx context.Context, level int16, limit int) ([]int64, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT user_id FROM mbr_member WHERE status=1 AND expires_at > now() AND ($1=0 OR level=$1)
+		ORDER BY expires_at DESC LIMIT $2`, level, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]int64, 0)
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
