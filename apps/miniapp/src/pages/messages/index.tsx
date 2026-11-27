@@ -31,6 +31,7 @@ function formatSessionTime(value?: string | null): string {
 export default function Messages() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [noticeUnread, setNoticeUnread] = useState(0)
+  const [noticeLatestAt, setNoticeLatestAt] = useState('')
   const [sessionUnread, setSessionUnread] = useState(0)
   const [showSubscribe, setShowSubscribe] = useState(true)
 
@@ -58,9 +59,15 @@ export default function Messages() {
     }
     setRefreshKey((k) => k + 1)
     void ensureLogin()
-      .then(() => api.listNotices(true, 1))
-      .then((r) => setNoticeUnread(r.unread ?? 0))
-      .catch(() => setNoticeUnread(0))
+      .then(() => api.listNotices(false, 1))
+      .then((r) => {
+        setNoticeUnread(r.unread ?? 0)
+        setNoticeLatestAt(r.items?.[0]?.created_at ?? '')
+      })
+      .catch(() => {
+        setNoticeUnread(0)
+        setNoticeLatestAt('')
+      })
   })
 
   const openChat = (s: Session) => {
@@ -89,7 +96,13 @@ export default function Messages() {
           <Text className="session-item__title">系统通知</Text>
           <Text className="session-item__sub">入圈审核、任务报备、分摊结果等</Text>
         </View>
-        {noticeUnread > 0 ? <Text className="badge">{noticeUnread}</Text> : null}
+        <View className="session-item__meta">
+          <Text className={`session-item__read ${noticeUnread > 0 ? 'session-item__read--unread' : ''}`}>
+            {noticeUnread > 0 ? '未读' : '已读'}
+          </Text>
+          <Text className="session-item__time">{formatSessionTime(noticeLatestAt)}</Text>
+          {noticeUnread > 0 ? <Text className="badge">{noticeUnread}</Text> : null}
+        </View>
       </View>
 
       <CursorList<Session>
@@ -109,6 +122,9 @@ export default function Messages() {
                 <Text className="session-item__preview">{s.last_preview || '暂无消息'}</Text>
               </View>
               <View className="session-item__meta">
+                <Text className={`session-item__read ${s.unread > 0 ? 'session-item__read--unread' : ''}`}>
+                  {s.unread > 0 ? '未读' : '已读'}
+                </Text>
                 <Text className="session-item__time">{formatSessionTime(s.last_message_at)}</Text>
                 {s.unread > 0 ? <Text className="badge">{s.unread}</Text> : null}
               </View>

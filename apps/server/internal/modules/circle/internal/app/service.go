@@ -67,7 +67,7 @@ type Repo interface {
 	ListMounts(ctx context.Context, circleID int64) ([]infra.Mount, error)
 	ListMyMounts(ctx context.Context, itemRef string, userID int64) ([]infra.PendingMount, error)
 	WithdrawMount(ctx context.Context, id, userID int64) (bool, error)
-	ListPendingMounts(ctx context.Context, limit int) ([]infra.PendingMount, error)
+	ListPendingMounts(ctx context.Context, ownerID int64, limit int) ([]infra.PendingMount, error)
 	SetMountApproval(ctx context.Context, q infra.Querier, id int64, approve bool) error
 	MarkDemandTransferred(ctx context.Context, demandID int64, ref string) error
 	IsMounted(ctx context.Context, circleID int64, itemRef string) (bool, error)
@@ -1211,7 +1211,7 @@ func (s *Service) WithdrawMount(ctx context.Context, mountID, userID int64) erro
 
 // ListPendingMounts 内容所有者跨圈查看待确认挂载（不要求其为圈成员）。
 func (s *Service) ListPendingMounts(ctx context.Context, ownerID int64) ([]contract.Mount, error) {
-	rows, err := s.repo.ListPendingMounts(ctx, 100)
+	rows, err := s.repo.ListPendingMounts(ctx, ownerID, 100)
 	if err != nil {
 		return nil, err
 	}
@@ -1219,25 +1219,8 @@ func (s *Service) ListPendingMounts(ctx context.Context, ownerID int64) ([]contr
 	for _, r := range rows {
 		cm := toMount(r.Mount)
 		cm.CircleName = r.CircleName
-		if s.content == nil {
-			continue
-		}
-		id, err := itemIDFromRef(r.ItemRef)
-		if err != nil {
-			continue
-		}
-		it, err := s.content.Get(ctx, ownerID, id)
-		if err != nil || it.OwnerRef.ID != ownerID {
-			continue
-		}
-		cm.Title = it.Title
-		cm.Kind = it.Kind
-		if v, ok := it.Fields["start_at"].(string); ok {
-			cm.StartAt = v
-		}
-		if v, ok := it.Fields["location"].(string); ok {
-			cm.Location = v
-		}
+		cm.Title = r.Title
+		cm.Kind = r.Kind
 		cm.CanDecide = true
 		out = append(out, cm)
 	}

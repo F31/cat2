@@ -3669,3 +3669,8 @@ page {
 .mount-item__status--ok { color:#4F7A46; background:#EEF6EA; }
 .mount-item__status--pending { color:#A16207; background:#FFF7E6; }
 .mount-item__cancel { flex:0 0 auto; color:#C2410C; font-size:23px; padding:8px 0 8px 12px; }
+
+/* 消息 Tab：每条会话/系统通知显示已读状态与时间 */
+.session-item__meta { display:flex; flex-direction:column; align-items:flex-end; gap:4px; flex:0 0 auto; }
+.session-item__read { font-size:20px; line-height:1.4; color:#A39C93; }
+.session-item__read--unread { color:#C2410C; font-weight:600; }

@@ -672,23 +672,27 @@ func (s *Store) WithdrawMount(ctx context.Context, id, userID int64) (bool, erro
 	return tag.RowsAffected() > 0, nil
 }
 
-// PendingMount 待确认挂载 + 圈子名称。
+// PendingMount 待确认挂载 + 圈子/内容摘要。
 type PendingMount struct {
 	Mount
 	CircleName string
+	Title      string
+	Kind       string
 }
 
-// ListPendingMounts 待确认挂载（跨圈，供内容所有者处理）。
-func (s *Store) ListPendingMounts(ctx context.Context, limit int) ([]PendingMount, error) {
+// ListPendingMounts 待确认挂载（按内容所有者跨圈查询，供内容所有者处理）。
+func (s *Store) ListPendingMounts(ctx context.Context, ownerID int64, limit int) ([]PendingMount, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 100
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT m.id, m.circle_id, m.item_ref, m.mounted_by, m.mount_type, m.approval_status,
-		       m.status, m.created_at, c.name
-		FROM cir_mount m JOIN cir_circle c ON c.id=m.circle_id
-		WHERE m.approval_status=0 AND m.status=0
-		ORDER BY m.created_at DESC LIMIT $1`, limit)
+		       m.status, m.created_at, c.name, i.title, i.kind
+		FROM cir_mount m
+		JOIN cir_circle c ON c.id=m.circle_id
+		JOIN cnt_item i ON i.id = split_part(m.item_ref, ':', 2)::bigint
+		WHERE m.approval_status=0 AND m.status=0 AND i.owner_id=$1
+		ORDER BY m.created_at DESC LIMIT $2`, ownerID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -697,7 +701,7 @@ func (s *Store) ListPendingMounts(ctx context.Context, limit int) ([]PendingMoun
 	for rows.Next() {
 		var p PendingMount
 		if err := rows.Scan(&p.ID, &p.CircleID, &p.ItemRef, &p.MountedBy, &p.MountType,
-			&p.ApprovalStatus, &p.Status, &p.CreatedAt, &p.CircleName); err != nil {
+			&p.ApprovalStatus, &p.Status, &p.CreatedAt, &p.CircleName, &p.Title, &p.Kind); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
