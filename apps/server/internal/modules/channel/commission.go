@@ -21,12 +21,12 @@ import (
 
 // Schemas 渠道配置（后台「系统设置」/渠道配置，热生效）。
 var Schemas = []settings.Schema{
-	{Key: "channel.commission.first_ratio_bp", Type: settings.TypeInt, Default: "3000", Description: "首单计佣比例（万分比，3000=30%）"},
-	{Key: "channel.commission.renew_ratio_bp", Type: settings.TypeInt, Default: "1000", Description: "续费计佣比例（万分比，1000=10%）"},
+	{Key: "channel.commission.first_ratio_bp", Type: settings.TypeRate, Default: "3000", Description: "首单佣金比例"},
+	{Key: "channel.commission.renew_ratio_bp", Type: settings.TypeRate, Default: "1000", Description: "续费佣金比例"},
 	{Key: "channel.commission.scope", Type: settings.TypeString, Default: "membership", Description: "计佣业务范围（逗号分隔 biz_type；不含立方分摊与保证金）"},
-	{Key: "channel.agency_fee.first_year_fen", Type: settings.TypeFen, Default: "3000000", Description: "代理费首年（分）"},
-	{Key: "channel.agency_fee.renew_year_fen", Type: settings.TypeFen, Default: "2000000", Description: "代理费次年（分）"},
-	{Key: "channel.guarantee.fen", Type: settings.TypeFen, Default: "1000000", Description: "保证金（分，可退预收台账）"},
+	{Key: "channel.agency_fee.first_year_fen", Type: settings.TypeFen, Default: "3000000", Description: "代理费首年"},
+	{Key: "channel.agency_fee.renew_year_fen", Type: settings.TypeFen, Default: "2000000", Description: "代理费次年"},
+	{Key: "channel.guarantee.fen", Type: settings.TypeFen, Default: "1000000", Description: "保证金（可退预收台账）"},
 }
 
 func (m *Module) settingInt(ctx context.Context, key string, def int64) int64 {

@@ -33,10 +33,10 @@ const (
 
 // Schemas 配置声明（后台据此生成配置界面）。
 var Schemas = []settings.Schema{
-	{Key: KeyYearFeeVIP, Type: settings.TypeFen, Default: "9900", Description: "VIP 年费（分）"},
-	{Key: KeyYearFeeEnterprise, Type: settings.TypeFen, Default: "29900", Description: "企业版年费（分）"},
-	{Key: KeyDiscount3Y, Type: settings.TypeRate, Default: "9000", Description: "3 年折扣系数（万分比）"},
-	{Key: KeyDiscount5Y, Type: settings.TypeRate, Default: "8000", Description: "5 年折扣系数（万分比）"},
+	{Key: KeyYearFeeVIP, Type: settings.TypeFen, Default: "9900", Description: "VIP 年费"},
+	{Key: KeyYearFeeEnterprise, Type: settings.TypeFen, Default: "29900", Description: "企业版年费"},
+	{Key: KeyDiscount3Y, Type: settings.TypeRate, Default: "9000", Description: "3 年折扣"},
+	{Key: KeyDiscount5Y, Type: settings.TypeRate, Default: "8000", Description: "5 年折扣"},
 }
 
 // Repo 应用层仓储能力。
