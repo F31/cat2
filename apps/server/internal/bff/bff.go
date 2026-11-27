@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"catcube/internal/kernel/adminauth"
@@ -330,9 +331,7 @@ func (a *Aggregator) handleHomeFeed(w http.ResponseWriter, req *http.Request) {
 	var progress profilecontract.Completion
 	var follow, msgUnread int
 	if uid > 0 {
-		progress, _ = a.deps.Profile.CompletionOf(req.Context(), uid)
-		follow, _ = a.deps.Social.Unread(req.Context(), uid)
-		msgUnread, _ = a.deps.Msg.UnreadTotal(req.Context(), uid)
+		progress, follow, msgUnread = a.engagement(req.Context(), uid)
 	}
 	writeData(w, HomeFeedData{
 		Recommended: rec, Latest: latest, NextOffset: offset + limit,
@@ -477,19 +476,35 @@ func (a *Aggregator) handleFeed(w http.ResponseWriter, req *http.Request) {
 	var progress profilecontract.Completion
 	var follow, msgUnread int
 	if uid > 0 {
-		progress, _ = a.deps.Profile.CompletionOf(req.Context(), uid)
-		follow, _ = a.deps.Social.Unread(req.Context(), uid)
-		if sessions, serr := a.deps.Msg.Sessions(req.Context(), uid); serr == nil {
-			for _, s := range sessions {
-				msgUnread += s.Unread
-			}
-		}
+		progress, follow, msgUnread = a.engagement(req.Context(), uid)
 	}
 	writeData(w, FeedData{
 		Items:           cards,
 		ProfileProgress: progress,
 		Unread:          UnreadData{Follow: follow, Msg: msgUnread, Total: follow + msgUnread},
 	})
+}
+
+// engagement 并行读取首页所需的画像完成度、关注未读、消息未读，降低串行等待。
+func (a *Aggregator) engagement(ctx context.Context, uid int64) (profilecontract.Completion, int, int) {
+	var progress profilecontract.Completion
+	var follow, msgUnread int
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		progress, _ = a.deps.Profile.CompletionOf(ctx, uid)
+	}()
+	go func() {
+		defer wg.Done()
+		follow, _ = a.deps.Social.Unread(ctx, uid)
+	}()
+	go func() {
+		defer wg.Done()
+		msgUnread, _ = a.deps.Msg.UnreadTotal(ctx, uid)
+	}()
+	wg.Wait()
+	return progress, follow, msgUnread
 }
 
 // ObjectOwner 统一对象的所有者投影。
