@@ -132,7 +132,7 @@ func TestIntegrationAdminMediaUpload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload := []byte("\x89PNG\r\n\x1a\nfake-image-bytes")
+	payload := testPNGBytes()
 	if _, err := part.Write(payload); err != nil {
 		t.Fatal(err)
 	}

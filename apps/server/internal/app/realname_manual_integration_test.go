@@ -28,7 +28,7 @@ func uploadUserMedia(t *testing.T, h *testApp, tok string) int64 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := part.Write([]byte("\x89PNG\r\n\x1a\nfake")); err != nil {
+	if _, err := part.Write(testPNGBytes()); err != nil {
 		t.Fatal(err)
 	}
 	if err := mw.Close(); err != nil {

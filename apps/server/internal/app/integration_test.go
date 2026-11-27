@@ -237,6 +237,12 @@ func randPhone() string {
 	return fmt.Sprintf("13%09d", rand.Intn(1_000_000_000))
 }
 
+func testPNGBytes() []byte {
+	var b bytes.Buffer
+	_ = png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	return b.Bytes()
+}
+
 // 名片保存：契约里的文件 ID 是字符串（小程序上传后拿到的也是字符串），服务端须能按字符串解析。
 func TestIntegrationCardUpdateAcceptsStringIDs(t *testing.T) {
 	h := newTestApp(t)
