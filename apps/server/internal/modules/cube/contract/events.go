@@ -20,6 +20,7 @@ const (
 	EventTaskAssigned    = "cube.TaskAssigned.v1"
 	EventTaskSubmitted   = "cube.TaskSubmitted.v1"
 	EventTaskConfirmed   = "cube.TaskConfirmed.v1"
+	EventTaskRejected    = "cube.TaskRejected.v1"
 	EventReportSubmitted = "cube.ReportSubmitted.v1"
 	EventReportConfirmed = "cube.ReportConfirmed.v1"
 	EventReportRejected  = "cube.ReportRejected.v1"
@@ -118,6 +119,9 @@ func NewTaskSubmitted(id string, p TaskPayload) eventbus.Event {
 }
 func NewTaskConfirmed(id string, p TaskPayload) eventbus.Event {
 	return newEvent(id, EventTaskConfirmed, p)
+}
+func NewTaskRejected(id string, p TaskPayload) eventbus.Event {
+	return newEvent(id, EventTaskRejected, p)
 }
 func NewReportSubmitted(id string, p ReportPayload) eventbus.Event {
 	return newEvent(id, EventReportSubmitted, p)

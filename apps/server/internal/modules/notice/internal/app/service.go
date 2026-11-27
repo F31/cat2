@@ -218,6 +218,9 @@ func (s *Service) RunReminders(ctx context.Context) error {
 	if err := s.remindSessions(ctx); err != nil {
 		slog.Warn("notice 活动会议提醒失败", "err", err)
 	}
+	if err := s.remindTasks(ctx); err != nil {
+		slog.Warn("notice 任务逾期提醒失败", "err", err)
+	}
 	return nil
 }
 
@@ -352,6 +355,36 @@ func (s *Service) remindSessions(ctx context.Context) error {
 		_ = s.sendReminder(ctx, "session", id, uid, "1d", "content.SessionStartingSoon.v1", map[string]any{
 			"user_id": strconv.FormatInt(uid, 10), "title": title, "starts_at": at.Format("2006-01-02 15:04"),
 		})
+	}
+	return rows.Err()
+}
+
+func (s *Service) remindTasks(ctx context.Context) error {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, title, assignee_id, confirm_user_id, due_at FROM cub_task
+		WHERE status IN (0,1,2) AND due_at IS NOT NULL AND due_at < now()
+		ORDER BY due_at LIMIT 500`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, assigneeID int64
+		var confirmID *int64
+		var title string
+		var due time.Time
+		if rows.Scan(&id, &title, &assigneeID, &confirmID, &due) != nil {
+			continue
+		}
+		users := []int64{assigneeID}
+		if confirmID != nil && *confirmID != 0 && *confirmID != assigneeID {
+			users = append(users, *confirmID)
+		}
+		for _, uid := range users {
+			_ = s.sendReminder(ctx, "task_overdue", id, uid, "overdue", "cube.TaskOverdue.v1", map[string]any{
+				"user_id": strconv.FormatInt(uid, 10), "title": title, "due_at": due.Format("2006-01-02 15:04"),
+			})
+		}
 	}
 	return rows.Err()
 }

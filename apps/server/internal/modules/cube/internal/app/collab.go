@@ -348,6 +348,8 @@ func (s *Service) taskTransition2(ctx context.Context, taskID, userID int64, eve
 		ev := contract.NewTaskSubmitted
 		if event == domain.EventApprove {
 			ev = contract.NewTaskConfirmed
+		} else if event == domain.EventReject {
+			ev = contract.NewTaskRejected
 		}
 		return s.publish(ctx, tx, ev(ids.New().String(), contract.TaskPayload{
 			CubeID: t.CubeID, TaskID: taskID, ProjectID: deref(t.ProjectID), UserID: t.AssigneeID,
