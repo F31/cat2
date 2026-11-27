@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -767,12 +768,49 @@ func (s *Service) TakedownOwned(ctx context.Context, userID int64) error {
 	}
 	if s.media != nil {
 		for _, it := range list {
-			if it.cover != 0 {
-				_ = s.media.PurgeUnreferenced(ctx, it.cover)
+			for _, id := range s.ownedMediaIDs(ctx, it.kind, it.id, it.cover) {
+				_ = s.media.PurgeUnreferenced(ctx, id)
 			}
 		}
 	}
 	return nil
+}
+
+// ownedMediaIDs 内容下架后收集封面与子表图片，尝试立即删除无引用对象。
+func (s *Service) ownedMediaIDs(ctx context.Context, kind string, itemID, cover int64) []int64 {
+	out := make([]int64, 0, 8)
+	if cover != 0 {
+		out = append(out, cover)
+	}
+	fields, err := s.repo.GetSub(ctx, kind, itemID)
+	if err != nil {
+		return out
+	}
+	for _, key := range []string{"image_file_ids", "carousel_file_ids", "poster_file_id", "cover_file_id"} {
+		switch v := fields[key].(type) {
+		case []any:
+			for _, x := range v {
+				if n, ok := x.(float64); ok {
+					out = append(out, int64(n))
+				}
+			}
+		case []string:
+			for _, x := range v {
+				if n, err := strconv.ParseInt(x, 10, 64); err == nil {
+					out = append(out, n)
+				}
+			}
+		case float64:
+			if v != 0 {
+				out = append(out, int64(v))
+			}
+		case string:
+			if n, err := strconv.ParseInt(v, 10, 64); err == nil && n != 0 {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
 }
 
 // AdminGet 后台读取完整内容（不做会员字段过滤）。
