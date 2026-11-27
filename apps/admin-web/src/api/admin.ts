@@ -11,6 +11,7 @@ import { cubesApi } from './cubes'
 import { channelsApi } from './channels'
 import { membershipApi } from './membership'
 import { verifyApi, type AdminCert } from './verify'
+import { feedbackApi } from './feedback'
 
 export type { AdminUser } from './users'
 export type { AdminContent } from './contents'
@@ -25,6 +26,7 @@ export type {
 } from './channels'
 export type { AdminMember } from './membership'
 export type { AdminCert, RealnameDetail } from './verify'
+export type { FeedbackItem } from './feedback'
 
 export type { AdminOrder } from './orders'
 export { ApiError } from './http'
@@ -43,18 +45,7 @@ export interface AdminProductInput {
   fields?: Record<string, unknown>
 }
 
-export interface FeedbackItem {
-  id: string
-  user_id: string
-  category: string
-  content: string
-  contact?: string
-  image_file_ids?: string[]
-  status: number
-  reply?: string
-  created_at: string
-  updated_at: string
-}
+
 
 export type ReviewTask = Req<
   'ReviewTask',
@@ -136,6 +127,7 @@ export const adminApi = {
   ...channelsApi,
   ...membershipApi,
   ...verifyApi,
+  ...feedbackApi,
   // 开发态登录：微信登录适配器以手机号为 code。
   loginPassword(phone: string, password: string) {
     return call<{ user_id: string; tokens: { access_token: string } }>('POST', '/admin/v1/auth/password', {
@@ -474,38 +466,7 @@ export const adminApi = {
       { phone },
     )
   },
-  feedback(params?: { status?: string; category?: string; limit?: number }) {
-    const q = new URLSearchParams()
-    if (params?.status) q.set('status', params.status)
-    if (params?.category) q.set('category', params.category)
-    if (params?.limit) q.set('limit', String(params.limit))
-    const qs = q.toString()
-    return call<{ items: FeedbackItem[] }>('GET', `/admin/v1/feedback${qs ? `?${qs}` : ''}`)
-  },
-  createFeedback(body: {
-    user_id: string
-    category: string
-    content: string
-    contact?: string
-    status: number
-    reply?: string
-    image_file_ids?: string[]
-  }) {
-    return call<FeedbackItem>('POST', '/admin/v1/feedback', body)
-  },
-  updateFeedback(
-    id: string,
-    body: {
-      status: number
-      reply: string
-      category?: string
-      content?: string
-      contact?: string
-      image_file_ids?: string[]
-    },
-  ) {
-    return call<{ saved: boolean }>('PUT', `/admin/v1/feedback/${id}`, body)
-  },
+
 
 
 
