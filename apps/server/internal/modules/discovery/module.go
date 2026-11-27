@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"catcube/internal/kernel/adminauth"
+	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/module"
@@ -54,9 +56,9 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/matches", Handler: m.auth(m.handleFeed)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/matches/{ref}/explain", Handler: m.auth(m.handleExplain)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/matches/{ref}/click", Handler: m.auth(m.handleMatchClick)},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/discovery/metrics", Handler: m.auth(m.handleMatchMetrics), Admin: true, Perm: "ops:dashboard:read"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/discovery/reconcile", Handler: m.auth(m.handleReconcile), Admin: true, Perm: "ops:dashboard:read"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/discovery/rebuild", Handler: m.auth(m.handleRebuild), Admin: true, Perm: "ops:job:run"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/discovery/metrics", Handler: m.handleMatchMetrics, Admin: true, Perm: "ops:dashboard:read"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/discovery/reconcile", Handler: m.handleReconcile, Admin: true, Perm: "ops:dashboard:read"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/discovery/rebuild", Handler: m.handleRebuild, Admin: true, Perm: "ops:job:run"},
 	)
 	r.EventSubs = append(r.EventSubs, m.svc.Subscriptions()...)
 	r.Settings = append(r.Settings, app.Schemas...)
@@ -321,6 +323,9 @@ func userIDFrom(ctx context.Context) int64 {
 	if v, ok := ctx.Value(ctxUserID{}).(int64); ok {
 		return v
 	}
+	if v, ok := adminauth.UserIDFrom(ctx); ok {
+		return v
+	}
 	return 0
 }
 
@@ -381,9 +386,7 @@ func writeData(w http.ResponseWriter, data any) {
 }
 
 func writeErr(w http.ResponseWriter, code int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(httpStatus(code))
-	_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": message})
+	apperr.Write(w, apperr.New(httpStatus(code), code, message))
 }
 
 var (
