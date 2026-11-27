@@ -134,13 +134,15 @@ export default function Storage() {
   const secretRules = (key: string) =>
     byKey.get(key)?.value === MASK ? [] : [{ required: true, message: '请填写' }]
 
+  const currentLabel = status ? (status.configured ? providerLabel(status.provider) : '未配置') : '加载中'
+
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Alert
         type={status?.connected ? 'success' : status?.configured ? 'warning' : 'error'}
         showIcon
-        message={`当前存储：${providerLabel(status?.provider || provider)}`}
-        description={status?.message || '保存配置后可测试连接。'}
+        message={`当前存储：${currentLabel}`}
+        description={status?.message || (status ? '当前存储尚未启用，请选择存储方式并保存配置。' : '正在读取存储状态…')}
       />
       <Row gutter={16}>
         <Col span={6}>

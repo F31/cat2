@@ -190,9 +190,9 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 	identityDeps.WeChat = wechatClient
 	identityDeps.PhoneCode = wechatClient
 	var miniCoder ports.MiniProgramCoder = wechatClient
-	// 统一存储：默认生产 OSS、开发本地目录；后台「系统设置 → 存储」可切换并热加载。
+	// 统一存储：有显式 OSS 环境时默认 OSS，否则使用本地持久卷；后台「系统配置 → 存储设置」可覆盖。
 	defaultProvider := "local"
-	if cfg.IsProduction() {
+	if strings.TrimSpace(cfg.OSSEndpoint) != "" {
 		defaultProvider = "oss"
 	}
 	storage := blobstore.New(settingsReg, blobstore.Options{
