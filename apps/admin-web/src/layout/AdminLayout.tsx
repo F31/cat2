@@ -217,7 +217,7 @@ export default function AdminLayout() {
           onClick={() => navigate('/dashboard')}
           style={{ color: token.colorText, fontWeight: 600, whiteSpace: 'nowrap', cursor: 'pointer' }}
         >
-          猫平方管理平台
+          <img className="admin-brand__logo" src="/brand-logo.png" alt="猫平方 CAT² CONSOLE" />
         </div>
         <Menu
           theme="dark"

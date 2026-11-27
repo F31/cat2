@@ -113,9 +113,13 @@ export default function Dashboard() {
         {statCol('review_overdue', card('审核超 SLA', core.review_overdue ?? 0, { color: core.review_overdue ? '#cf1322' : undefined }))}
       </Row>
 
-      <Row gutter={16} style={{ marginTop: 16 }}>
+      <Row gutter={16} align="stretch" style={{ marginTop: 16 }}>
         <Col span={12}>
-          <Card title="漏斗（近 7 天，去重用户）" styles={{ body: { padding: 20 } }}>
+          <Card
+            title="漏斗（近 7 天，去重用户）"
+            style={{ height: '100%' }}
+            styles={{ body: { padding: 20, minHeight: 220 } }}
+          >
             {funnel.map((s) => (
               <div key={s.key} style={{ marginBottom: 10 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
@@ -124,7 +128,7 @@ export default function Dashboard() {
                     {s.users}（{(s.conversion * 100).toFixed(1)}%）
                   </span>
                 </div>
-                <div style={{ height: 8, background: '#f0f0f0', borderRadius: 4 }}>
+                <div style={{ height: 8, background: '#16263d', borderRadius: 4 }}>
                   <div
                     style={{
                       width: `${Math.min(100, s.conversion * 100).toFixed(1)}%`,
@@ -140,8 +144,12 @@ export default function Dashboard() {
           </Card>
         </Col>
         <Col span={12}>
-          <Card title="协作 / 资金（实时）" styles={{ body: { padding: 20 } }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <Card
+            title="协作 / 资金（实时）"
+            style={{ height: '100%' }}
+            styles={{ body: { padding: 20, minHeight: 220 } }}
+          >
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, alignContent: 'space-between', height: '100%' }}>
               <span>活跃圈 {groups.collaboration?.circles_active ?? 0}</span>
               <span>活跃立方 {groups.collaboration?.cubes_active ?? 0}</span>
               <span>进行中需求 {groups.collaboration?.demands_active ?? 0}</span>
@@ -155,7 +163,15 @@ export default function Dashboard() {
         </Col>
       </Row>
 
-      <div style={{ marginTop: 12 }}>
+      <div
+        style={{
+          marginTop: 16,
+          paddingTop: 12,
+          borderTop: '1px solid rgba(34,211,238,.12)',
+          display: 'flex',
+          justifyContent: 'flex-end',
+        }}
+      >
         <Tag>内容展示中 {core.contents_published ?? 0}</Tag>
       </div>
     </>

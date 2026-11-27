@@ -61,24 +61,12 @@ body::after {
   letter-spacing: 0.5px;
 }
 
-.admin-brand::before {
-  content: '';
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #22d3ee;
-  box-shadow: 0 0 12px #22d3ee, 0 0 26px rgba(34, 211, 238, 0.6);
-}
-
-.admin-brand {
-  background: linear-gradient(90deg, #e0f2fe 0%, #67e8f9 50%, #38bdf8 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-.admin-brand::before {
-  -webkit-text-fill-color: initial;
+.admin-brand__logo {
+  height: 32px;
+  width: auto;
+  display: block;
+  border-radius: 6px;
+  filter: drop-shadow(0 0 10px rgba(34, 211, 238, 0.25));
 }
 
 /* 顶栏横向菜单选中态 */
