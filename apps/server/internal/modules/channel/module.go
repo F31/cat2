@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"catcube/internal/kernel/adminauth"
+	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -180,22 +182,22 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/channel/overview", Handler: m.auth(m.handleOverview)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/channel/commissions", Handler: m.auth(m.handleCommissions)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/channel/link", Handler: m.auth(m.handleMyLink)},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/channel/operators", Handler: m.auth(m.handleListOperators), Admin: true, Perm: "channel:operator:review"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/operators/{id}/open", Handler: m.auth(m.handleOpen), Admin: true, Perm: "channel:operator:review"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/operators/{id}/suspend", Handler: m.auth(m.handleSuspend), Admin: true, Perm: "channel:operator:review"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/channel/operators", Handler: m.handleListOperators, Admin: true, Perm: "channel:operator:review"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/operators/{id}/open", Handler: m.handleOpen, Admin: true, Perm: "channel:operator:review"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/operators/{id}/suspend", Handler: m.handleSuspend, Admin: true, Perm: "channel:operator:review"},
 		// 提现申请（运营商）/ 结算（后台，复核≠执行）
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/channel/withdraw", Handler: m.auth(m.handleWithdraw)},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/channel/settlements", Handler: m.auth(m.handleListSettlements), Admin: true, Perm: "channel:settlement:review"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/settlements/generate", Handler: m.auth(m.handleGenerateSettlement), Admin: true, Perm: "channel:settlement:create"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/settlements/{id}/review", Handler: m.auth(m.handleReviewSettlement), Admin: true, Perm: "channel:settlement:review"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/settlements/{id}/reject", Handler: m.auth(m.handleRejectSettlement), Admin: true, Perm: "channel:settlement:review"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/settlements/{id}/pay", Handler: m.auth(m.handlePaySettlement), Admin: true, Perm: "channel:settlement:pay"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/channel/settlements", Handler: m.handleListSettlements, Admin: true, Perm: "channel:settlement:review"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/settlements/generate", Handler: m.handleGenerateSettlement, Admin: true, Perm: "channel:settlement:create"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/settlements/{id}/review", Handler: m.handleReviewSettlement, Admin: true, Perm: "channel:settlement:review"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/settlements/{id}/reject", Handler: m.handleRejectSettlement, Admin: true, Perm: "channel:settlement:review"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/settlements/{id}/pay", Handler: m.handlePaySettlement, Admin: true, Perm: "channel:settlement:pay"},
 		// 代理费/保证金台账（2.1）与归属纠错（2.6）
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/channel/operators/{id}/fees", Handler: m.auth(m.handleOperatorFees), Admin: true, Perm: "channel:operator_fee:set"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/operators/{id}/fees", Handler: m.auth(m.handleRecordFees), Admin: true, Perm: "channel:operator_fee:set"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/operators/{id}/guarantee/refund", Handler: m.auth(m.handleRefundGuarantee), Admin: true, Perm: "channel:operator_fee:set"},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/channel/attributions", Handler: m.auth(m.handleListAttributions), Admin: true, Perm: "governance:user:read"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/attributions/{id}/correct", Handler: m.auth(m.handleCorrectAttribution), Admin: true, Perm: "channel:operator:review"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/channel/operators/{id}/fees", Handler: m.handleOperatorFees, Admin: true, Perm: "channel:operator_fee:set"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/operators/{id}/fees", Handler: m.handleRecordFees, Admin: true, Perm: "channel:operator_fee:set"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/operators/{id}/guarantee/refund", Handler: m.handleRefundGuarantee, Admin: true, Perm: "channel:operator_fee:set"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/channel/attributions", Handler: m.handleListAttributions, Admin: true, Perm: "governance:user:read"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/attributions/{id}/correct", Handler: m.handleCorrectAttribution, Admin: true, Perm: "channel:operator:review"},
 	)
 	r.AuditPoints = append(r.AuditPoints,
 		audit.Point{Action: "channel:operator:open", Path: "/api/admin/v1/channel/operators/{id}/open", Required: true, LogFailed: true, Module: "channel"},
@@ -557,6 +559,9 @@ func userIDFrom(ctx context.Context) int64 {
 	if v, ok := ctx.Value(ctxUserID{}).(int64); ok {
 		return v
 	}
+	if v, ok := adminauth.UserIDFrom(ctx); ok {
+		return v
+	}
 	return 0
 }
 
@@ -757,9 +762,7 @@ func writeChannelErr(w http.ResponseWriter, err error) {
 }
 
 func writeErr(w http.ResponseWriter, code int, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(httpStatus(code))
-	_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": msg})
+	apperr.Write(w, apperr.New(httpStatus(code), code, msg))
 }
 
 func httpStatus(code int) int {
