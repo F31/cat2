@@ -138,12 +138,39 @@ export default function Storage() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Alert
-        type={status?.connected ? 'success' : status?.configured ? 'warning' : 'error'}
-        showIcon
-        message={`当前存储：${currentLabel}`}
-        description={status?.message || (status ? '当前存储尚未启用，请选择存储方式并保存配置。' : '正在读取存储状态…')}
-      />
+      <Card
+        title="当前存储"
+        extra={
+          <Tag color={status?.connected ? 'green' : status?.configured ? 'orange' : 'red'}>
+            {status?.connected ? '连接正常' : status?.configured ? '待测试' : '未配置'}
+          </Tag>
+        }
+      >
+        <Alert
+          type={status?.connected ? 'success' : status?.configured ? 'warning' : 'error'}
+          showIcon
+          message={`当前存储：${currentLabel}`}
+          description={status?.message || (status ? '当前存储尚未启用，请选择存储方式并保存配置。' : '正在读取存储状态…')}
+        />
+        <Descriptions column={2} size="small" style={{ marginTop: 16 }}>
+          <Descriptions.Item label="存储方式">{providerLabel(status?.provider)}</Descriptions.Item>
+          {status?.provider === 'local' ? (
+            <>
+              <Descriptions.Item label="本地目录">{status?.root || '—'}</Descriptions.Item>
+              <Descriptions.Item label="访问前缀">{status?.public_base_url || '相对路径'}</Descriptions.Item>
+            </>
+          ) : (
+            <>
+              <Descriptions.Item label="Bucket">{status?.bucket || '—'}</Descriptions.Item>
+              <Descriptions.Item label="Region">{status?.region || '—'}</Descriptions.Item>
+            </>
+          )}
+          <Descriptions.Item label="延迟">{status?.latency_ms != null ? `${status.latency_ms} ms` : '—'}</Descriptions.Item>
+          <Descriptions.Item label="检测时间">
+            {status?.checked_at ? new Date(status.checked_at).toLocaleString('zh-CN', { hour12: false }) : '—'}
+          </Descriptions.Item>
+        </Descriptions>
+      </Card>
       <Row gutter={16}>
         <Col span={6}>
           <Card><Statistic title="平台文件" value={usage?.platform_files ?? 0} suffix="个" /></Card>
@@ -241,24 +268,6 @@ export default function Storage() {
         <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
           保存后配置热加载，无需重启。连接测试会写入并删除一个临时对象，用于验证凭证、Bucket 与读写权限。
         </Typography.Paragraph>
-      </Card>
-
-      <Card title="连接状态">
-        <Descriptions column={2} size="small">
-          <Descriptions.Item label="存储方式">{providerLabel(status?.provider)}</Descriptions.Item>
-          <Descriptions.Item label="状态">
-            <Tag color={status?.connected ? 'green' : status?.configured ? 'orange' : 'red'}>
-              {status?.connected ? '连接正常' : status?.configured ? '待测试' : '未配置'}
-            </Tag>
-          </Descriptions.Item>
-          <Descriptions.Item label="Bucket">{status?.bucket || '—'}</Descriptions.Item>
-          <Descriptions.Item label="Region">{status?.region || '—'}</Descriptions.Item>
-          <Descriptions.Item label="本地目录" span={2}>{status?.root || '—'}</Descriptions.Item>
-          <Descriptions.Item label="延迟">{status?.latency_ms != null ? `${status.latency_ms} ms` : '—'}</Descriptions.Item>
-          <Descriptions.Item label="检测时间">
-            {status?.checked_at ? new Date(status.checked_at).toLocaleString('zh-CN', { hour12: false }) : '—'}
-          </Descriptions.Item>
-        </Descriptions>
       </Card>
     </Space>
   )
