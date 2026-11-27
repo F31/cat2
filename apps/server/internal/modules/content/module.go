@@ -104,8 +104,10 @@ func (m *Module) Register(r *module.Registry) error {
 	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
 		Topic: trustcontract.EventReportConfirmed, Handler: m.svc.HandleReportConfirmed,
 	})
+	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
+		Topic: "identity.UserDeactivated.v1", Handler: m.handleUserDeactivated,
+	})
 	r.AuditPoints = append(r.AuditPoints,
-		audit.Point{Action: "content:review", Path: "/api/admin/v1/contents/{id}/review", Required: true, LogFailed: true, Module: "content"},
 		audit.Point{Action: "content:takedown", Path: "/api/admin/v1/contents/{id}/takedown", Required: true, LogFailed: true, Module: "content"},
 		audit.Point{Action: "content:restore", Path: "/api/admin/v1/contents/{id}/restore", Required: true, LogFailed: true, Module: "content"},
 		audit.Point{Action: "content:restore:request", Path: "/api/admin/v1/contents/{id}/restore/request", Required: true, LogFailed: true, Module: "content"},
@@ -584,6 +586,16 @@ func (m *Module) handleAdminRestore(w http.ResponseWriter, req *http.Request) {
 	}
 	m.auditAdmin(req, "content:restore", fmt.Sprintf(`{"type":"content.%s","id":"%d"}`, item.Kind, item.ID), body.Reason)
 	writeData(w, item)
+}
+
+func (m *Module) handleUserDeactivated(ctx context.Context, e eventbus.Event) error {
+	var p struct {
+		UserID int64 `json:"user_id,string"`
+	}
+	if err := json.Unmarshal(e.Payload, &p); err != nil || p.UserID == 0 {
+		return nil
+	}
+	return m.svc.TakedownOwned(ctx, p.UserID)
 }
 
 func (m *Module) handleAdminTakedown(w http.ResponseWriter, req *http.Request) {

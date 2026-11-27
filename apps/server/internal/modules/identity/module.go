@@ -341,6 +341,10 @@ func (m *Module) MarkRealname(ctx context.Context, userID int64, status int16) e
 // Deactivate 注销：匿名化本模块数据并发布事件（其他模块订阅后各自处理）。
 func (m *Module) Deactivate(ctx context.Context, userID int64) error {
 	return m.deps.Pool.InTx(ctx, func(tx db.Tx) error {
+		var ownedCubes int
+		if err := tx.QueryRow(ctx, `SELECT count(1) FROM cub_cube WHERE leader_id=$1 AND status=0`, userID).Scan(&ownedCubes); err == nil && ownedCubes > 0 {
+			return errOwnedCube
+		}
 		if err := m.store.LogDeactivation(ctx, tx, userID, "用户主动注销"); err != nil {
 			return err
 		}
@@ -394,6 +398,7 @@ const (
 
 var errNicknameInvalid = errors.New("identity: 昵称需 1-20 个字符")
 var errIdentityInvalid = errors.New("identity: 身份类型非法")
+var errOwnedCube = errors.New("identity: 请先转让或解散名下的猫立方")
 
 type loginReq struct {
 	Code          string `json:"code"`
@@ -541,6 +546,10 @@ func (m *Module) handleUpdateIdentity(w http.ResponseWriter, req *http.Request) 
 func (m *Module) handleDeactivate(w http.ResponseWriter, req *http.Request) {
 	uid := userIDFrom(req.Context())
 	if err := m.Deactivate(req.Context(), uid); err != nil {
+		if errors.Is(err, errOwnedCube) {
+			writeErr(w, codeForbidden, err.Error())
+			return
+		}
 		writeErr(w, codeInternal, "服务错误")
 		return
 	}
@@ -972,11 +981,14 @@ func (m *Module) handleAdminDeleteUser(w http.ResponseWriter, req *http.Request)
 		writeErr(w, codeParamInvalid, "参数错误")
 		return
 	}
-	if err := m.store.SetStatus(req.Context(), id, int16(domain.StatusDeactivated)); err != nil {
+	if err := m.Deactivate(req.Context(), id); err != nil {
+		if errors.Is(err, errOwnedCube) {
+			writeErr(w, codeForbidden, err.Error())
+			return
+		}
 		writeErr(w, codeInternal, "服务错误")
 		return
 	}
-	_ = m.AuthzBump(req.Context(), id)
 	m.auditUserEdit(req, "identity:user:delete", id, map[string]any{"status": "deactivated"}, nil)
 	writeData(w, map[string]any{"deleted": true})
 }

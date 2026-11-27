@@ -485,6 +485,21 @@ func (s *Service) ApplyVerdict(_ context.Context, _ int64, _ bool, _ string) err
 // SubjectType 实现 trust.ReviewSubjectProvider。
 func (s *Service) SubjectType() string { return "verify" }
 
+// AnonymizeUser 账号注销：删除认证材料、归属与组织管理员关系、徽章授予。
+func (s *Service) AnonymizeUser(ctx context.Context, userID int64) error {
+	for _, q := range []string{
+		`DELETE FROM vfy_certification WHERE user_id=$1`,
+		`DELETE FROM vfy_affiliation WHERE user_id=$1`,
+		`DELETE FROM vfy_org_admin WHERE user_id=$1`,
+		`DELETE FROM vfy_badge_grant WHERE user_id=$1`,
+	} {
+		if _, err := s.pool.Exec(ctx, q, userID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func toContract(c infra.Cert) contract.Cert {
 	out := contract.Cert{
 		ID: c.ID, UserID: c.UserID, CertType: c.CertType, TargetOrgID: c.TargetOrgID,

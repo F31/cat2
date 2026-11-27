@@ -67,6 +67,16 @@ func (m *Module) handleIdentityTypeChanged(ctx context.Context, e eventbus.Event
 	return m.svc.SyncIdentityType(ctx, p.UserID, p.IdentityType)
 }
 
+func (m *Module) handleUserDeactivated(ctx context.Context, e eventbus.Event) error {
+	var p struct {
+		UserID int64 `json:"user_id,string"`
+	}
+	if err := json.Unmarshal(e.Payload, &p); err != nil || p.UserID == 0 {
+		return nil
+	}
+	return m.svc.AnonymizeUser(ctx, p.UserID)
+}
+
 func (m *Module) Register(r *module.Registry) error {
 	m.store = infra.NewStore(m.deps.Pool)
 	m.svc = app.New(app.Options{
@@ -106,7 +116,9 @@ func (m *Module) Register(r *module.Registry) error {
 	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
 		Topic: "identity.IdentityTypeChanged.v1", Handler: m.handleIdentityTypeChanged,
 	})
-	// 扩展点：EntityResolver（user/org）
+	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
+		Topic: idcontract.EventUserDeactivated, Handler: m.handleUserDeactivated,
+	})
 	if m.deps.EntityRegistry != nil {
 		m.deps.EntityRegistry.Register("user", m)
 		m.deps.EntityRegistry.Register("org", m)

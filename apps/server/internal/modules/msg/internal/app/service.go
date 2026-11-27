@@ -111,6 +111,29 @@ func (s *Service) retentionCutoff(ctx context.Context) time.Time {
 	return time.Now().UTC().AddDate(0, 0, -days)
 }
 
+// RemoveUser 账号注销：清理单聊会话与成员关系，群聊历史仅脱敏发送者，保留审计留存。
+func (s *Service) RemoveUser(ctx context.Context, userID int64) error {
+	return s.pool.InTx(ctx, func(tx db.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM msg_read_cursor WHERE user_id=$1`, userID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM msg_session_member WHERE user_id=$1`, userID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM msg_message WHERE session_id IN (
+				SELECT id FROM msg_session WHERE kind=1 AND (min_uid=$1 OR max_uid=$1)
+			)`, userID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM msg_session WHERE kind=1 AND (min_uid=$1 OR max_uid=$1)`, userID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE msg_message SET sender_id=0, content='[账号已注销]' WHERE sender_id=$1`, userID)
+		return err
+	})
+}
+
 // EnsureSession 发起单聊（幂等；发起=会员权益）。
 func (s *Service) EnsureSession(ctx context.Context, userID int64, targetRef string) (contract.EnsureResult, error) {
 	peerID, err := parseUserRef(targetRef)

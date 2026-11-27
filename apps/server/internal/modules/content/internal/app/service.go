@@ -718,6 +718,52 @@ func (s *Service) AdminTakedown(ctx context.Context, itemID int64, reason string
 	return s.toItem(ctx, it, false), nil
 }
 
+// TakedownOwned 账号注销后下架该用户全部内容（保留数据用于审计，不再公开展示）。
+func (s *Service) TakedownOwned(ctx context.Context, userID int64) error {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, kind, title FROM cnt_item
+		WHERE owner_type='user' AND owner_id=$1 AND status <> 2`, userID)
+	if err != nil {
+		return err
+	}
+	type item struct {
+		id    int64
+		kind  string
+		title string
+	}
+	var list []item
+	for rows.Next() {
+		var it item
+		if rows.Scan(&it.id, &it.kind, &it.title) == nil {
+			list = append(list, it)
+		}
+	}
+	rows.Close()
+	if len(list) == 0 {
+		return nil
+	}
+	return s.pool.InTx(ctx, func(tx db.Tx) error {
+		for _, it := range list {
+			if _, err := tx.Exec(ctx, `
+				UPDATE cnt_item SET status=2, reject_reason='账号已注销',
+					search_doc_version=search_doc_version+1, version=version+1, updated_at=now()
+				WHERE id=$1`, it.id); err != nil {
+				return err
+			}
+			if s.bus != nil {
+				if err := s.bus.Publish(ctx, tx, contentcontract.NewEvent(ids.New().String(),
+					contentcontract.EventContentTakenDown, contentcontract.ContentPayload{
+						ItemID: it.id, Kind: it.kind, Title: it.title, Status: contentcontract.StatusTakenDown,
+						OwnerRef: contentcontract.OwnerRef{Type: "user", ID: userID}, Reason: "账号已注销",
+					})); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
 // AdminGet 后台读取完整内容（不做会员字段过滤）。
 func (s *Service) AdminGet(ctx context.Context, itemID int64) (contentcontract.Item, error) {
 	it, err := s.repo.GetItem(ctx, itemID)

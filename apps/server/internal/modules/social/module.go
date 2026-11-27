@@ -56,6 +56,10 @@ func (m *Module) Register(r *module.Registry) error {
 	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
 		Topic: app.ContentPublishedTopic, Handler: m.svc.HandleContentPublished,
 	})
+	// 账号注销：清理关注/粉丝/收藏关系。
+	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
+		Topic: "identity.UserDeactivated.v1", Handler: m.handleUserDeactivated,
+	})
 	return nil
 }
 
@@ -195,6 +199,16 @@ func decodeTarget(w http.ResponseWriter, req *http.Request) (targetBody, bool) {
 		return body, false
 	}
 	return body, true
+}
+
+func (m *Module) handleUserDeactivated(ctx context.Context, e eventbus.Event) error {
+	var p struct {
+		UserID int64 `json:"user_id,string"`
+	}
+	if err := json.Unmarshal(e.Payload, &p); err != nil || p.UserID == 0 {
+		return nil
+	}
+	return m.svc.RemoveUser(ctx, p.UserID)
 }
 
 func (m *Module) auth(next http.HandlerFunc) http.HandlerFunc {

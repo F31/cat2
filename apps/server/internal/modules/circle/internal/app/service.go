@@ -825,6 +825,37 @@ func (s *Service) EndDue(ctx context.Context) error {
 	return nil
 }
 
+// EndOwnedByUser 账号注销：其名下圈子自动转已结束，并通知全部成员。
+func (s *Service) EndOwnedByUser(ctx context.Context, userID int64) error {
+	rows, err := s.pool.Query(ctx, `SELECT id, name FROM cir_circle WHERE owner_user_id=$1 AND status=0`, userID)
+	if err != nil {
+		return err
+	}
+	type c struct {
+		id   int64
+		name string
+	}
+	var list []c
+	for rows.Next() {
+		var x c
+		if rows.Scan(&x.id, &x.name) == nil {
+			list = append(list, x)
+		}
+	}
+	rows.Close()
+	for _, x := range list {
+		_ = s.pool.InTx(ctx, func(tx db.Tx) error {
+			if err := s.repo.SetStatus(ctx, tx, x.id, contract.CircleEnded, false); err != nil {
+				return err
+			}
+			return s.publish(ctx, tx, contract.NewCircleEnded(ids.New().String(), contract.CirclePayload{
+				CircleID: x.id, Name: x.name, OwnerID: userID,
+			}))
+		})
+	}
+	return nil
+}
+
 // ---- 圈内发布（§6）----
 
 // PublishDemand 发布需求（每人每日跨圈合计 3 条；VIP 可选全平台）。

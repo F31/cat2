@@ -62,6 +62,9 @@ func (m *Module) Register(r *module.Registry) error {
 		Identity: m.deps.Identity, Encrypt: m.deps.Encryptor, ManualReview: m.deps.ManualReview,
 		Media: m.deps.Media, OCR: m.deps.OCR, OCRReject: m.deps.OCRReject,
 	})
+	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
+		Topic: "identity.UserDeactivated.v1", Handler: m.handleUserDeactivated,
+	})
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/certs", Handler: m.auth(m.handleCertify)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/certs/mine", Handler: m.auth(m.handleCertsOf)},
@@ -464,6 +467,16 @@ func (p capProvider) Has(ctx context.Context, userID int64, capability string) (
 	default:
 		return false, nil
 	}
+}
+
+func (m *Module) handleUserDeactivated(ctx context.Context, e eventbus.Event) error {
+	var p struct {
+		UserID int64 `json:"user_id,string"`
+	}
+	if err := json.Unmarshal(e.Payload, &p); err != nil || p.UserID == 0 {
+		return nil
+	}
+	return m.svc.AnonymizeUser(ctx, p.UserID)
 }
 
 var (

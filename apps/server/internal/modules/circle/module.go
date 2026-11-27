@@ -131,6 +131,9 @@ func (m *Module) Register(r *module.Registry) error {
 			return m.svc.JoinFromContentSignup(ctx, e.Payload)
 		},
 	})
+	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
+		Topic: "identity.UserDeactivated.v1", Handler: m.handleUserDeactivated,
+	})
 	r.AuditPoints = append(r.AuditPoints,
 		audit.Point{Action: "circle:dissolve", Path: "/api/mp/v1/circles/{id}/dissolve", Required: true, LogFailed: true, Module: "circle"},
 		audit.Point{Action: "circle:admin:dissolve", Path: "/api/admin/v1/circles/{id}/dissolve", Required: true, LogFailed: true, Module: "circle"},
@@ -203,6 +206,16 @@ func (m *Module) ConvertToPermanent(ctx context.Context, circleID, userID int64)
 	return m.svc.ConvertToPermanent(ctx, circleID, userID)
 }
 func (m *Module) EndDue(ctx context.Context) error { return m.svc.EndDue(ctx) }
+
+func (m *Module) handleUserDeactivated(ctx context.Context, e eventbus.Event) error {
+	var p struct {
+		UserID int64 `json:"user_id,string"`
+	}
+	if err := json.Unmarshal(e.Payload, &p); err != nil || p.UserID == 0 {
+		return nil
+	}
+	return m.svc.EndOwnedByUser(ctx, p.UserID)
+}
 func (m *Module) PublishDemand(ctx context.Context, circleID, userID int64, in contract.DemandInput) (contract.Demand, error) {
 	return m.svc.PublishDemand(ctx, circleID, userID, in)
 }

@@ -78,6 +78,20 @@ func followeeID(ref domain.Ref) int64 {
 	return 0
 }
 
+// RemoveUser 注销账号后清理关注/粉丝/收藏等关系数据。
+func (s *Service) RemoveUser(ctx context.Context, userID int64) error {
+	return s.pool.InTx(ctx, func(tx db.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM soc_follow WHERE follower_id=$1 OR (followee_type='user' AND followee_id=$1)`, userID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM soc_favorite WHERE user_id=$1`, userID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM soc_follow_unread WHERE user_id=$1`, userID)
+		return err
+	})
+}
+
 // Unfollow 取关（幂等）。
 func (s *Service) Unfollow(ctx context.Context, followerID int64, target string) error {
 	ref, err := domain.ParseRef(target)

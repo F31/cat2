@@ -666,6 +666,21 @@ func (s *Service) HandleUserRegistered(ctx context.Context, e eventbus.Event) er
 	return err
 }
 
+// AnonymizeUser 账号注销后清除名片中的身份与联系方式，保留行以维持历史引用。
+func (s *Service) AnonymizeUser(ctx context.Context, userID int64) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE prf_card SET name='已注销用户', avatar_file_id=NULL, contact_phone_enc=NULL,
+			region_code=NULL, industry_codes='', need_codes='', offer_codes='',
+			advantage_field='', background='', target_customers='', target_channels='',
+			core_strength='', org_honor='', org_delivery='', company='', job_title='',
+			association='', identity_tag='', intro='', qualification_file_ids='[]'::jsonb,
+			locked_fields='[]'::jsonb, visibility_settings='{}'::jsonb,
+			identity_type=1, subject_type_code='', version=version+1,
+			search_doc_version=search_doc_version+1, updated_at=now()
+		WHERE user_id=$1`, userID)
+	return err
+}
+
 // SyncIdentityType 身份类型变化后回写名片并重发投影事件，保证 idn_user 是唯一事实源。
 func (s *Service) SyncIdentityType(ctx context.Context, userID int64, identityType int16) error {
 	cur, err := s.repo.GetByUserID(ctx, userID)

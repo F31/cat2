@@ -95,6 +95,9 @@ func (m *Module) Register(r *module.Registry) error {
 			Topic: topic, Handler: func(ctx context.Context, _ eventbus.Event) error { return m.svc.SyncGroups(ctx) },
 		})
 	}
+	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
+		Topic: "identity.UserDeactivated.v1", Handler: m.handleUserDeactivated,
+	})
 	return nil
 }
 
@@ -104,6 +107,16 @@ func (m *Module) Migrations() string { return migrations }
 func (m *Module) Facade() contract.Facade { return m }
 
 // Archive 手动触发归档（运维入口；定时由 msg.archive Job 调用同一实现）。
+func (m *Module) handleUserDeactivated(ctx context.Context, e eventbus.Event) error {
+	var p struct {
+		UserID int64 `json:"user_id,string"`
+	}
+	if err := json.Unmarshal(e.Payload, &p); err != nil || p.UserID == 0 {
+		return nil
+	}
+	return m.svc.RemoveUser(ctx, p.UserID)
+}
+
 func (m *Module) Archive(ctx context.Context) error { return m.svc.Archive(ctx) }
 
 func (m *Module) EnsureSession(ctx context.Context, userID int64, targetRef string) (contract.EnsureResult, error) {
