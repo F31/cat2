@@ -1309,6 +1309,9 @@ export function createClient(opts: ClientOptions) {
     myCircleMounts(itemRef: string) {
       return call<{ items: CircleMount[] }>('GET', `/circles/mounts/mine?item_ref=${encodeURIComponent(itemRef)}`)
     },
+    appliedCircleMounts() {
+      return call<{ items: CircleMount[] }>('GET', '/circles/mounts/applied')
+    },
     withdrawCircleMount(mid: string) {
       return call<{ withdrawn: boolean }>('DELETE', `/circles/mounts/${mid}`)
     },

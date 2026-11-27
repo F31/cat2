@@ -116,6 +116,7 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/circles/{id}/mounts", Handler: m.auth(m.handleListMounts)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/circles/mounts/pending", Handler: m.auth(m.handleListPendingMounts)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/circles/mounts/mine", Handler: m.auth(m.handleListMyMounts)},
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/circles/mounts/applied", Handler: m.auth(m.handleListAppliedMounts)},
 		module.Route{Method: http.MethodDelete, Path: "/api/mp/v1/circles/mounts/{mid}", Handler: m.auth(m.handleWithdrawMount)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/mounts/{mid}/decide", Handler: m.auth(m.handleDecideMount)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/{id}/demands/{did}/to-cube", Handler: m.auth(m.handleToCube)},
@@ -223,6 +224,9 @@ func (m *Module) ListMounts(ctx context.Context, circleID, viewerID int64) ([]co
 }
 func (m *Module) ListMyMounts(ctx context.Context, itemRef string, userID int64) ([]contract.Mount, error) {
 	return m.svc.ListMyMounts(ctx, itemRef, userID)
+}
+func (m *Module) ListAppliedMounts(ctx context.Context, userID int64) ([]contract.Mount, error) {
+	return m.svc.ListAppliedMounts(ctx, userID)
 }
 func (m *Module) WithdrawMount(ctx context.Context, mountID, userID int64) error {
 	return m.svc.WithdrawMount(ctx, mountID, userID)
@@ -913,6 +917,15 @@ func (m *Module) handleListMyMounts(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	items, err := m.svc.ListMyMounts(req.Context(), itemRef, userIDFrom(req.Context()))
+	if err != nil {
+		writeCircleErr(w, err)
+		return
+	}
+	writeData(w, map[string]any{"items": items})
+}
+
+func (m *Module) handleListAppliedMounts(w http.ResponseWriter, req *http.Request) {
+	items, err := m.svc.ListAppliedMounts(req.Context(), userIDFrom(req.Context()))
 	if err != nil {
 		writeCircleErr(w, err)
 		return

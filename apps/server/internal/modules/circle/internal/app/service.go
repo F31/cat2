@@ -66,6 +66,7 @@ type Repo interface {
 	GetMount(ctx context.Context, id int64) (infra.Mount, error)
 	ListMounts(ctx context.Context, circleID int64) ([]infra.Mount, error)
 	ListMyMounts(ctx context.Context, itemRef string, userID int64) ([]infra.PendingMount, error)
+	ListAppliedMounts(ctx context.Context, userID int64, limit int) ([]infra.PendingMount, error)
 	WithdrawMount(ctx context.Context, id, userID int64) (bool, error)
 	ListPendingMounts(ctx context.Context, ownerID int64, limit int) ([]infra.PendingMount, error)
 	SetMountApproval(ctx context.Context, q infra.Querier, id int64, approve bool) error
@@ -1196,7 +1197,7 @@ func (s *Service) WithdrawMount(ctx context.Context, mountID, userID int64) erro
 	if err != nil {
 		return err
 	}
-	if m.MountedBy != userID || m.Status != 0 {
+	if m.MountedBy != userID || m.Status != 0 || m.ApprovalStatus == 2 {
 		return domain.ErrNoPermission
 	}
 	ok, err := s.repo.WithdrawMount(ctx, mountID, userID)
@@ -1207,6 +1208,24 @@ func (s *Service) WithdrawMount(ctx context.Context, mountID, userID int64) erro
 		return domain.ErrNotFound
 	}
 	return nil
+}
+
+// ListAppliedMounts 我发起的挂载申请（跨内容）。
+func (s *Service) ListAppliedMounts(ctx context.Context, userID int64) ([]contract.Mount, error) {
+	rows, err := s.repo.ListAppliedMounts(ctx, userID, 100)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contract.Mount, 0, len(rows))
+	for _, r := range rows {
+		cm := toMount(r.Mount)
+		cm.CircleName = r.CircleName
+		cm.Title = r.Title
+		cm.Kind = r.Kind
+		cm.CanWithdraw = r.Status == 0 && r.ApprovalStatus != 2
+		out = append(out, cm)
+	}
+	return out, nil
 }
 
 // ListPendingMounts 内容所有者跨圈查看待确认挂载（不要求其为圈成员）。

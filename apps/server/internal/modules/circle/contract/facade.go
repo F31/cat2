@@ -194,6 +194,7 @@ type Facade interface {
 	Mount(ctx context.Context, circleID, userID int64, itemRef string) (Mount, bool, error)
 	ListMounts(ctx context.Context, circleID, viewerID int64) ([]Mount, error)
 	ListMyMounts(ctx context.Context, itemRef string, userID int64) ([]Mount, error)
+	ListAppliedMounts(ctx context.Context, userID int64) ([]Mount, error)
 	WithdrawMount(ctx context.Context, mountID, userID int64) error
 	ListPendingMounts(ctx context.Context, ownerID int64) ([]Mount, error)
 	DecideMount(ctx context.Context, mountID, userID int64, approve bool) error

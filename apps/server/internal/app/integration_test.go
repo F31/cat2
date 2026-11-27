@@ -3767,6 +3767,20 @@ func TestIntegrationCircleMountToCube(t *testing.T) {
 	if mountResp.Direct || mountResp.Mount.ID == 0 || mountResp.Mount.ApprovalStatus != 0 {
 		t.Fatalf("他人内容挂载应待确认: %+v", env)
 	}
+	// 申请人视角：我的挂载申请应能看到该记录。
+	_, env = h.do(http.MethodGet, "/api/mp/v1/circles/mounts/applied", aTok, nil)
+	var applied struct {
+		Items []struct {
+			ID         int64  `json:"id,string"`
+			Title      string `json:"title"`
+			CircleName string `json:"circle_name"`
+		} `json:"items"`
+	}
+	_ = json.Unmarshal(env.Data, &applied)
+	if len(applied.Items) != 1 || applied.Items[0].ID != mountResp.Mount.ID ||
+		applied.Items[0].Title != "B的项目" || applied.Items[0].CircleName != "挂载圈" {
+		t.Fatalf("我的挂载申请列表错误: %+v", applied)
+	}
 	// B 不是圈成员，也可通过待确认中心看到并处理挂载
 	_, env = h.do(http.MethodGet, "/api/mp/v1/circles/mounts/pending", bTok, nil)
 	var pending struct {
