@@ -14,6 +14,7 @@ import { verifyApi, type AdminCert } from './verify'
 import { feedbackApi } from './feedback'
 import { reviewsApi } from './reviews'
 import { rbacApi } from './rbac'
+import { menuApi } from './menu'
 
 export type { AdminUser } from './users'
 export type { AdminContent } from './contents'
@@ -30,6 +31,7 @@ export type { AdminMember } from './membership'
 export type { AdminCert, RealnameDetail } from './verify'
 export type { FeedbackItem } from './feedback'
 export type { ReviewTask, ReviewDetail, ReviewMetrics, ReviewSuggestion } from './reviews'
+export type { AdminMenu } from './menu'
 
 export type { AdminOrder } from './orders'
 export { ApiError } from './http'
@@ -52,17 +54,7 @@ export interface AdminProductInput {
 
 
 
-export interface AdminMenu {
-  key: string
-  label: string
-  path: string
-  module: string
-  parent_key?: string
-  group?: string
-  group_label?: string
-  group_order?: number
-  order?: number
-}
+
 
 export interface AuditEntry {
   id: number
@@ -116,6 +108,7 @@ export const adminApi = {
   ...feedbackApi,
   ...reviewsApi,
   ...rbacApi,
+  ...menuApi,
   // 开发态登录：微信登录适配器以手机号为 code。
   loginPassword(phone: string, password: string) {
     return call<{ user_id: string; tokens: { access_token: string } }>('POST', '/admin/v1/auth/password', {
@@ -275,19 +268,7 @@ export const adminApi = {
 
 
 
-  menus(group?: string) {
-    const qs = group ? `?group=${encodeURIComponent(group)}` : ''
-    return call<{ items: AdminMenu[]; groups?: Array<{ key: string; label: string; order: number }> }>(
-      'GET',
-      `/admin/v1/menus${qs}`,
-    )
-  },
-  me() {
-    return call<{ user_id: string; nickname: string; super: boolean; roles: Array<{ code: string; name: string }> }>(
-      'GET',
-      '/admin/v1/me',
-    )
-  },
+
 
 
 
