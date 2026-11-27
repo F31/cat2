@@ -12,6 +12,7 @@ import { channelsApi } from './channels'
 import { membershipApi } from './membership'
 import { verifyApi, type AdminCert } from './verify'
 import { feedbackApi } from './feedback'
+import { reviewsApi } from './reviews'
 
 export type { AdminUser } from './users'
 export type { AdminContent } from './contents'
@@ -27,6 +28,7 @@ export type {
 export type { AdminMember } from './membership'
 export type { AdminCert, RealnameDetail } from './verify'
 export type { FeedbackItem } from './feedback'
+export type { ReviewTask, ReviewDetail, ReviewMetrics, ReviewSuggestion } from './reviews'
 
 export type { AdminOrder } from './orders'
 export { ApiError } from './http'
@@ -47,19 +49,7 @@ export interface AdminProductInput {
 
 
 
-export type ReviewTask = Req<
-  'ReviewTask',
-  'id' | 'source' | 'subject_type' | 'subject_id' | 'risk_level' | 'status' | 'sla_overdue'
-> & { reason?: string; subject_title?: string }
 
-export interface ReviewDetail {
-  task: ReviewTask
-  text?: string
-  image_file_ids?: string[]
-  owner_id?: string
-}
-
-export type ReviewMetrics = Req<'SLAMetric', 'pending' | 'overdue' | 'avg_review_seconds'>
 
 export interface AdminMenu {
   key: string
@@ -92,12 +82,7 @@ export interface AuditEntry {
   archived?: boolean
 }
 
-export interface ReviewSuggestion {
-  available: boolean
-  category?: string
-  risk?: number
-  summary?: string
-}
+
 
 export interface DeadLetter {
   event_id: string
@@ -128,6 +113,7 @@ export const adminApi = {
   ...membershipApi,
   ...verifyApi,
   ...feedbackApi,
+  ...reviewsApi,
   // 开发态登录：微信登录适配器以手机号为 code。
   loginPassword(phone: string, password: string) {
     return call<{ user_id: string; tokens: { access_token: string } }>('POST', '/admin/v1/auth/password', {
@@ -257,31 +243,7 @@ export const adminApi = {
 
 
 
-  reviewTasks(page = 1, pageSize = 20, filters: { source?: number; risk?: number; overdue?: boolean } = {}) {
-    const qs = new URLSearchParams()
-    qs.set('limit', String(pageSize))
-    qs.set('offset', String((page - 1) * pageSize))
-    if (filters.source) qs.set('source', String(filters.source))
-    if (filters.risk) qs.set('risk', String(filters.risk))
-    if (filters.overdue) qs.set('overdue', '1')
-    return call<{ items: ReviewTask[]; total?: number }>('GET', `/admin/v1/review-tasks?${qs.toString()}`)
-  },
-  reviewTaskDetail(id: string) {
-    return call<ReviewDetail>('GET', `/admin/v1/review-tasks/${id}`)
-  },
-  batchResolveReviews(ids: string[], confirmed: boolean, reason: string) {
-    return call<{ items: Array<{ id: string; ok: boolean; error?: string }>; succeeded: number; failed: number }>(
-      'POST',
-      '/admin/v1/review-tasks/batch-resolve',
-      { ids, confirmed, reason },
-    )
-  },
-  resolveReview(id: string, confirmed: boolean, reason: string) {
-    return call<unknown>('POST', `/admin/v1/review-tasks/${id}/resolve`, { confirmed, reason })
-  },
-  reviewMetrics() {
-    return call<ReviewMetrics>('GET', '/admin/v1/review-metrics')
-  },
+
 
   noticeTemplates() {
     return call<{ items: NoticeTemplate[] }>('GET', '/admin/v1/notice-templates')
@@ -454,9 +416,7 @@ export const adminApi = {
     return call<AuditEntry>('GET', `/admin/v1/audits/${id}`)
   },
 
-  reviewSuggestion(id: string) {
-    return call<ReviewSuggestion>('GET', `/admin/v1/review-tasks/${id}/suggestion`)
-  },
+
 
 
   testSMS(phone: string) {
