@@ -13,6 +13,8 @@ import (
 
 	"catcube/internal/ports"
 
+	"catcube/internal/kernel/adminauth"
+	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -99,9 +101,9 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/subscribe-quota/apply", Handler: m.auth(m.handleApplyQuota)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/subscribe-templates", Handler: m.auth(m.handleSubscribeTemplates)},
 		// 后台：模板与公告管理（页面随 p4；此处提供只读列表）
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/notice-templates", Handler: m.auth(m.handleAdminTemplates), Admin: true, Perm: "notice:announcement:broadcast"},
-		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/notice-templates/{code}", Handler: m.auth(m.handleAdminTemplateUpdate), Admin: true, Perm: "notice:announcement:broadcast"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/notices/broadcast", Handler: m.auth(m.handleAdminBroadcast), Admin: true, Perm: "notice:announcement:broadcast"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/notice-templates", Handler: m.handleAdminTemplates, Admin: true, Perm: "notice:announcement:broadcast"},
+		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/notice-templates/{code}", Handler: m.handleAdminTemplateUpdate, Admin: true, Perm: "notice:announcement:broadcast"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/notices/broadcast", Handler: m.handleAdminBroadcast, Admin: true, Perm: "notice:announcement:broadcast"},
 	)
 	// 订阅全部业务事件（事件驱动触达）
 	for _, topic := range app.Topics() {
@@ -299,6 +301,9 @@ func userIDFrom(ctx context.Context) int64 {
 	if v, ok := ctx.Value(ctxUserID{}).(int64); ok {
 		return v
 	}
+	if v, ok := adminauth.UserIDFrom(ctx); ok {
+		return v
+	}
 	return 0
 }
 
@@ -343,9 +348,7 @@ func writeData(w http.ResponseWriter, data any) {
 }
 
 func writeErr(w http.ResponseWriter, code int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(httpStatus(code))
-	_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": message})
+	apperr.Write(w, apperr.New(httpStatus(code), code, message))
 }
 
 var _ noticecontract.Facade = (*Module)(nil)
