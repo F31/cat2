@@ -184,6 +184,8 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/channel/commissions", Handler: m.auth(m.handleCommissions)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/channel/link", Handler: m.auth(m.handleMyLink)},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/channel/operators", Handler: m.handleListOperators, Admin: true, Perm: "channel:operator:review"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/operators", Handler: m.handleCreateOperator, Admin: true, Perm: "channel:operator:review"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/channel/operators/{id}", Handler: m.handleOperatorDetail, Admin: true, Perm: "channel:operator:review"},
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/operators/{id}/open", Handler: m.handleOpen, Admin: true, Perm: "channel:operator:review"},
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/operators/{id}/suspend", Handler: m.handleSuspend, Admin: true, Perm: "channel:operator:review"},
 		// 提现申请（运营商）/ 结算（后台，复核≠执行）
@@ -199,6 +201,10 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/operators/{id}/guarantee/refund", Handler: m.handleRefundGuarantee, Admin: true, Perm: "channel:operator_fee:set"},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/channel/attributions", Handler: m.handleListAttributions, Admin: true, Perm: "governance:user:read"},
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/channel/attributions/{id}/correct", Handler: m.handleCorrectAttribution, Admin: true, Perm: "channel:operator:review"},
+		// 渠道总览：保底任务、对账导出
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/channel/targets", Handler: m.handleTargets, Admin: true, Perm: "channel:operator:review"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/channel/reconciliation", Handler: m.handleReconciliation, Admin: true, Perm: "channel:settlement:review"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/channel/reconciliation/export", Handler: m.handleReconciliationExport, Admin: true, Perm: "channel:settlement:review"},
 	)
 	r.AuditPoints = append(r.AuditPoints,
 		audit.Point{Action: "channel:operator:open", Path: "/api/admin/v1/channel/operators/{id}/open", Required: true, LogFailed: true, Module: "channel"},

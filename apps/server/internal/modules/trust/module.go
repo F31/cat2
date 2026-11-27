@@ -79,6 +79,7 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/review-metrics", Handler: m.handleMetrics, Admin: true, Perm: "content:moderation:decide"},
 		// 限制发布（代操作；二次确认由前端负责，服务端审计）
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/users/{id}/restrict", Handler: m.handleAdminRestrict, Admin: true, Perm: "governance:user:restrict"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/violations", Handler: m.handleAdminViolations, Admin: true, Perm: "governance:user:read"},
 		// 审核辅助（AI 预分类/摘要，只读建议；未启用或上游不可用时 available=false，不影响审核）
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/review-tasks/{id}/suggestion", Handler: m.handleSuggestion, Admin: true, Perm: "content:moderation:decide"},
 	)
@@ -423,6 +424,22 @@ func (m *Module) SetMediaResolver(f func(ctx context.Context, fileID string) (st
 }
 
 // handleAdminRestrict 限制发布（days=限制天数；0 表示解除）。
+func (m *Module) handleAdminViolations(w http.ResponseWriter, req *http.Request) {
+	uid, _ := strconv.ParseInt(req.URL.Query().Get("user_id"), 10, 64)
+	limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
+	violations, err := infra.ListViolations(req.Context(), m.deps.Pool, uid, limit)
+	if err != nil {
+		writeErr(w, codeInternal, "服务错误")
+		return
+	}
+	restrictions, err := infra.ListRestrictions(req.Context(), m.deps.Pool, uid, limit)
+	if err != nil {
+		writeErr(w, codeInternal, "服务错误")
+		return
+	}
+	writeData(w, map[string]any{"violations": violations, "restrictions": restrictions})
+}
+
 func (m *Module) handleAdminRestrict(w http.ResponseWriter, req *http.Request) {
 	id, err := strconv.ParseInt(req.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {

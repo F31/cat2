@@ -10,6 +10,7 @@ const Users = lazy(() => import('./pages/Users'))
 const Contents = lazy(() => import('./pages/Contents'))
 const Products = lazy(() => import('./pages/Products'))
 const Reviews = lazy(() => import('./pages/Reviews'))
+const Violations = lazy(() => import('./pages/Violations'))
 const Orders = lazy(() => import('./pages/Orders'))
 const Members = lazy(() => import('./pages/Members'))
 const Organizations = lazy(() => import('./pages/Organizations'))
@@ -25,6 +26,7 @@ const Badges = lazy(() => import('./pages/Badges'))
 const Roles = lazy(() => import('./pages/Roles'))
 const SystemSettings = lazy(() => import('./pages/SystemSettings'))
 const ChannelOperators = lazy(() => import('./pages/ChannelOperators'))
+const ChannelOps = lazy(() => import('./pages/ChannelOps'))
 const ChannelSettlements = lazy(() => import('./pages/ChannelSettlements'))
 const Cubes = lazy(() => import('./pages/Cubes'))
 const Circles = lazy(() => import('./pages/Circles'))
@@ -85,6 +87,7 @@ export default function App() {
           <Route path="contents" element={<Contents />} />
           <Route path="products" element={<Products />} />
           <Route path="reviews" element={<Reviews />} />
+          <Route path="violations" element={<Violations />} />
           <Route path="orders" element={<Orders />} />
           <Route path="members" element={<Members />} />
           <Route path="organizations" element={<Organizations />} />
@@ -100,6 +103,7 @@ export default function App() {
           <Route path="roles" element={<Roles />} />
           <Route path="system-settings" element={<SystemSettings />} />
           <Route path="channel-operators" element={<ChannelOperators />} />
+          <Route path="channel-ops" element={<ChannelOps />} />
           <Route path="channel-settlements" element={<ChannelSettlements />} />
           <Route path="cubes" element={<Cubes />} />
           <Route path="circles" element={<Circles />} />

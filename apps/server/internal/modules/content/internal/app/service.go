@@ -721,7 +721,7 @@ func (s *Service) AdminTakedown(ctx context.Context, itemID int64, reason string
 // TakedownOwned 账号注销后下架该用户全部内容（保留数据用于审计，不再公开展示）。
 func (s *Service) TakedownOwned(ctx context.Context, userID int64) error {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, kind, title FROM cnt_item
+		SELECT id, kind, title, COALESCE(cover_file_id,0) FROM cnt_item
 		WHERE owner_type='user' AND owner_id=$1 AND status <> 2`, userID)
 	if err != nil {
 		return err
@@ -730,11 +730,12 @@ func (s *Service) TakedownOwned(ctx context.Context, userID int64) error {
 		id    int64
 		kind  string
 		title string
+		cover int64
 	}
 	var list []item
 	for rows.Next() {
 		var it item
-		if rows.Scan(&it.id, &it.kind, &it.title) == nil {
+		if rows.Scan(&it.id, &it.kind, &it.title, &it.cover) == nil {
 			list = append(list, it)
 		}
 	}
@@ -742,7 +743,7 @@ func (s *Service) TakedownOwned(ctx context.Context, userID int64) error {
 	if len(list) == 0 {
 		return nil
 	}
-	return s.pool.InTx(ctx, func(tx db.Tx) error {
+	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
 		for _, it := range list {
 			if _, err := tx.Exec(ctx, `
 				UPDATE cnt_item SET status=2, reject_reason='账号已注销',
@@ -761,7 +762,17 @@ func (s *Service) TakedownOwned(ctx context.Context, userID int64) error {
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	if s.media != nil {
+		for _, it := range list {
+			if it.cover != 0 {
+				_ = s.media.PurgeUnreferenced(ctx, it.cover)
+			}
+		}
+	}
+	return nil
 }
 
 // AdminGet 后台读取完整内容（不做会员字段过滤）。

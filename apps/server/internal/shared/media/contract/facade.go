@@ -39,4 +39,6 @@ type Facade interface {
 	Own(ctx context.Context, fileID int64, ownerRef string) error
 	// Unbind 解除引用（归零进孤儿清理队列）。
 	Unbind(ctx context.Context, fileID int64, ownerRef string) error
+	// PurgeUnreferenced 立即删除无引用的媒体对象与元数据（账号注销清理）。
+	PurgeUnreferenced(ctx context.Context, fileID int64) error
 }

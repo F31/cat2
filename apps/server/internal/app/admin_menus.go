@@ -52,6 +52,7 @@ func defaultAdminMenus() []menu.Item {
 		operation("channel.operators", "operation.channel", "运营商", "/channel-operators", "channel", 1),
 		operation("channel.settlements", "operation.channel", "渠道结算", "/channel-settlements", "channel", 2),
 		operation("ops.channel_settings", "operation.channel", "渠道与佣金", "/channel-settings", "ops", 3),
+		operation("channel.ops", "operation.channel", "渠道运营", "/channel-ops", "channel", 5),
 		operation("ops.membership_pricing", "operation.channel", "会员价格", "/membership-pricing", "ops", 4),
 		operation("operation.orgs", "", "组织管理", "/organizations", "ops", 2),
 		operation("operation.affiliations", "", "组织归属审核", "/affiliations", "verify", 4),
@@ -62,6 +63,7 @@ func defaultAdminMenus() []menu.Item {
 		operation("operation.tools", "", "运营工具", "/m/operation/tools", "ops", 6),
 		operation("ops.governance", "operation.tools", "代操作", "/governance", "ops", 1),
 		operation("ai.prompts", "operation.tools", "AI 提示词与用量", "/ai-prompts", "ai", 2),
+		operation("trust.violations", "operation.tools", "用户违规记录", "/violations", "trust", 3),
 
 		// 系统管理 → 权限管理 / 系统配置 / 运维工具
 		system("system.authority", "", "权限管理", "/m/system/authority", "ops", 1),
@@ -94,6 +96,10 @@ func defaultAdminMenus() []menu.Item {
 			items[i].SuperOnly = true
 		case "ops.storage":
 			items[i].RequiredPerm = "ops:settings:set"
+		case "channel.ops":
+			items[i].RequiredPerm = "channel:operator:review"
+		case "trust.violations":
+			items[i].RequiredPerm = "governance:user:read"
 		case "operation.orgs":
 			items[i].RequiredPerm = "governance:org:manage"
 		case "profile.identity_changes":

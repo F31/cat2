@@ -300,6 +300,27 @@ func (m *Module) Unbind(ctx context.Context, fileID int64, ownerRef string) erro
 	return err
 }
 
+// PurgeUnreferenced 立即删除无引用对象；有引用时保持原状。
+func (m *Module) PurgeUnreferenced(ctx context.Context, fileID int64) error {
+	var bucket, key string
+	var refCount int
+	if err := m.pool.QueryRow(ctx, `SELECT bucket,object_key,ref_count FROM med_file WHERE id=$1`, fileID).
+		Scan(&bucket, &key, &refCount); err != nil {
+		return nil // 已不存在
+	}
+	if refCount > 0 {
+		return nil // 仍被引用，交给孤儿清理
+	}
+	if m.storage != nil {
+		if err := m.storage.Delete(ctx, bucket, key); err != nil {
+			return err
+		}
+	}
+	_, _ = m.pool.Exec(ctx, `DELETE FROM med_blob WHERE file_id=$1`, fileID)
+	_, err := m.pool.Exec(ctx, `DELETE FROM med_file WHERE id=$1 AND ref_count<=0`, fileID)
+	return err
+}
+
 // handleUpload 申请预签名直传（契约：JSON body {filename, content_type, size}）。
 func (m *Module) handleUpload(w http.ResponseWriter, req *http.Request) {
 	var body struct {

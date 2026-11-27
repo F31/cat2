@@ -3,6 +3,7 @@ package channel
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -122,10 +123,13 @@ func (m *Module) handleRefundGuarantee(w http.ResponseWriter, req *http.Request)
 
 // handleListAttributions 归属列表（后台）。
 func (m *Module) handleListAttributions(w http.ResponseWriter, req *http.Request) {
+	operatorID, _ := strconv.ParseInt(req.URL.Query().Get("operator_id"), 10, 64)
+	userID, _ := strconv.ParseInt(req.URL.Query().Get("user_id"), 10, 64)
 	rows, err := m.deps.Pool.Query(ctxOr(req), `
 		SELECT a.id, a.user_id, a.operator_id, a.region_code, a.source, EXTRACT(EPOCH FROM a.bound_at)::bigint
 		FROM chn_attribution a WHERE a.unbind_at IS NULL
-		ORDER BY a.bound_at DESC LIMIT 200`)
+		  AND ($1=0 OR a.operator_id=$1) AND ($2=0 OR a.user_id=$2)
+		ORDER BY a.bound_at DESC LIMIT 200`, operatorID, userID)
 	if err != nil {
 		writeErr(w, codeInternal, "服务错误")
 		return
@@ -186,6 +190,177 @@ func (m *Module) handleCorrectAttribution(w http.ResponseWriter, req *http.Reque
 	}
 	m.auditAdmin(req, "channel:attribution:correct", id, nil, audit.ResultOK)
 	writeData(w, map[string]any{"ok": true})
+}
+
+// handleCreateOperator 后台直接开通运营商账号（PRD 6.2）。
+func (m *Module) handleCreateOperator(w http.ResponseWriter, req *http.Request) {
+	var body struct {
+		UserID             string `json:"user_id"`
+		RegionCode         string `json:"region_code"`
+		Name               string `json:"name"`
+		ReferrerOperatorID int64  `json:"referrer_operator_id"`
+	}
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	uid, _ := strconv.ParseInt(body.UserID, 10, 64)
+	if uid == 0 || body.RegionCode == "" || body.Name == "" {
+		writeErr(w, codeParamInvalid, "用户、区域、名称必填")
+		return
+	}
+	opID := int64(ids.New())
+	if _, err := m.deps.Pool.Exec(ctxOr(req), `
+		INSERT INTO chn_operator (id,user_id,region_code,name,status,referrer_operator_id,opened_at)
+		VALUES ($1,$2,$3,$4,1,$5,now())`, opID, uid, body.RegionCode, body.Name, body.ReferrerOperatorID); err != nil {
+		writeErr(w, codeParamInvalid, "该区域已有开通运营商或用户已绑定")
+		return
+	}
+	m.auditAdmin(req, "channel:operator:open", opID, nil, audit.ResultOK)
+	writeData(w, map[string]any{"id": strconv.FormatInt(opID, 10)})
+}
+
+// handleOperatorDetail 运营商详情（基本信息 + 费用 + 保底目标 + 当月结算）。
+func (m *Module) handleOperatorDetail(w http.ResponseWriter, req *http.Request) {
+	id, _ := strconv.ParseInt(req.PathValue("id"), 10, 64)
+	var (
+		uid, referrer, feePaid, guarantee int64
+		year                              int
+		name, region, reason              string
+		status                            int16
+		openedAt, suspendedAt             *time.Time
+	)
+	if err := m.deps.Pool.QueryRow(ctxOr(req), `
+		SELECT user_id,region_code,name,status,referrer_operator_id,agency_fee_paid_fen,agency_fee_year,
+		       guarantee_fen,COALESCE(reason,''),opened_at,suspended_at
+		FROM chn_operator WHERE id=$1`, id).Scan(&uid, &region, &name, &status, &referrer,
+		&feePaid, &year, &guarantee, &reason, &openedAt, &suspendedAt); err != nil {
+		writeErr(w, codeParamInvalid, "运营商不存在")
+		return
+	}
+	var targetMembers, targetProjects int
+	var flags []byte
+	_ = m.deps.Pool.QueryRow(ctxOr(req), `
+		SELECT paid_member_count,landing_project_count,warn_flags FROM chn_annual_target
+		WHERE operator_id=$1 AND year=$2`, id, time.Now().Year()).Scan(&targetMembers, &targetProjects, &flags)
+	month := time.Now().Format("2006-01")
+	var commission, payable int64
+	var settleStatus int16
+	_ = m.deps.Pool.QueryRow(ctxOr(req), `
+		SELECT COALESCE((SELECT sum(amount_fen) FROM chn_commission WHERE operator_id=$1 AND month=$2),0),
+		       COALESCE((SELECT payable_fen FROM chn_settlement WHERE operator_id=$1 AND month=$2),0),
+		       COALESCE((SELECT status FROM chn_settlement WHERE operator_id=$1 AND month=$2),0)`,
+		id, month).Scan(&commission, &payable, &settleStatus)
+	writeData(w, map[string]any{
+		"id": strconv.FormatInt(id, 10), "user_id": strconv.FormatInt(uid, 10),
+		"region_code": region, "name": name, "status": status, "referrer_operator_id": strconv.FormatInt(referrer, 10),
+		"agency_fee_paid_fen": feePaid, "agency_fee_year": year, "guarantee_fen": guarantee,
+		"reason": reason, "opened_at": openedAt, "suspended_at": suspendedAt,
+		"target": map[string]any{"paid_member_count": targetMembers, "landing_project_count": targetProjects,
+			"flags": json.RawMessage(flags), "target_paid_member_count": targetPaidMembers,
+			"target_landing_project_count": targetLandingProjects},
+		"month": month, "commission_fen": commission, "payable_fen": payable, "settlement_status": settleStatus,
+	})
+}
+
+// handleTargets 保底任务跟踪。
+func (m *Module) handleTargets(w http.ResponseWriter, req *http.Request) {
+	year, _ := strconv.Atoi(req.URL.Query().Get("year"))
+	if year == 0 {
+		year = time.Now().Year()
+	}
+	rows, err := m.deps.Pool.Query(ctxOr(req), `
+		SELECT o.id,o.name,o.region_code,o.status,COALESCE(t.paid_member_count,0),
+		       COALESCE(t.landing_project_count,0),COALESCE(t.warn_flags,'{}'::jsonb)
+		FROM chn_operator o LEFT JOIN chn_annual_target t ON t.operator_id=o.id AND t.year=$1
+		WHERE o.status=1 ORDER BY o.id`, year)
+	if err != nil {
+		writeErr(w, codeInternal, "服务错误")
+		return
+	}
+	defer rows.Close()
+	items := []map[string]any{}
+	for rows.Next() {
+		var id int64
+		var name, region string
+		var status int16
+		var members, projects int
+		var flags []byte
+		if rows.Scan(&id, &name, &region, &status, &members, &projects, &flags) != nil {
+			continue
+		}
+		items = append(items, map[string]any{
+			"id": strconv.FormatInt(id, 10), "name": name, "region_code": region, "status": status,
+			"paid_member_count": members, "landing_project_count": projects,
+			"target_paid_member_count": targetPaidMembers, "target_landing_project_count": targetLandingProjects,
+			"warn_flags": json.RawMessage(flags), "year": year,
+		})
+	}
+	writeData(w, map[string]any{"year": year, "items": items})
+}
+
+func (m *Module) reconciliationRows(req *http.Request) ([]map[string]any, string, error) {
+	month := req.URL.Query().Get("month")
+	if month == "" {
+		month = time.Now().Format("2006-01")
+	}
+	rows, err := m.deps.Pool.Query(ctxOr(req), `
+		SELECT o.id,o.name,o.region_code,
+		       COALESCE(c.commission_fen,0),COALESCE(s.payable_fen,0),COALESCE(s.status,0)
+		FROM chn_operator o
+		LEFT JOIN (SELECT operator_id,sum(amount_fen) commission_fen FROM chn_commission
+		           WHERE month=$1 GROUP BY operator_id) c ON c.operator_id=o.id
+		LEFT JOIN chn_settlement s ON s.operator_id=o.id AND s.month=$1
+		WHERE o.status=1 ORDER BY o.id`, month)
+	if err != nil {
+		return nil, month, err
+	}
+	defer rows.Close()
+	items := []map[string]any{}
+	for rows.Next() {
+		var id int64
+		var name, region string
+		var commission, payable int64
+		var status int16
+		if rows.Scan(&id, &name, &region, &commission, &payable, &status) != nil {
+			continue
+		}
+		items = append(items, map[string]any{
+			"operator_id": strconv.FormatInt(id, 10), "name": name, "region_code": region,
+			"month": month, "commission_fen": commission, "payable_fen": payable, "settlement_status": status,
+		})
+	}
+	return items, month, nil
+}
+
+func (m *Module) handleReconciliation(w http.ResponseWriter, req *http.Request) {
+	items, month, err := m.reconciliationRows(req)
+	if err != nil {
+		writeErr(w, codeInternal, "服务错误")
+		return
+	}
+	writeData(w, map[string]any{"month": month, "items": items})
+}
+
+func (m *Module) handleReconciliationExport(w http.ResponseWriter, req *http.Request) {
+	items, month, err := m.reconciliationRows(req)
+	if err != nil {
+		writeErr(w, codeInternal, "服务错误")
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", "attachment; filename=channel-reconciliation-"+month+".csv")
+	cw := csv.NewWriter(w)
+	_ = cw.Write([]string{"运营商ID", "名称", "区域", "月份", "佣金(分)", "应结(分)", "结算状态"})
+	for _, it := range items {
+		_ = cw.Write([]string{
+			it["operator_id"].(string), it["name"].(string), it["region_code"].(string), month,
+			strconv.FormatInt(it["commission_fen"].(int64), 10),
+			strconv.FormatInt(it["payable_fen"].(int64), 10),
+			strconv.Itoa(int(it["settlement_status"].(int16))),
+		})
+	}
+	cw.Flush()
 }
 
 // countLandingProject 立方项目创建 → 按立方猫王归属运营商累加落地项目数（保底任务）。

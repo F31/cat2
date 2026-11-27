@@ -46,6 +46,27 @@ export const channelsApi = {
       `/admin/v1/channel/operators${status != null ? `?status=${status}` : ''}`,
     )
   },
+  channelCreateOperator(body: { user_id: string; region_code: string; name: string; referrer_operator_id?: number }) {
+    return call<{ id: string }>('POST', '/admin/v1/channel/operators', body)
+  },
+  channelOperatorDetail(id: string) {
+    return call<Record<string, unknown>>('GET', `/admin/v1/channel/operators/${id}`)
+  },
+  channelTargets(year?: number) {
+    return call<{ year: number; items: Array<Record<string, unknown>> }>(
+      'GET',
+      `/admin/v1/channel/targets${year ? `?year=${year}` : ''}`,
+    )
+  },
+  channelReconciliation(month?: string) {
+    return call<{ month: string; items: Array<Record<string, unknown>> }>(
+      'GET',
+      `/admin/v1/channel/reconciliation${month ? `?month=${month}` : ''}`,
+    )
+  },
+  channelReconciliationExportURL(month?: string) {
+    return `/api/admin/v1/channel/reconciliation/export${month ? `?month=${month}` : ''}`
+  },
   channelOpenOperator(id: string) {
     return call<{ ok: boolean }>('POST', `/admin/v1/channel/operators/${id}/open`)
   },
