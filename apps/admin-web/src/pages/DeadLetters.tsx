@@ -1,34 +1,20 @@
-import { useCallback, useEffect, useState } from 'react'
 import { Button, Space, Table, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { adminApi, type DeadLetter } from '../api/admin'
+import { useServerTable } from '../hooks/useServerTable'
 
 // 死信队列（p1 §6.2）：查看投递失败事件并重放（复位待投递）。
 export default function DeadLetters() {
-  const [rows, setRows] = useState<DeadLetter[]>([])
-  const [loading, setLoading] = useState(false)
-
-  const load = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await adminApi.deadLetters()
-      setRows(res.items ?? [])
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : '加载失败')
-    } finally {
-      setLoading(false)
-    }
+  const { rows, loading, reload } = useServerTable<DeadLetter>(async () => {
+    const res = await adminApi.deadLetters()
+    return { items: res.items ?? [] }
   }, [])
-
-  useEffect(() => {
-    void load()
-  }, [load])
 
   const replay = async (eventId: string) => {
     try {
       await adminApi.replayDeadLetter(eventId)
       message.success('已重放')
-      void load()
+      void reload()
     } catch (e) {
       message.error(e instanceof Error ? e.message : '重放失败')
     }
@@ -51,7 +37,7 @@ export default function DeadLetters() {
   return (
     <>
       <Space style={{ marginBottom: 16 }}>
-        <Button onClick={() => void load()}>刷新</Button>
+        <Button onClick={() => void reload()}>刷新</Button>
       </Space>
       <Table rowKey="event_id" loading={loading} columns={columns} dataSource={rows} size="small" />
     </>
