@@ -21,7 +21,7 @@ function contentTypeOf(path: string): string | null {
   return null
 }
 
-// 图片上传：申请预签名 → 上传 → 回填 file_id（JPG/PNG ≤5MB），并以缩略图预览。
+// 图片上传：申请预签名 → 上传 → 回填 file_id（JPG/PNG，大小上限由后台配置），并以缩略图预览。
 export default function Uploader({ label, value, max = 1, onChange }: UploaderProps) {
   const [busy, setBusy] = useState(false)
   const [urls, setUrls] = useState<Record<string, string>>({})
