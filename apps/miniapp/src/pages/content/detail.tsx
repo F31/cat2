@@ -2,7 +2,7 @@ import { fontClass } from '../../services/font'
 import { useEffect, useState, type ReactNode } from 'react'
 import Taro, { useRouter, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
-import { ApiError, type DetailData, type SignupState } from '@catcube/api-client'
+import { ApiError, type ContentKindSchema, type DetailData, type SignupState } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { getToken } from '../../utils/token'
@@ -137,6 +137,7 @@ export default function ContentDetail() {
   const [myUserId, setMyUserId] = useState('')
   const [regionNames, setRegionNames] = useState<Record<string, string>>({})
   const [mounting, setMounting] = useState(false)
+  const [schemas, setSchemas] = useState<Record<string, ContentKindSchema>>({})
   const loggedIn = Boolean(getToken())
 
   const load = async () => {
@@ -184,6 +185,19 @@ export default function ContentDetail() {
     void load()
     void Taro.showShareMenu({ withShareTicket: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    void api
+      .contentKinds()
+      .then((res) => {
+        if (alive) setSchemas(Object.fromEntries(res.items.map((it) => [it.kind, it])))
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
   }, [])
 
   useShareAppMessage(() => {
@@ -364,7 +378,14 @@ export default function ContentDetail() {
   const signupEnded = !!content && SIGNUP_KINDS.has(content.kind) && isPast(content.fields?.end_at)
   const isOwner = !!content && !!myUserId && detail.owner?.user_id === myUserId
   const fields = content?.fields ?? {}
-  const ordered = content ? (KIND_SECTIONS[content.kind] ?? []) : []
+  const ordered = content
+    ? (KIND_SECTIONS[content.kind] ?? []).slice().sort((a, b) => {
+        const order = schemas[content.kind]?.detail_fields ?? []
+        const ia = order.indexOf(a[0])
+        const ib = order.indexOf(b[0])
+        return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib)
+      })
+    : []
   const orderedKeys = new Set(ordered.map(([k]) => k))
 
   const typeGlyph = content ? (KIND_GLYPH[content.kind] ?? content.kind.slice(0, 1)) : '猫'
