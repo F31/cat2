@@ -10,6 +10,7 @@ import { circlesApi } from './circles'
 import { cubesApi } from './cubes'
 import { channelsApi } from './channels'
 import { membershipApi } from './membership'
+import { verifyApi, type AdminCert } from './verify'
 
 export type { AdminUser } from './users'
 export type { AdminContent } from './contents'
@@ -23,6 +24,7 @@ export type {
   ChannelGuaranteeRow,
 } from './channels'
 export type { AdminMember } from './membership'
+export type { AdminCert, RealnameDetail } from './verify'
 
 export type { AdminOrder } from './orders'
 export { ApiError } from './http'
@@ -133,6 +135,7 @@ export const adminApi = {
   ...cubesApi,
   ...channelsApi,
   ...membershipApi,
+  ...verifyApi,
   // 开发态登录：微信登录适配器以手机号为 code。
   loginPassword(phone: string, password: string) {
     return call<{ user_id: string; tokens: { access_token: string } }>('POST', '/admin/v1/auth/password', {
@@ -309,19 +312,7 @@ export const adminApi = {
     return call<{ items: ProfileTemplate[]; field_pool: FieldDef[] }>('GET', '/admin/v1/profile-templates')
   },
 
-  // ---- 认证审核（verify）----
-  pendingCerts(reviewerType = 1) {
-    return call<{ items: AdminCert[] }>('GET', `/admin/v1/certs/pending?reviewer_type=${reviewerType}&limit=100`)
-  },
-  adminCerts(certType = 0, status = -1) {
-    return call<{ items: AdminCert[] }>('GET', `/admin/v1/certs?type=${certType}&status=${status}&limit=200`)
-  },
-  reviewCert(id: string, pass: boolean, reason: string) {
-    return call<{ reviewed: boolean }>('POST', `/admin/v1/certs/${id}/review`, { pass, reason })
-  },
-  realnameDetail(certId: string) {
-    return call<RealnameDetail>('GET', `/admin/v1/certs/${certId}/realname`)
-  },
+
 
   // ---- 猫立方 / 圈子管理 ----
 
@@ -611,16 +602,7 @@ export interface AdminCard {
   has_contact: boolean
 }
 
-export interface RealnameDetail {
-  cert_id: string
-  user_id: string
-  real_name: string
-  id_card_no: string
-  material_file_ids?: string[]
-  status: number
-  submitted_at: string
-  extra?: Record<string, string>
-}
+
 
 export interface AdminOrg {
   id: string
@@ -663,16 +645,7 @@ export interface AdminOrgDetail {
   admins?: Array<{ org_id: string; user_id: string; status: number }>
 }
 
-export interface AdminCert {
-  id: string
-  user_id: string
-  cert_type: number
-  status: number
-  reject_reason?: string
-  material_file_ids?: string[]
-  extra?: Record<string, string>
-  submitted_at: string
-}
+
 
 
 
