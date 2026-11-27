@@ -92,6 +92,33 @@ func (s *Store) CreateOperator(ctx context.Context, id, userID, referrerID int64
 	return err
 }
 
+func (s *Store) Commissions(ctx context.Context, operatorID int64, month string, limit int) ([]contract.Commission, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	q := `SELECT id, order_id, biz_type, base_fen, ratio_bp, amount_fen, month, status FROM chn_commission WHERE operator_id=$1`
+	args := []any{operatorID}
+	if month != "" {
+		q += ` AND month=$2`
+		args = append(args, month)
+	}
+	q += ` ORDER BY created_at DESC LIMIT ` + strconv.Itoa(limit)
+	rows, err := s.pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []contract.Commission{}
+	for rows.Next() {
+		var c contract.Commission
+		if err := rows.Scan(&c.ID, &c.OrderID, &c.BizType, &c.BaseFen, &c.RatioBp, &c.AmountFen, &c.Month, &c.Status); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) SumCommission(ctx context.Context, operatorID int64, month string) (monthFen, totalFen int64) {
 	_ = s.pool.QueryRow(ctx, `SELECT COALESCE(sum(amount_fen),0) FROM chn_commission WHERE operator_id=$1 AND month=$2`, operatorID, month).Scan(&monthFen)
 	_ = s.pool.QueryRow(ctx, `SELECT COALESCE(sum(amount_fen),0) FROM chn_commission WHERE operator_id=$1`, operatorID).Scan(&totalFen)

@@ -404,30 +404,7 @@ func (m *Module) Overview(ctx context.Context, userID int64, month string) (cont
 }
 
 func (m *Module) commissions(ctx context.Context, operatorID int64, month string, limit int) ([]contract.Commission, error) {
-	if limit <= 0 || limit > 100 {
-		limit = 50
-	}
-	q := `SELECT id, order_id, biz_type, base_fen, ratio_bp, amount_fen, month, status FROM chn_commission WHERE operator_id=$1`
-	args := []any{operatorID}
-	if month != "" {
-		q += ` AND month=$2`
-		args = append(args, month)
-	}
-	q += ` ORDER BY created_at DESC LIMIT ` + strconv.Itoa(limit)
-	rows, err := m.deps.Pool.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []contract.Commission{}
-	for rows.Next() {
-		var c contract.Commission
-		if err := rows.Scan(&c.ID, &c.OrderID, &c.BizType, &c.BaseFen, &c.RatioBp, &c.AmountFen, &c.Month, &c.Status); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+	return infra.NewStore(m.deps.Pool).Commissions(ctx, operatorID, month, limit)
 }
 
 // Commissions 佣金明细（契约开放）。
