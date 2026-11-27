@@ -15,6 +15,37 @@ type Store struct{ pool *db.Pool }
 
 func NewStore(pool *db.Pool) *Store { return &Store{pool: pool} }
 
+func (s *Store) GetOperatorRegionStatus(ctx context.Context, id int64) (string, int16, error) {
+	var region string
+	var status int16
+	err := s.pool.QueryRow(ctx, `SELECT region_code, status FROM chn_operator WHERE id=$1`, id).Scan(&region, &status)
+	return region, status, err
+}
+
+func (s *Store) RegionOccupied(ctx context.Context, region string, excludeID int64) (bool, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(1) FROM chn_operator WHERE region_code=$1 AND status=1 AND id<>$2`, region, excludeID).Scan(&n)
+	return n > 0, err
+}
+
+func (s *Store) SetOperatorOpened(ctx context.Context, id int64, status int16) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE chn_operator SET status=$2, opened_at=now(), suspended_at=NULL, updated_at=now(), version=version+1 WHERE id=$1`, id, status)
+	return err
+}
+
+func (s *Store) SetOperatorSuspended(ctx context.Context, id int64, status int16) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE chn_operator SET status=$2, suspended_at=now(), updated_at=now(), version=version+1 WHERE id=$1`, id, status)
+	return err
+}
+
+func (s *Store) GetOperatorStatus(ctx context.Context, id int64) (int16, error) {
+	var status int16
+	err := s.pool.QueryRow(ctx, `SELECT status FROM chn_operator WHERE id=$1`, id).Scan(&status)
+	return status, err
+}
+
 func (s *Store) FindOperatorByUser(ctx context.Context, userID int64) (contract.Operator, bool, error) {
 	var o contract.Operator
 	var opened *time.Time

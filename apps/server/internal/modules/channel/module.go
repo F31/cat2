@@ -295,25 +295,23 @@ func (m *Module) Apply(ctx context.Context, userID int64, regionCode, name strin
 
 // OpenOperator 开通（后台审核；0→1；一地一家）。
 func (m *Module) OpenOperator(ctx context.Context, operatorID int64) error {
-	var region string
-	var status int16
-	if err := m.deps.Pool.QueryRow(ctx, `SELECT region_code, status FROM chn_operator WHERE id=$1`, operatorID).Scan(&region, &status); err != nil {
+	st := infra.NewStore(m.deps.Pool)
+	region, status, err := st.GetOperatorRegionStatus(ctx, operatorID)
+	if err != nil {
 		return errNoOperator
 	}
-	var occupied int
-	if err := m.deps.Pool.QueryRow(ctx, `SELECT count(1) FROM chn_operator WHERE region_code=$1 AND status=1 AND id<>$2`, region, operatorID).Scan(&occupied); err != nil {
+	occupied, err := st.RegionOccupied(ctx, region, operatorID)
+	if err != nil {
 		return err
 	}
-	if occupied > 0 {
+	if occupied {
 		return errRegionTaken
 	}
 	to, err := m.transition(ctx, operatorID, status, "open")
 	if err != nil {
 		return err
 	}
-	if _, err := m.deps.Pool.Exec(ctx, `
-		UPDATE chn_operator SET status=$2, opened_at=now(), suspended_at=NULL, updated_at=now(), version=version+1 WHERE id=$1`,
-		operatorID, to); err != nil {
+	if err := st.SetOperatorOpened(ctx, operatorID, to); err != nil {
 		return err
 	}
 	m.publishStatus(ctx, operatorID, status, to)
@@ -322,17 +320,16 @@ func (m *Module) OpenOperator(ctx context.Context, operatorID int64) error {
 
 // SuspendOperator 停用（1→2）。
 func (m *Module) SuspendOperator(ctx context.Context, operatorID int64) error {
-	var status int16
-	if err := m.deps.Pool.QueryRow(ctx, `SELECT status FROM chn_operator WHERE id=$1`, operatorID).Scan(&status); err != nil {
+	st := infra.NewStore(m.deps.Pool)
+	status, err := st.GetOperatorStatus(ctx, operatorID)
+	if err != nil {
 		return errNoOperator
 	}
 	to, err := m.transition(ctx, operatorID, status, "suspend")
 	if err != nil {
 		return err
 	}
-	if _, err := m.deps.Pool.Exec(ctx, `
-		UPDATE chn_operator SET status=$2, suspended_at=now(), updated_at=now(), version=version+1 WHERE id=$1`,
-		operatorID, to); err != nil {
+	if err := st.SetOperatorSuspended(ctx, operatorID, to); err != nil {
 		return err
 	}
 	m.publishStatus(ctx, operatorID, status, to)

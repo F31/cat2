@@ -14,7 +14,7 @@ func TestArchitectureHTTPSQLBaseline(t *testing.T) {
 	_, file, _, _ := runtime.Caller(0)
 	serverRoot := filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
 	baseline := map[string]int{
-		"internal/modules/channel/module.go":    18,
+		"internal/modules/channel/module.go":    13,
 		"internal/modules/trust/module.go":      16,
 		"internal/modules/circle/module.go":     14,
 		"internal/modules/discovery/module.go":  7,
