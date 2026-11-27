@@ -92,6 +92,41 @@ func (s *Store) CreateOperator(ctx context.Context, id, userID, referrerID int64
 	return err
 }
 
+func (s *Store) ListOperators(ctx context.Context, status int16, regionCode string, limit int) ([]contract.Operator, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	q := `SELECT id, user_id, region_code, name, status, referrer_operator_id, opened_at FROM chn_operator WHERE 1=1`
+	args := []any{}
+	if status >= 0 {
+		args = append(args, status)
+		q += ` AND status=$` + strconv.Itoa(len(args))
+	}
+	if regionCode != "" {
+		args = append(args, regionCode)
+		q += ` AND region_code=$` + strconv.Itoa(len(args))
+	}
+	q += ` ORDER BY created_at DESC LIMIT ` + strconv.Itoa(limit)
+	rows, err := s.pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []contract.Operator{}
+	for rows.Next() {
+		var o contract.Operator
+		var opened *time.Time
+		if err := rows.Scan(&o.ID, &o.UserID, &o.RegionCode, &o.Name, &o.Status, &o.ReferrerOperatorID, &opened); err != nil {
+			return nil, err
+		}
+		if opened != nil {
+			o.OpenedAt = opened.Unix()
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) Commissions(ctx context.Context, operatorID int64, month string, limit int) ([]contract.Commission, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
