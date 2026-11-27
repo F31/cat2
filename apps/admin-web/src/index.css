@@ -141,6 +141,20 @@ body::after {
   letter-spacing: 0.4px;
 }
 
+.dashboard-stat__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dashboard-stat__icon {
+  display: inline-flex;
+  color: #22d3ee;
+  font-size: 13px;
+  opacity: 0.9;
+  filter: drop-shadow(0 0 6px rgba(34, 211, 238, 0.35));
+}
+
 .dashboard-stat .ant-statistic-content {
   color: #e0f2fe;
   font-size: 26px;

@@ -10,6 +10,7 @@
     "lint": "eslint src --ext .ts,.tsx"
   },
   "dependencies": {
+    "@ant-design/icons": "^6.3.4",
     "@catcube/api-client": "workspace:*",
     "@catcube/domain-types": "workspace:*",
     "@catcube/policy-hints": "workspace:*",
