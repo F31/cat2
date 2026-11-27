@@ -2,7 +2,7 @@ import { fontClass } from '../../services/font'
 import { useEffect, useState, type ReactNode } from 'react'
 import Taro, { useRouter, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
-import { ApiError, type ContentKindSchema, type DetailData, type SignupState } from '@catcube/api-client'
+import { ApiError, type ContentKindSchema, type DetailData, type SignupState, type CircleMount } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { getToken } from '../../utils/token'
@@ -137,6 +137,7 @@ export default function ContentDetail() {
   const [myUserId, setMyUserId] = useState('')
   const [regionNames, setRegionNames] = useState<Record<string, string>>({})
   const [mounting, setMounting] = useState(false)
+  const [mounts, setMounts] = useState<CircleMount[]>([])
   const [schemas, setSchemas] = useState<Record<string, ContentKindSchema>>({})
   const loggedIn = Boolean(getToken())
 
@@ -199,6 +200,23 @@ export default function ContentDetail() {
       alive = false
     }
   }, [])
+
+  const loadMounts = async () => {
+    if (!getToken()) {
+      setMounts([])
+      return
+    }
+    try {
+      const res = await api.myCircleMounts(ref)
+      setMounts(res.items ?? [])
+    } catch {
+      setMounts([])
+    }
+  }
+
+  useEffect(() => {
+    void loadMounts()
+  }, [detail?.content?.id, loggedIn])
 
   useShareAppMessage(() => {
     const fc = detail?.from_circle
@@ -284,6 +302,7 @@ export default function ContentDetail() {
       const circle = circles[pick.tapIndex]
       if (!circle) return
       const r = await api.mountCircleItem(circle.id, ref)
+      await loadMounts()
       Taro.showToast({ title: r.direct ? '已挂载到圈子' : '已提交挂载申请', icon: 'success' })
     } catch (e) {
       const code = e && typeof e === 'object' && 'code' in e ? (e as { code: number }).code : 0
@@ -293,6 +312,23 @@ export default function ContentDetail() {
       })
     } finally {
       setMounting(false)
+    }
+  }
+
+  const withdrawMount = async (m: CircleMount) => {
+    const r = await Taro.showModal({
+      title: '取消挂载',
+      content: `确定取消「${m.circle_name || '该圈子'}」的挂载吗？`,
+      confirmText: '取消挂载',
+      confirmColor: '#C2410C',
+    }).catch(() => null)
+    if (!r?.confirm) return
+    try {
+      await api.withdrawCircleMount(m.id)
+      setMounts((prev) => prev.filter((x) => x.id !== m.id))
+      Taro.showToast({ title: '已取消挂载', icon: 'success' })
+    } catch {
+      Taro.showToast({ title: '取消失败，请重试', icon: 'none' })
     }
   }
 
@@ -565,6 +601,26 @@ export default function ContentDetail() {
           >
             <View />
           </PolicyGate>
+          {loggedIn && mounts.length > 0 ? (
+            <View className="mount-panel">
+              <Text className="mount-panel__title">已挂载的圈子</Text>
+              {mounts.map((m) => (
+                <View key={m.id} className="mount-item">
+                  <View className="mount-item__body">
+                    <Text className="mount-item__name">{m.circle_name || '圈子'}</Text>
+                    <Text
+                      className={`mount-item__status ${m.approval_status === 1 ? 'mount-item__status--ok' : 'mount-item__status--pending'}`}
+                    >
+                      {m.approval_status === 1 ? '已挂载' : '待内容方确认'}
+                    </Text>
+                  </View>
+                  <Text className="mount-item__cancel" onClick={() => void withdrawMount(m)}>
+                    取消挂载
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
           {loggedIn ? (
             <Button className="btn-secondary" loading={mounting} style={{ marginTop: '20px' }} onClick={() => void mountToCircle()}>
               {isOwner ? '挂载到我的圈子' : '申请挂载到我的圈子'}

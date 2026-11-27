@@ -3657,3 +3657,15 @@ page {
 .activity-card__foot { display:flex; align-items:center; justify-content:flex-end; gap:8px; margin-top:18px; padding-top:14px; border-top:1px solid #F5F1EC; }
 .activity-card__more { color:#C2410C; font-size:23px; }
 .activity-card__arrow { color:#C2410C; font-size:30px; line-height:1; }
+
+/* 内容详情：已挂载圈子 */
+.mount-panel { margin-top: 24px; background:#FFFFFF; border:1px solid #F1ECE6; border-radius:20px; padding:22px 24px; }
+.mount-panel__title { display:block; color:#8A8178; font-size:22px; margin-bottom:8px; }
+.mount-item { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px 0; border-bottom:1px solid #F5F1EC; }
+.mount-item:last-child { border-bottom:0; padding-bottom:0; }
+.mount-item__body { flex:1; min-width:0; }
+.mount-item__name { display:block; color:#211F1C; font-size:26px; font-weight:600; line-height:1.5; word-break:break-word; }
+.mount-item__status { display:inline-block; margin-top:6px; font-size:20px; padding:2px 12px; border-radius:999px; }
+.mount-item__status--ok { color:#4F7A46; background:#EEF6EA; }
+.mount-item__status--pending { color:#A16207; background:#FFF7E6; }
+.mount-item__cancel { flex:0 0 auto; color:#C2410C; font-size:23px; padding:8px 0 8px 12px; }

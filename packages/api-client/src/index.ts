@@ -638,6 +638,7 @@ export interface CircleMount {
   start_at?: string
   location?: string
   can_decide?: boolean
+  can_withdraw?: boolean
   circle_name?: string
 }
 
@@ -1304,6 +1305,12 @@ export function createClient(opts: ClientOptions) {
     },
     circleMounts(id: string) {
       return call<{ items: CircleMount[] }>('GET', `/circles/${id}/mounts`)
+    },
+    myCircleMounts(itemRef: string) {
+      return call<{ items: CircleMount[] }>('GET', `/circles/mounts/mine?item_ref=${encodeURIComponent(itemRef)}`)
+    },
+    withdrawCircleMount(mid: string) {
+      return call<{ withdrawn: boolean }>('DELETE', `/circles/mounts/${mid}`)
     },
     decideCircleMount(mid: string, approve: boolean) {
       return call<{ approved: boolean }>('POST', `/circles/mounts/${mid}/decide`, { approve })

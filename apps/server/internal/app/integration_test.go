@@ -3809,6 +3809,28 @@ func TestIntegrationCircleMountToCube(t *testing.T) {
 		t.Fatalf("A 不是内容所有者，不应可确认: %+v", mounts.Items[0])
 	}
 
+	// 详情页「已挂载的圈子」：A 能看到自己挂载的圈子，并可取消。
+	itemRef := fmt.Sprintf("content.project:%d", bItem.ID)
+	_, env = h.do(http.MethodGet, "/api/mp/v1/circles/mounts/mine?item_ref="+neturl.QueryEscape(itemRef), aTok, nil)
+	var mine struct {
+		Items []struct {
+			ID         int64  `json:"id,string"`
+			CircleName string `json:"circle_name"`
+		} `json:"items"`
+	}
+	_ = json.Unmarshal(env.Data, &mine)
+	if len(mine.Items) != 1 || mine.Items[0].ID != mountResp.Mount.ID || mine.Items[0].CircleName != "挂载圈" {
+		t.Fatalf("我的挂载列表错误: %+v", mine)
+	}
+	if s, e := h.do(http.MethodDelete, fmt.Sprintf("/api/mp/v1/circles/mounts/%d", mountResp.Mount.ID), aTok, nil); s != http.StatusOK || e.Code != 0 {
+		t.Fatalf("取消挂载失败: %d %+v", s, e)
+	}
+	_, env = h.do(http.MethodGet, "/api/mp/v1/circles/mounts/mine?item_ref="+neturl.QueryEscape(itemRef), aTok, nil)
+	_ = json.Unmarshal(env.Data, &mine)
+	if len(mine.Items) != 0 {
+		t.Fatalf("取消后我的挂载应为空: %+v", mine)
+	}
+
 	// A 发布需求（scope=2 全平台，用于搜索投影）+ 建猫立方（猫王）→ 到猫立方里办
 	_, env = h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/circles/%d/demands", cir.ID), aTok, map[string]any{
 		"title": "多方协作需求", "content": "需要设计+供应链", "scope": 2,

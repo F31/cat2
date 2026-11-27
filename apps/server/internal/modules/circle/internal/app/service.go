@@ -65,6 +65,8 @@ type Repo interface {
 	CountMounts(ctx context.Context, circleID int64) (int, error)
 	GetMount(ctx context.Context, id int64) (infra.Mount, error)
 	ListMounts(ctx context.Context, circleID int64) ([]infra.Mount, error)
+	ListMyMounts(ctx context.Context, itemRef string, userID int64) ([]infra.PendingMount, error)
+	WithdrawMount(ctx context.Context, id, userID int64) (bool, error)
 	ListPendingMounts(ctx context.Context, limit int) ([]infra.PendingMount, error)
 	SetMountApproval(ctx context.Context, q infra.Querier, id int64, approve bool) error
 	MarkDemandTransferred(ctx context.Context, demandID int64, ref string) error
@@ -1170,6 +1172,41 @@ func (s *Service) ListMounts(ctx context.Context, circleID, viewerID int64) ([]c
 		out = append(out, cm)
 	}
 	return out, nil
+}
+
+// ListMyMounts 当前用户在某内容上的有效挂载（用于详情页展示与取消）。
+func (s *Service) ListMyMounts(ctx context.Context, itemRef string, userID int64) ([]contract.Mount, error) {
+	rows, err := s.repo.ListMyMounts(ctx, itemRef, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contract.Mount, 0, len(rows))
+	for _, r := range rows {
+		cm := toMount(r.Mount)
+		cm.CircleName = r.CircleName
+		cm.CanWithdraw = true
+		out = append(out, cm)
+	}
+	return out, nil
+}
+
+// WithdrawMount 取消本人挂载。
+func (s *Service) WithdrawMount(ctx context.Context, mountID, userID int64) error {
+	m, err := s.repo.GetMount(ctx, mountID)
+	if err != nil {
+		return err
+	}
+	if m.MountedBy != userID || m.Status != 0 {
+		return domain.ErrNoPermission
+	}
+	ok, err := s.repo.WithdrawMount(ctx, mountID, userID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return domain.ErrNotFound
+	}
+	return nil
 }
 
 // ListPendingMounts 内容所有者跨圈查看待确认挂载（不要求其为圈成员）。

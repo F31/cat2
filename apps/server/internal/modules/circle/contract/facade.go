@@ -193,6 +193,8 @@ type Facade interface {
 	// 挂载与到猫立方里办（§6.6/6.7）
 	Mount(ctx context.Context, circleID, userID int64, itemRef string) (Mount, bool, error)
 	ListMounts(ctx context.Context, circleID, viewerID int64) ([]Mount, error)
+	ListMyMounts(ctx context.Context, itemRef string, userID int64) ([]Mount, error)
+	WithdrawMount(ctx context.Context, mountID, userID int64) error
 	ListPendingMounts(ctx context.Context, ownerID int64) ([]Mount, error)
 	DecideMount(ctx context.Context, mountID, userID int64, approve bool) error
 	ToCube(ctx context.Context, circleID, demandID, cubeID, userID int64) (int64, error)
@@ -219,10 +221,11 @@ type Mount struct {
 	Status         int16     `json:"status"`
 	CreatedAt      time.Time `json:"created_at"`
 	// 以下为列表展示增强字段（由 content 解析，失败时为空）。
-	Title      string `json:"title,omitempty"`
-	Kind       string `json:"kind,omitempty"`
-	StartAt    string `json:"start_at,omitempty"`
-	Location   string `json:"location,omitempty"`
-	CanDecide  bool   `json:"can_decide,omitempty"`  // 当前查看者是否为待确认内容的所有者
-	CircleName string `json:"circle_name,omitempty"` // 待确认中心展示圈子名称
+	Title       string `json:"title,omitempty"`
+	Kind        string `json:"kind,omitempty"`
+	StartAt     string `json:"start_at,omitempty"`
+	Location    string `json:"location,omitempty"`
+	CanDecide   bool   `json:"can_decide,omitempty"`   // 当前查看者是否为待确认内容的所有者
+	CanWithdraw bool   `json:"can_withdraw,omitempty"` // 当前查看者是否可取消该挂载
+	CircleName  string `json:"circle_name,omitempty"`  // 待确认中心/我的挂载展示圈子名称
 }

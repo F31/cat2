@@ -638,6 +638,40 @@ func (s *Store) ListMounts(ctx context.Context, circleID int64) ([]Mount, error)
 	return out, rows.Err()
 }
 
+// ListMyMounts 当前用户在某内容上的有效挂载（含圈子名称）。
+func (s *Store) ListMyMounts(ctx context.Context, itemRef string, userID int64) ([]PendingMount, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT m.id, m.circle_id, m.item_ref, m.mounted_by, m.mount_type, m.approval_status,
+		       m.status, m.created_at, c.name
+		FROM cir_mount m JOIN cir_circle c ON c.id=m.circle_id
+		WHERE m.item_ref=$1 AND m.mounted_by=$2 AND m.status=0
+		ORDER BY m.created_at DESC`, itemRef, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PendingMount
+	for rows.Next() {
+		var p PendingMount
+		if err := rows.Scan(&p.ID, &p.CircleID, &p.ItemRef, &p.MountedBy, &p.MountType,
+			&p.ApprovalStatus, &p.Status, &p.CreatedAt, &p.CircleName); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// WithdrawMount 取消本人挂载（软删除，保留审计痕迹）。
+func (s *Store) WithdrawMount(ctx context.Context, id, userID int64) (bool, error) {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE cir_mount SET status=1 WHERE id=$1 AND mounted_by=$2 AND status=0`, id, userID)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 // PendingMount 待确认挂载 + 圈子名称。
 type PendingMount struct {
 	Mount

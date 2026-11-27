@@ -115,6 +115,8 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/{id}/mounts", Handler: m.auth(m.handleMount)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/circles/{id}/mounts", Handler: m.auth(m.handleListMounts)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/circles/mounts/pending", Handler: m.auth(m.handleListPendingMounts)},
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/circles/mounts/mine", Handler: m.auth(m.handleListMyMounts)},
+		module.Route{Method: http.MethodDelete, Path: "/api/mp/v1/circles/mounts/{mid}", Handler: m.auth(m.handleWithdrawMount)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/mounts/{mid}/decide", Handler: m.auth(m.handleDecideMount)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/{id}/demands/{did}/to-cube", Handler: m.auth(m.handleToCube)},
 	)
@@ -218,6 +220,12 @@ func (m *Module) Mount(ctx context.Context, circleID, userID int64, itemRef stri
 }
 func (m *Module) ListMounts(ctx context.Context, circleID, viewerID int64) ([]contract.Mount, error) {
 	return m.svc.ListMounts(ctx, circleID, viewerID)
+}
+func (m *Module) ListMyMounts(ctx context.Context, itemRef string, userID int64) ([]contract.Mount, error) {
+	return m.svc.ListMyMounts(ctx, itemRef, userID)
+}
+func (m *Module) WithdrawMount(ctx context.Context, mountID, userID int64) error {
+	return m.svc.WithdrawMount(ctx, mountID, userID)
 }
 func (m *Module) DecideMount(ctx context.Context, mountID, userID int64, approve bool) error {
 	return m.svc.DecideMount(ctx, mountID, userID, approve)
@@ -896,6 +904,37 @@ func (m *Module) handleListPendingMounts(w http.ResponseWriter, req *http.Reques
 		return
 	}
 	writeData(w, map[string]any{"items": items})
+}
+
+func (m *Module) handleListMyMounts(w http.ResponseWriter, req *http.Request) {
+	itemRef := strings.TrimSpace(req.URL.Query().Get("item_ref"))
+	if itemRef == "" {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	items, err := m.svc.ListMyMounts(req.Context(), itemRef, userIDFrom(req.Context()))
+	if err != nil {
+		writeCircleErr(w, err)
+		return
+	}
+	writeData(w, map[string]any{"items": items})
+}
+
+func (m *Module) handleWithdrawMount(w http.ResponseWriter, req *http.Request) {
+	mid := pathID(req, "mid")
+	uid := userIDFrom(req.Context())
+	if err := m.svc.WithdrawMount(req.Context(), mid, uid); err != nil {
+		writeCircleErr(w, err)
+		return
+	}
+	if m.deps.Audit != nil {
+		_ = m.deps.Audit.Record(req.Context(), nil, audit.Entry{
+			ActorID: uid, ActorType: audit.ActorUser, Channel: "mp", Action: "circle:mount:withdraw",
+			TargetRef: fmt.Sprintf(`{"type":"circle.mount","id":"%d"}`, mid),
+			Result:    audit.ResultOK, IP: audit.ClientIP(req), RequestID: audit.RequestIDOf(req.Context()),
+		})
+	}
+	writeData(w, map[string]any{"withdrawn": true})
 }
 
 func (m *Module) handleDecideMount(w http.ResponseWriter, req *http.Request) {
