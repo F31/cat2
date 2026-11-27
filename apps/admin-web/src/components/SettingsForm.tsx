@@ -50,7 +50,9 @@ function toStored(it: SettingItem, raw: unknown): string {
 function unitExtra(it: SettingItem): string | undefined {
   if (isChannelScope(it)) return '选择参与计佣的业务；不含立方分摊与保证金。'
   if (isMoney(it)) return '按元填写，保存时自动换算为分'
-  if (isRate(it)) return '按百分比填写：30 表示 30%，90 表示九折'
+  if (isRate(it)) {
+    return it.key.includes('discount') ? '按百分比填写：90 表示九折（收原价的 90%）' : '按百分比填写：30 表示 30%'
+  }
   return undefined
 }
 
