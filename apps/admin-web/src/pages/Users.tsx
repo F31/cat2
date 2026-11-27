@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, TreeSelect, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useNavigate } from 'react-router-dom'
 import { adminApi, type AdminCard, type DictOption } from '../api/admin'
+import { useServerTable } from '../hooks/useServerTable'
 import { buildDictTree, dictLabelMap, labelsOf, type TreeNode } from '../utils/dictTree'
 
 const STATUS: Record<number, { text: string; color: string }> = {
@@ -18,7 +19,8 @@ function errText(e: unknown): string {
 
 // 用户检索与代操作（p4 §4.2/§4.3）：多条件筛选 + 封禁/解封/限制 + 用户 360。
 export default function Users() {
-  const [rows, setRows] = useState<Array<{
+  const [filters, setFilters] = useState<{ q?: string; phone?: string; status?: string; realname?: string; level?: string }>({})
+  const { rows, loading, error, reload } = useServerTable<{
     id: string
     nickname: string
     status: number
@@ -32,9 +34,10 @@ export default function Users() {
     created_at: number
     member_level: number
     member_active: boolean
-  }>>([])
-  const [loading, setLoading] = useState(false)
-  const [filters, setFilters] = useState<{ q?: string; phone?: string; status?: string; realname?: string; level?: string }>({})
+  }>(async (signal) => {
+    const res = await adminApi.governanceUsers({ ...filters, limit: 50 }, signal)
+    return { items: res.items ?? [] }
+  }, [filters], { debounceMs: 300 })
   const [banTarget, setBanTarget] = useState<{ id: string; nickname?: string } | null>(null)
   const [restrictTarget, setRestrictTarget] = useState<{ id: string; nickname?: string } | null>(null)
   const [reason, setReason] = useState('')
@@ -52,27 +55,9 @@ export default function Users() {
   const [userForm] = Form.useForm()
   const nav = useNavigate()
 
-  const load = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true)
-    try {
-      const res = await adminApi.governanceUsers({ ...filters, limit: 50 }, signal)
-      setRows(res.items ?? [])
-    } catch (e) {
-      if (e instanceof Error && e.name === 'AbortError') return
-      message.error(errText(e))
-    } finally {
-      setLoading(false)
-    }
-  }, [filters])
-
   useEffect(() => {
-    const c = new AbortController()
-    const t = setTimeout(() => void load(c.signal), 300)
-    return () => {
-      clearTimeout(t)
-      c.abort()
-    }
-  }, [load])
+    if (error) message.error(errText(error))
+  }, [error])
 
   useEffect(() => {
     void (async () => {
@@ -103,7 +88,7 @@ export default function Users() {
     try {
       await adminApi.unbanUser(u.id)
       message.success('已解封')
-      void load()
+      void reload()
     } catch (e) {
       message.error(errText(e))
     }
@@ -115,7 +100,7 @@ export default function Users() {
       await adminApi.banUser(banTarget.id, reason)
       message.success('已封禁')
       setBanTarget(null)
-      void load()
+      void reload()
     } catch (e) {
       message.error(errText(e))
     }
@@ -131,7 +116,7 @@ export default function Users() {
       await adminApi.restrictUser(restrictTarget.id, days, reason)
       message.success(days > 0 ? `已限制 ${days} 天` : '已解除限制')
       setRestrictTarget(null)
-      void load()
+      void reload()
     } catch (e) {
       message.error(errText(e))
     }
@@ -235,7 +220,7 @@ export default function Users() {
       message.success(editing?.id ? '用户信息已更新' : '用户已创建')
       setEditing(null)
       userForm.resetFields()
-      void load()
+      void reload()
     } catch (e) {
       message.error(errText(e))
     }
@@ -359,7 +344,7 @@ export default function Users() {
           placeholder="昵称模糊"
           style={{ width: 160 }}
           onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value || undefined }))}
-          onPressEnter={() => void load()}
+          onPressEnter={() => void reload()}
         />
         <Input
           placeholder="手机号（精确）"
@@ -399,7 +384,7 @@ export default function Users() {
           ]}
           onChange={(v) => setFilters((f) => ({ ...f, level: v || undefined }))}
         />
-        <Button type="primary" onClick={() => void load()}>
+        <Button type="primary" onClick={() => void reload()}>
           查询
         </Button>
       </Space>
