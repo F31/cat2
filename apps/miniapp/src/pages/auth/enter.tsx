@@ -25,7 +25,13 @@ export default function AuthEnter() {
     const pages = Taro.getCurrentPages()
     const prev = pages.length > 1 ? pages[pages.length - 2] : null
     const protectedTabs = ['pages/mine/index', 'pages/home-cube/index', 'pages/messages/index']
-    if (prev && protectedTabs.includes(prev.route ?? '')) markAuthBack()
+    if (prev && protectedTabs.includes(prev.route ?? '')) {
+      markAuthBack()
+      // 手势返回 / 返回键：登录页关闭后统一回广场，避免停留在受保护 Tab。
+      setTimeout(() => {
+        void Taro.switchTab({ url: '/pages/discover/index' }).catch(() => undefined)
+      }, 0)
+    }
   })
 
   const showAgreement = (type: 'terms' | 'privacy') => {
