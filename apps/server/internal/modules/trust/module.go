@@ -195,10 +195,7 @@ func (m *Module) SeedWords(ctx context.Context, path string) (int, error) {
 			if w == "" {
 				continue
 			}
-			if _, err := m.deps.Pool.Exec(ctx, `
-				INSERT INTO trs_sensitive_word (word, category, status) VALUES ($1,$2,1)
-				ON CONFLICT (word) DO UPDATE SET category=EXCLUDED.category, status=1`,
-				w, cat); err != nil {
+			if err := infra.NewStore(m.deps.Pool).UpsertSensitiveWord(ctx, w, cat); err != nil {
 				return n, err
 			}
 			n++

@@ -13,6 +13,13 @@ type Store struct{ pool *db.Pool }
 
 func NewStore(pool *db.Pool) *Store { return &Store{pool: pool} }
 
+func (s *Store) UpsertSensitiveWord(ctx context.Context, word, category string) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO trs_sensitive_word (word, category, status) VALUES ($1,$2,1)
+		ON CONFLICT (word) DO UPDATE SET category=EXCLUDED.category, status=1`, word, category)
+	return err
+}
+
 func (s *Store) LoadTask(ctx context.Context, id int64) (contract.ReviewTask, error) {
 	var t contract.ReviewTask
 	err := s.pool.QueryRow(ctx,
