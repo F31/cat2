@@ -70,6 +70,28 @@ func (s *Store) CreateAttribution(ctx context.Context, id, userID, operatorID in
 	return err
 }
 
+func (s *Store) FindOperatorIDByUser(ctx context.Context, userID int64) (int64, bool) {
+	var id int64
+	if err := s.pool.QueryRow(ctx, `SELECT id FROM chn_operator WHERE user_id=$1`, userID).Scan(&id); err != nil {
+		return 0, false
+	}
+	return id, true
+}
+
+func (s *Store) SetOperatorReapply(ctx context.Context, id int64, region, name string) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE chn_operator SET region_code=$2, name=$3, status=0, reason='', updated_at=now(), version=version+1
+		WHERE id=$1`, id, region, name)
+	return err
+}
+
+func (s *Store) CreateOperator(ctx context.Context, id, userID, referrerID int64, region, name string) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO chn_operator (id, user_id, region_code, name, status, referrer_operator_id)
+		VALUES ($1,$2,$3,$4,0,$5)`, id, userID, region, name, referrerID)
+	return err
+}
+
 func (s *Store) SumCommission(ctx context.Context, operatorID int64, month string) (monthFen, totalFen int64) {
 	_ = s.pool.QueryRow(ctx, `SELECT COALESCE(sum(amount_fen),0) FROM chn_commission WHERE operator_id=$1 AND month=$2`, operatorID, month).Scan(&monthFen)
 	_ = s.pool.QueryRow(ctx, `SELECT COALESCE(sum(amount_fen),0) FROM chn_commission WHERE operator_id=$1`, operatorID).Scan(&totalFen)

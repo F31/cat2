@@ -258,10 +258,10 @@ func (m *Module) Apply(ctx context.Context, userID int64, regionCode, name strin
 		}
 	}
 	// 上级仅单层展示：必须已开通且不同区域（不得自建下级/多级）
+	st := infra.NewStore(m.deps.Pool)
 	if referrerOperatorID != 0 {
-		var refRegion string
-		var refStatus int16
-		if err := m.deps.Pool.QueryRow(ctx, `SELECT region_code, status FROM chn_operator WHERE id=$1`, referrerOperatorID).Scan(&refRegion, &refStatus); err != nil {
+		refRegion, refStatus, err := st.GetOperatorRegionStatus(ctx, referrerOperatorID)
+		if err != nil {
 			return contract.Operator{}, errBadReferrer
 		}
 		if refStatus != contract.StatusOpened || refRegion == regionCode {
@@ -269,23 +269,18 @@ func (m *Module) Apply(ctx context.Context, userID int64, regionCode, name strin
 		}
 	}
 	var id int64
-	if err := m.deps.Pool.QueryRow(ctx, `SELECT id FROM chn_operator WHERE user_id=$1`, userID).Scan(&id); err == nil {
-		var status int16
-		_ = m.deps.Pool.QueryRow(ctx, `SELECT status FROM chn_operator WHERE id=$1`, id).Scan(&status)
+	if existing, ok := st.FindOperatorIDByUser(ctx, userID); ok {
+		id = existing
+		status, _ := st.GetOperatorStatus(ctx, id)
 		if status != contract.StatusSuspended {
 			return contract.Operator{}, errAlreadyApplied
 		}
-		// 2→0 重新申请
-		if _, err := m.deps.Pool.Exec(ctx, `
-			UPDATE chn_operator SET region_code=$2, name=$3, status=0, reason='', updated_at=now(), version=version+1
-			WHERE id=$1`, id, regionCode, name); err != nil {
+		if err := st.SetOperatorReapply(ctx, id, regionCode, name); err != nil {
 			return contract.Operator{}, err
 		}
 	} else {
 		id = int64(ids.New())
-		if _, err := m.deps.Pool.Exec(ctx, `
-			INSERT INTO chn_operator (id, user_id, region_code, name, status, referrer_operator_id)
-			VALUES ($1,$2,$3,$4,0,$5)`, id, userID, regionCode, name, referrerOperatorID); err != nil {
+		if err := st.CreateOperator(ctx, id, userID, referrerOperatorID, regionCode, name); err != nil {
 			return contract.Operator{}, err
 		}
 	}
