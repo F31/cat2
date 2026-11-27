@@ -68,18 +68,25 @@ export default function Notices() {
     <View className={`page ${fontClass()}`}>
       <Text className="form-field__label">未读 {unread} 条</Text>
       <StateView loading={loading} error={error} empty={items.length === 0} emptyText="暂无通知" onRetry={() => void load()}>
-        <View className="menu">
+        <View className="notice-list">
           {items.map((n) => (
-            <View key={n.id} className={`menu__item notice-row ${!n.is_read ? 'notice-row--unread' : ''}`} onClick={() => void open(n)}>
-              <View className="menu__row">
-                <View className="notice-row__title-wrap">
-                  <View className="notice-dot" />
-                  <Text className="notice-row__title">{n.title}</Text>
-                </View>
-                {!n.is_read ? <Text className="notice-unread">未读</Text> : null}
+            <View
+              key={n.id}
+              className={`notice-card ${!n.is_read ? 'notice-card--unread' : ''}`}
+              onClick={() => void open(n)}
+            >
+              <View className="notice-card__head">
+                <Text className={`notice-card__badge ${!n.is_read ? 'notice-card__badge--unread' : ''}`}>
+                  {!n.is_read ? '未读' : '已读'}
+                </Text>
+                <Text className="notice-card__time">{n.created_at?.slice(0, 16).replace('T', ' ')}</Text>
               </View>
-              <Text className="notice-row__preview">{n.content}</Text>
-              <Text className="form-field__label">{n.created_at?.slice(0, 16).replace('T', ' ')}</Text>
+              <Text className="notice-card__title">{n.title}</Text>
+              <Text className="notice-card__body">{n.content}</Text>
+              <View className="notice-card__foot">
+                <Text className="notice-card__more">查看详情</Text>
+                <Text className="notice-card__arrow">›</Text>
+              </View>
             </View>
           ))}
         </View>
