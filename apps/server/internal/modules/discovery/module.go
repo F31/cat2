@@ -170,22 +170,15 @@ func (m *Module) handleMatchMetrics(w http.ResponseWriter, req *http.Request) {
 	if impressions > 0 {
 		ctr = float64(clicks) / float64(impressions)
 	}
-	rows, err := m.deps.Pool.Query(req.Context(), `
-		SELECT doc_ref, count(1) FROM dsc_exposure
-		WHERE shown_at >= now() - interval '24 hours'
-		GROUP BY doc_ref ORDER BY 2 DESC LIMIT 10`)
+	st := infra.NewStore(m.deps.Pool)
+	topRows, err := st.TopExposed24h(req.Context(), 10)
 	if err != nil {
 		writeErr(w, 9, "服务错误")
 		return
 	}
-	defer rows.Close()
 	top := make([]map[string]any, 0, 10)
-	for rows.Next() {
-		var ref string
-		var n int64
-		if rows.Scan(&ref, &n) == nil {
-			top = append(top, map[string]any{"ref": ref, "count": n})
-		}
+	for _, r := range topRows {
+		top = append(top, map[string]any{"ref": r.Ref, "count": r.Count})
 	}
 	type bucketRow struct {
 		Bucket      int16   `json:"bucket"`
@@ -195,40 +188,25 @@ func (m *Module) handleMatchMetrics(w http.ResponseWriter, req *http.Request) {
 		CTR         float64 `json:"ctr"`
 	}
 	bmap := map[int16]*bucketRow{}
-	brows, err := m.deps.Pool.Query(req.Context(), `
-		SELECT bucket, count(1), count(DISTINCT user_id)
-		FROM dsc_exposure WHERE shown_at >= now() - interval '24 hours'
-		GROUP BY bucket ORDER BY bucket`)
+	expBuckets, err := st.BucketExposure24h(req.Context())
 	if err != nil {
 		writeErr(w, 9, "服务错误")
 		return
 	}
-	for brows.Next() {
-		var b int16
-		var imp, users int64
-		if brows.Scan(&b, &imp, &users) == nil {
-			bmap[b] = &bucketRow{Bucket: b, Impressions: imp, Users: users}
-		}
+	for _, b := range expBuckets {
+		bmap[b.Bucket] = &bucketRow{Bucket: b.Bucket, Impressions: b.Impressions, Users: b.Users}
 	}
-	brows.Close()
-	crows, err := m.deps.Pool.Query(req.Context(), `
-		SELECT bucket, count(1) FROM dsc_click
-		WHERE clicked_at >= now() - interval '24 hours' GROUP BY bucket`)
+	clicksByBucket, err := st.BucketClicks24h(req.Context())
 	if err != nil {
 		writeErr(w, 9, "服务错误")
 		return
 	}
-	for crows.Next() {
-		var b int16
-		var n int64
-		if crows.Scan(&b, &n) == nil {
-			if bmap[b] == nil {
-				bmap[b] = &bucketRow{Bucket: b}
-			}
-			bmap[b].Clicks = n
+	for b, n := range clicksByBucket {
+		if bmap[b] == nil {
+			bmap[b] = &bucketRow{Bucket: b}
 		}
+		bmap[b].Clicks = n
 	}
-	crows.Close()
 	buckets := make([]bucketRow, 0, len(bmap))
 	for _, b := range bmap {
 		if b.Impressions > 0 {

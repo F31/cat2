@@ -465,6 +465,77 @@ func (s *Store) ListObjects(ctx context.Context, typ string, limit, offset int) 
 	return out, rows.Err()
 }
 
+type RefCount struct {
+	Ref   string
+	Count int64
+}
+
+type BucketExposure struct {
+	Bucket      int16
+	Impressions int64
+	Users       int64
+}
+
+func (s *Store) TopExposed24h(ctx context.Context, limit int) ([]RefCount, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT doc_ref, count(1) FROM dsc_exposure
+		WHERE shown_at >= now() - interval '24 hours'
+		GROUP BY doc_ref ORDER BY 2 DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RefCount{}
+	for rows.Next() {
+		var r RefCount
+		if err := rows.Scan(&r.Ref, &r.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) BucketExposure24h(ctx context.Context) ([]BucketExposure, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT bucket, count(1), count(DISTINCT user_id)
+		FROM dsc_exposure WHERE shown_at >= now() - interval '24 hours'
+		GROUP BY bucket ORDER BY bucket`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []BucketExposure{}
+	for rows.Next() {
+		var r BucketExposure
+		if err := rows.Scan(&r.Bucket, &r.Impressions, &r.Users); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) BucketClicks24h(ctx context.Context) (map[int16]int64, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT bucket, count(1) FROM dsc_click
+		WHERE clicked_at >= now() - interval '24 hours' GROUP BY bucket`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int16]int64{}
+	for rows.Next() {
+		var b int16
+		var n int64
+		if err := rows.Scan(&b, &n); err != nil {
+			return nil, err
+		}
+		out[b] = n
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) RecordClick(ctx context.Context, userID int64, ref string, bucket int16) error {
 	_, err := s.pool.Exec(ctx, `INSERT INTO dsc_click(user_id, doc_ref, bucket) VALUES ($1,$2,$3)`, userID, ref, bucket)
 	return err
