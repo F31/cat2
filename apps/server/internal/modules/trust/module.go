@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"catcube/internal/kernel/adminauth"
+	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -69,15 +71,15 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/reports", Handler: m.auth(m.handleReport)},
 		// 微信 media_check_async 回调（无登录态；用 trace_id 关联待审记录）
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/moderation/notify", Handler: m.handleMediaCallback},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/review-tasks", Handler: m.auth(m.handleQueue), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/review-tasks/batch-resolve", Handler: m.auth(m.handleBatchResolve), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/review-tasks/{id}", Handler: m.auth(m.handleReviewDetail), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/review-tasks/{id}/resolve", Handler: m.auth(m.handleResolve), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/review-metrics", Handler: m.auth(m.handleMetrics), Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/review-tasks", Handler: m.handleQueue, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/review-tasks/batch-resolve", Handler: m.handleBatchResolve, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/review-tasks/{id}", Handler: m.handleReviewDetail, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/review-tasks/{id}/resolve", Handler: m.handleResolve, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/review-metrics", Handler: m.handleMetrics, Admin: true, Perm: "content:moderation:decide"},
 		// 限制发布（代操作；二次确认由前端负责，服务端审计）
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/users/{id}/restrict", Handler: m.auth(m.handleAdminRestrict), Admin: true, Perm: "governance:user:restrict"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/users/{id}/restrict", Handler: m.handleAdminRestrict, Admin: true, Perm: "governance:user:restrict"},
 		// 审核辅助（AI 预分类/摘要，只读建议；未启用或上游不可用时 available=false，不影响审核）
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/review-tasks/{id}/suggestion", Handler: m.auth(m.handleSuggestion), Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/review-tasks/{id}/suggestion", Handler: m.handleSuggestion, Admin: true, Perm: "content:moderation:decide"},
 	)
 	r.Jobs = append(r.Jobs,
 		// 审核积压与 SLA 监控（看板 + 告警，p6 §5.3/§5.4）
@@ -725,6 +727,9 @@ func userIDFrom(ctx context.Context) int64 {
 	if v, ok := ctx.Value(ctxUserID{}).(int64); ok {
 		return v
 	}
+	if v, ok := adminauth.UserIDFrom(ctx); ok {
+		return v
+	}
 	return 0
 }
 
@@ -933,9 +938,7 @@ func httpStatus(code int) int {
 }
 
 func writeErr(w http.ResponseWriter, code int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(httpStatus(code))
-	_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": message})
+	apperr.Write(w, apperr.New(httpStatus(code), code, message))
 }
 
 var _ contract.Facade = (*Module)(nil)
