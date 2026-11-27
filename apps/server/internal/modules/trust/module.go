@@ -21,6 +21,7 @@ import (
 	"catcube/internal/kernel/module"
 	"catcube/internal/kernel/obs"
 	"catcube/internal/modules/trust/contract"
+	"catcube/internal/modules/trust/internal/infra"
 	"catcube/internal/ports"
 	"catcube/pkg/ids"
 )
@@ -154,23 +155,14 @@ func (m *Module) RegisterSubjectProvider(p contract.ReviewSubjectProvider) {
 
 // LoadWords 加载敏感词库（trs_sensitive_word，后台可维护）。
 func (m *Module) LoadWords(ctx context.Context) error {
-	rows, err := m.deps.Pool.Query(ctx, `SELECT word FROM trs_sensitive_word WHERE status=1`)
+	words, err := infra.NewStore(m.deps.Pool).SensitiveWords(ctx)
 	if err != nil {
 		return err
-	}
-	defer rows.Close()
-	var words []string
-	for rows.Next() {
-		var w string
-		if err := rows.Scan(&w); err != nil {
-			return err
-		}
-		words = append(words, w)
 	}
 	m.mu.Lock()
 	m.words = words
 	m.mu.Unlock()
-	return rows.Err()
+	return nil
 }
 
 // sensitiveSeed contracts/seeds/sensitive/words.json 的文件格式。
@@ -468,9 +460,7 @@ func (m *Module) reviewQueuePage(ctx context.Context, limit, offset int, source,
 
 // ViolationPoints 累计违规分。
 func (m *Module) ViolationPoints(ctx context.Context, userID int64) (int, error) {
-	var n int
-	err := m.deps.Pool.QueryRow(ctx, `SELECT COALESCE(sum(points),0) FROM trs_violation_score WHERE user_id=$1`, userID).Scan(&n)
-	return n, err
+	return infra.NewStore(m.deps.Pool).ViolationPoints(ctx, userID)
 }
 
 // SetSuggester 注入审核辅助提供者（装配根调用；nil=不提供建议）。
