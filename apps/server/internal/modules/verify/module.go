@@ -215,6 +215,9 @@ func (m *Module) IsOrgAdmin(ctx context.Context, orgID, userID int64) (bool, err
 func (m *Module) BadgesOf(ctx context.Context, ref entityref.Ref) ([]contract.Badge, error) {
 	return m.svc.BadgesOf(ctx, ref)
 }
+func (m *Module) BadgesOfMany(ctx context.Context, refs []entityref.Ref) (map[string][]contract.Badge, error) {
+	return m.svc.BadgesOfMany(ctx, refs)
+}
 func (m *Module) IsRealname(ctx context.Context, userID int64) (bool, error) {
 	return m.svc.IsRealname(ctx, userID)
 }

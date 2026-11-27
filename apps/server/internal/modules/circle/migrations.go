@@ -96,6 +96,8 @@ CREATE TABLE IF NOT EXISTS cir_mount (
 	created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_cir_mount_circle ON cir_mount(circle_id, status);
+-- 详情页「我的挂载」按内容 + 挂载人查询
+CREATE INDEX IF NOT EXISTS idx_cir_mount_item ON cir_mount(item_ref, mounted_by, status);
 
 ALTER TABLE cir_demand ADD COLUMN IF NOT EXISTS transfer_ref varchar(64);
 

@@ -182,6 +182,8 @@ type Facade interface {
 	SetBadgeGrant(ctx context.Context, subjectType string, subjectID int64, code string, grant bool) error
 	// BadgesOf 某实体的标识（user/org）。
 	BadgesOf(ctx context.Context, ref entityref.Ref) ([]Badge, error)
+	// BadgesOfMany 批量取标识（列表页避免 N+1）；key 为 "type:id"。
+	BadgesOfMany(ctx context.Context, refs []entityref.Ref) (map[string][]Badge, error)
 	// IsRealname 是否已实名（能力查询）。
 	IsRealname(ctx context.Context, userID int64) (bool, error)
 	// CurrentRealName 最近一条已通过实名的真实姓名（无则返回空串）。

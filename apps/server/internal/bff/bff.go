@@ -438,7 +438,8 @@ func (a *Aggregator) handleFeed(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	// 认证标识以 verify 为准：投影里的 verified 可能因「先认证、后建画像」或事件时序缺失，
-	// 这里按 ref 补齐（bff 允许跨模块只读汇总）。
+	// 这里按 ref 批量补齐，避免列表页逐条查询（N+1）。
+	refs := make([]entityref.Ref, 0, len(cards))
 	for i := range cards {
 		t := cards[i].Type
 		if t != "user" && t != "org" {
@@ -448,11 +449,24 @@ func (a *Aggregator) handleFeed(w http.ResponseWriter, req *http.Request) {
 		if !ok {
 			continue
 		}
-		if badges, err := a.deps.Verify.BadgesOf(req.Context(), entityref.Ref{Type: t, ID: id}); err == nil {
-			for _, b := range badges {
-				if b.Code == verifycontract.BadgeRealname || b.Code == verifycontract.BadgeVerified {
-					cards[i].Verified = true
-					break
+		refs = append(refs, entityref.Ref{Type: t, ID: id})
+	}
+	if len(refs) > 0 {
+		if badgeMap, err := a.deps.Verify.BadgesOfMany(req.Context(), refs); err == nil {
+			for i := range cards {
+				t := cards[i].Type
+				if t != "user" && t != "org" {
+					continue
+				}
+				_, id, ok := splitRef(cards[i].Ref)
+				if !ok {
+					continue
+				}
+				for _, b := range badgeMap[fmt.Sprintf("%s:%d", t, id)] {
+					if b.Code == verifycontract.BadgeRealname || b.Code == verifycontract.BadgeVerified {
+						cards[i].Verified = true
+						break
+					}
 				}
 			}
 		}

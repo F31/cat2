@@ -34,6 +34,7 @@ import (
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/featureflag"
+	"catcube/internal/kernel/httpx"
 	"catcube/internal/kernel/menu"
 	"catcube/internal/kernel/migrate"
 	"catcube/internal/kernel/module"
@@ -1074,7 +1075,15 @@ func seedRBAC(ctx context.Context, pool *db.Pool) error {
 // Serve 启动 HTTP（api/admin 角色）。
 func (a *App) Serve(ctx context.Context) error {
 	a.ready.Store(true)
-	srv := &http.Server{Addr: a.Config.HTTPAddr, Handler: pagination.Middleware(a.Config.PaginationMaxLimit, obs.RequestIDMiddleware(a.Mux))}
+	srv := &http.Server{
+		Addr:              a.Config.HTTPAddr,
+		Handler:           httpx.Secure(a.Config.Env == "production", pagination.Middleware(a.Config.PaginationMaxLimit, obs.RequestIDMiddleware(a.Mux))),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      120 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)

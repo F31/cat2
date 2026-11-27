@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"catcube/internal/kernel/db"
 	"catcube/internal/modules/verify/contract"
+	"catcube/internal/shared/entityref"
 )
 
 // ErrNotFound 记录不存在。
@@ -168,6 +170,44 @@ func (s *Store) BadgesOf(ctx context.Context, subjectType string, subjectID int6
 			return nil, err
 		}
 		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// BadgesOfMany 批量取标识，避免列表页逐条查询。
+func (s *Store) BadgesOfMany(ctx context.Context, refs []entityref.Ref) (map[string][]contract.Badge, error) {
+	out := make(map[string][]contract.Badge, len(refs))
+	types := make([]string, 0, len(refs))
+	ids := make([]int64, 0, len(refs))
+	for _, ref := range refs {
+		if ref.Type == "" || ref.ID == 0 {
+			continue
+		}
+		types = append(types, ref.Type)
+		ids = append(ids, ref.ID)
+	}
+	if len(types) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT g.subject_type, g.subject_id, d.code, d.label, d.level
+		FROM vfy_badge_grant g JOIN vfy_badge_def d ON d.code=g.badge_code
+		WHERE g.revoked_at IS NULL
+		  AND (g.subject_type, g.subject_id) IN (SELECT * FROM unnest($1::text[], $2::bigint[]))
+		ORDER BY d.level DESC, d.code`, types, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var subjectType string
+		var subjectID int64
+		var b contract.Badge
+		if err := rows.Scan(&subjectType, &subjectID, &b.Code, &b.Label, &b.Level); err != nil {
+			return nil, err
+		}
+		key := fmt.Sprintf("%s:%d", subjectType, subjectID)
+		out[key] = append(out[key], b)
 	}
 	return out, rows.Err()
 }

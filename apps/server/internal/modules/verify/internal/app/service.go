@@ -56,6 +56,7 @@ type Repo interface {
 	CertsOf(ctx context.Context, userID int64) ([]infra.Cert, error)
 	GrantBadge(ctx context.Context, tx db.Tx, subjectType string, subjectID int64, code string) error
 	BadgesOf(ctx context.Context, subjectType string, subjectID int64) ([]contract.Badge, error)
+	BadgesOfMany(ctx context.Context, refs []entityref.Ref) (map[string][]contract.Badge, error)
 	BadgeDefs(ctx context.Context) ([]infra.BadgeDef, error)
 	UpsertBadgeDef(ctx context.Context, tx db.Tx, d infra.BadgeDef) error
 	SetBadgeGrant(ctx context.Context, tx db.Tx, subjectType string, subjectID int64, code string, grant bool) error
@@ -399,6 +400,9 @@ func (s *Service) RealnameDetail(ctx context.Context, certID int64) (contract.Re
 // BadgesOf 某实体标识。
 func (s *Service) BadgesOf(ctx context.Context, ref entityref.Ref) ([]contract.Badge, error) {
 	return s.repo.BadgesOf(ctx, ref.Type, ref.ID)
+}
+func (s *Service) BadgesOfMany(ctx context.Context, refs []entityref.Ref) (map[string][]contract.Badge, error) {
+	return s.repo.BadgesOfMany(ctx, refs)
 }
 
 // BadgeDefs 标识定义列表（后台配置）。
