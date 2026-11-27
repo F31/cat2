@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, Collapse, Descriptions, Drawer, Empty, Input, Modal, Space, Table, Tabs, Tag, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { adminApi, type AdminCube } from '../api/admin'
+import { useServerTable } from '../hooks/useServerTable'
 import DataTable from '../components/DataTable'
 
 const STATUS: Record<number, { text: string; color: string }> = {
@@ -25,9 +26,21 @@ const fmt = (v?: number | string) => {
 
 // 广场 → 猫立方管理：列表/封禁/解散 + 详情（成员/猫王猫蜜调整/项目/群聊合规查看）。
 export default function Cubes() {
-  const [rows, setRows] = useState<AdminCube[]>([])
-  const [loading, setLoading] = useState(false)
   const [q, setQ] = useState('')
+  const [userMap, setUserMap] = useState<Record<string, { name: string; phone: string }>>({})
+  const { rows, loading, error, reload } = useServerTable<AdminCube>(async () => {
+    const res = await adminApi.cubes(q)
+    const items = res.items ?? []
+    const ids = Array.from(new Set(items.flatMap((c) => [c.leader_id, c.honey_id]).filter(Boolean) as string[]))
+    const brief = ids.length ? await adminApi.usersBrief(ids).catch(() => ({ items: [] })) : { items: [] }
+    const byId = new Map(brief.items.map((u) => [u.id, u]))
+    const entries = ids.map((id) => {
+      const u = byId.get(id)
+      return [id, u ? { name: u.real_name || u.nickname || id, phone: u.phone_masked || '未绑定' } : { name: id, phone: '—' }] as const
+    })
+    setUserMap(Object.fromEntries(entries))
+    return { items }
+  }, [q])
   const [action, setAction] = useState<{ cube: AdminCube; kind: 'ban' | 'dissolve' } | null>(null)
   const [reason, setReason] = useState('')
   const [detail, setDetail] = useState<Awaited<ReturnType<typeof adminApi.cubeDetail>> | null>(null)
@@ -35,32 +48,10 @@ export default function Cubes() {
   const [detailLoading, setDetailLoading] = useState(false)
   const [removeTarget, setRemoveTarget] = useState<{ uid: string; name: string } | null>(null)
   const [removeReason, setRemoveReason] = useState('')
-  const [userMap, setUserMap] = useState<Record<string, { name: string; phone: string }>>({})
-
-  const load = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await adminApi.cubes(q)
-      const items = res.items ?? []
-      setRows(items)
-      const ids = Array.from(new Set(items.flatMap((c) => [c.leader_id, c.honey_id]).filter(Boolean) as string[]))
-      const brief = ids.length ? await adminApi.usersBrief(ids).catch(() => ({ items: [] })) : { items: [] }
-      const byId = new Map(brief.items.map((u) => [u.id, u]))
-      const entries = ids.map((id) => {
-        const u = byId.get(id)
-        return [id, u ? { name: u.real_name || u.nickname || id, phone: u.phone_masked || '未绑定' } : { name: id, phone: '—' }] as const
-      })
-      setUserMap(Object.fromEntries(entries))
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : '加载失败')
-    } finally {
-      setLoading(false)
-    }
-  }, [q])
 
   useEffect(() => {
-    void load()
-  }, [load])
+    if (error) message.error(error.message || '加载失败')
+  }, [error])
 
   const confirm = async () => {
     if (!action) return
@@ -73,7 +64,7 @@ export default function Cubes() {
       message.success(action.kind === 'ban' ? '已封禁' : '已解散')
       setAction(null)
       setReason('')
-      void load()
+      void reload()
     } catch (e) {
       message.error(e instanceof Error ? e.message : '操作失败')
     }
@@ -95,7 +86,7 @@ export default function Cubes() {
   const refreshDetail = async () => {
     if (!detail) return
     await openDetail(detail.cube.id)
-    void load()
+    void reload()
   }
 
   const setLeader = (uid: string, name: string) => {
@@ -175,7 +166,7 @@ export default function Cubes() {
     <>
       <Space style={{ marginBottom: 16 }}>
         <Input.Search placeholder="名称 / ID" style={{ width: 240 }} allowClear onSearch={setQ} />
-        <Button onClick={() => void load()}>刷新</Button>
+        <Button onClick={() => void reload()}>刷新</Button>
       </Space>
       <DataTable rowKey="id" loading={loading} columns={columns} dataSource={rows} />
 
