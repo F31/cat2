@@ -37,7 +37,7 @@ const COOPERATION_MODES = ['联合投资', '联合体承接', '方案合作', '�
 const PRODUCT_CATEGORIES = ['智能装备', '工业软件', '硬件终端', '耗材配件', '服务方案', '其他']
 const EVENT_TYPES = ['行业峰会', '闭门对接', '展会展览', '培训沙龙', '其他']
 
-// 字段对齐原型：项目 12 / 产品 13 / 会议 11 / 活动 10（含标题、区域等公共字段）。
+// 字段对齐 PRD 8.5：项目 / 产品 / 会议 / 活动。
 const FIELDS: Record<string, FieldDef[]> = {
   project: [
     { key: 'project_type', label: '项目类型', required: true, options: PROJECT_TYPES },
@@ -46,10 +46,13 @@ const FIELDS: Record<string, FieldDef[]> = {
     { key: 'demander', label: '需求方' },
     { key: 'undertaker', label: '承接方' },
     { key: 'image_file_ids', label: '项目图片（最多5张）', required: true, imageMax: 5 },
-    { key: 'core_strength', label: '核心优势', multiline: true },
-    { key: 'cooperation_demand', label: '合作需求', multiline: true },
-    { key: 'intro', label: '项目介绍', multiline: true },
-    { key: 'target_customers', label: '目标客户' },
+    { key: 'core_strength', label: '项目核心优势', required: true, multiline: true },
+    { key: 'cooperation_demand', label: '合作需求说明', multiline: true },
+    { key: 'key_points', label: '项目关键点描述', required: true, multiline: true },
+    { key: 'intro', label: '项目简介', multiline: true },
+    { key: 'target_customers', label: '目标客户', required: true },
+    { key: 'target_channels', label: '目标渠道', required: true },
+    { key: 'contact_phone', label: '合作联系（手机号，会员可见）' },
   ],
   product: [
     { key: 'category', label: '产品分类', required: true, options: PRODUCT_CATEGORIES },
@@ -58,34 +61,39 @@ const FIELDS: Record<string, FieldDef[]> = {
     { key: 'unit_price_text', label: '单价' },
     { key: 'supply_cycle', label: '供货周期' },
     { key: 'carousel_file_ids', label: '产品图片轮播（最多8张）', required: true, imageMax: 8 },
-    { key: 'core_strength', label: '核心优势', required: true, multiline: true },
+    { key: 'core_strength', label: '产品核心优势', required: true, multiline: true },
     { key: 'application_scenario', label: '应用场景', multiline: true },
     { key: 'agency_policy', label: '代理政策', multiline: true },
-    { key: 'target_channels', label: '目标渠道' },
-    { key: 'intro', label: '产品介绍', multiline: true },
+    { key: 'key_points', label: '产品关键点描述', required: true, multiline: true },
+    { key: 'target_customers', label: '目标客户', required: true },
+    { key: 'target_channels', label: '目标渠道', required: true },
+    { key: 'intro', label: '产品简介', multiline: true },
+    { key: 'contact_phone', label: '合作联系（手机号，会员可见）' },
   ],
   meeting: [
     { key: 'theme', label: '会议主题', required: true },
     { key: 'host', label: '主办单位', required: true },
     { key: 'cover_file_id', label: '会议封面', imageMax: 1, imageInt: true },
-    { key: 'start_at', label: '会议时间', required: true, datetime: true },
+    { key: 'start_at', label: '开始时间', required: true, datetime: true },
+    { key: 'end_at', label: '结束时间', required: true, datetime: true },
     { key: 'location', label: '地点', required: true },
     { key: 'signup_method', label: '报名方式', required: true },
     { key: 'participant_limit', label: '人数上限', number: true },
     { key: 'attendee_target', label: '参会对象' },
     { key: 'agenda', label: '会议议程', multiline: true },
-    { key: 'intro', label: '会议介绍', multiline: true },
+    { key: 'intro', label: '会议简介', multiline: true },
   ],
   event: [
     { key: 'event_type', label: '活动类型', required: true, options: EVENT_TYPES },
     { key: 'host', label: '主办方', required: true },
     { key: 'poster_file_id', label: '活动海报', required: true, imageMax: 1, imageInt: true },
-    { key: 'start_at', label: '活动时间', required: true, datetime: true },
+    { key: 'start_at', label: '开始时间', required: true, datetime: true },
+    { key: 'end_at', label: '结束时间', required: true, datetime: true },
     { key: 'location', label: '地点', required: true },
     { key: 'signup_method', label: '报名方式', required: true },
     { key: 'participant_limit', label: '人数上限', number: true },
     { key: 'ticketing_plan', label: '票务方案', multiline: true },
-    { key: 'intro', label: '活动介绍', multiline: true },
+    { key: 'intro', label: '活动简介', multiline: true },
   ],
 }
 
@@ -249,14 +257,18 @@ export default function Publish() {
     let timedEnd = ''
     if (kind === 'meeting' || kind === 'event') {
       const start = typeof fields.start_at === 'string' ? fields.start_at : ''
-      if (start) {
-        const t = new Date(start)
-        if (Number.isNaN(t.getTime())) {
-          Taro.showToast({ title: '请选择正确的时间', icon: 'none' })
-          return
-        }
-        timedEnd = new Date(t.getTime() + 2 * 60 * 60 * 1000).toISOString()
+      const end = typeof fields.end_at === 'string' ? fields.end_at : ''
+      const t = new Date(start)
+      const e = new Date(end)
+      if (!start || !end || Number.isNaN(t.getTime()) || Number.isNaN(e.getTime())) {
+        Taro.showToast({ title: '请选择开始时间和结束时间', icon: 'none' })
+        return
       }
+      if (e.getTime() < t.getTime()) {
+        Taro.showToast({ title: '结束时间不能早于开始时间', icon: 'none' })
+        return
+      }
+      timedEnd = e.toISOString()
     }
     setSubmitting(true)
     try {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -103,6 +104,38 @@ func Topics() []string {
 	return out
 }
 
+// handleCircleFanout 圈子结束/解散：向全部成员写站内信（按个人偏好过滤）。
+func (s *Service) handleCircleFanout(ctx context.Context, tpl domain.Template, payload map[string]any) error {
+	circleID := nestedID(payload, "circle_id")
+	if circleID == 0 || s.circle == nil {
+		return nil
+	}
+	members, err := s.circle.Members(ctx, circleID)
+	if err != nil {
+		return err
+	}
+	title := domain.Render(tpl.TitleTpl, payload)
+	content := domain.Render(tpl.ContentTpl, payload)
+	for _, uid := range members {
+		if tpl.Closeable {
+			enabled, err := s.repo.Preference(ctx, uid, tpl.Code)
+			if err != nil {
+				return err
+			}
+			if !enabled {
+				continue
+			}
+		}
+		if err := s.repo.InsertNotice(ctx, s.pool, infra.Notice{
+			ID: int64(ids.New()), UserID: uid, TemplateCode: tpl.Code,
+			Title: title, Content: content, Ref: noticeRef(payload, ""), Channel: domain.ChannelInApp,
+		}); err != nil {
+			slog.Warn("notice 圈子成员通知失败", "circle", circleID, "user", uid, "err", err)
+		}
+	}
+	return nil
+}
+
 // Handle 事件触达：查模板 → 接收人 → 偏好 → 渠道（订阅额度不足降级站内）→ 合并或写站内。
 func (s *Service) Handle(ctx context.Context, e eventbus.Event) error {
 	tpl, ok := s.template(ctx, e.Topic)
@@ -112,6 +145,10 @@ func (s *Service) Handle(ctx context.Context, e eventbus.Event) error {
 	var payload map[string]any
 	if err := json.Unmarshal(e.Payload, &payload); err != nil {
 		return nil
+	}
+	// 圈子结束/解散需要触达全部成员，而不是模板里的单个 owner/user。
+	if e.Topic == "circle.CircleEnded.v1" || e.Topic == "circle.CircleDissolved.v1" {
+		return s.handleCircleFanout(ctx, tpl, payload)
 	}
 	userID, ok := domain.Receiver(tpl.ReceiverRule, payload)
 	if !ok || userID == 0 {
@@ -160,6 +197,194 @@ func (s *Service) Handle(ctx context.Context, e eventbus.Event) error {
 		ID: int64(ids.New()), UserID: userID, TemplateCode: tpl.Code,
 		Title: title, Content: content, Ref: noticeRef(payload, e.ID), Channel: channel,
 	})
+}
+
+// RunReminders 生成到期/开始前提醒（每小时 Job；按对象+用户+档位去重）。
+// 说明：提醒读取各业务模块的到期表，仅写通知中心，不反向修改业务状态。
+func (s *Service) RunReminders(ctx context.Context) error {
+	if err := s.remindMembership(ctx); err != nil {
+		slog.Warn("notice 会员到期提醒失败", "err", err)
+	}
+	if err := s.remindCubePlans(ctx); err != nil {
+		slog.Warn("notice 猫立方到期提醒失败", "err", err)
+	}
+	if err := s.remindCircles(ctx); err != nil {
+		slog.Warn("notice 圈子到期提醒失败", "err", err)
+	}
+	if err := s.remindDemands(ctx); err != nil {
+		slog.Warn("notice 需求到期提醒失败", "err", err)
+	}
+	if err := s.remindSessions(ctx); err != nil {
+		slog.Warn("notice 活动会议提醒失败", "err", err)
+	}
+	return nil
+}
+
+func (s *Service) remindMembership(ctx context.Context) error {
+	rows, err := s.pool.Query(ctx, `
+		SELECT user_id, expires_at FROM mbr_member
+		WHERE status=1 AND expires_at > now() AND expires_at <= now() + interval '7 days'
+		ORDER BY expires_at LIMIT 500`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var uid int64
+		var at time.Time
+		if rows.Scan(&uid, &at) != nil {
+			continue
+		}
+		days := daysLeft(at)
+		bucket := "7d"
+		if days <= 1 {
+			bucket = "1d"
+		}
+		_ = s.sendReminder(ctx, "membership", uid, uid, bucket, "membership.MemberExpiring.v1", map[string]any{
+			"user_id": strconv.FormatInt(uid, 10), "expires_at": at.Format("2006-01-02"), "days": strconv.Itoa(days),
+		})
+	}
+	return rows.Err()
+}
+
+func (s *Service) remindCubePlans(ctx context.Context) error {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, name, leader_id, plan_expire_at FROM cub_cube
+		WHERE status=0 AND plan_level > 1 AND plan_expire_at > now() AND plan_expire_at <= now() + interval '7 days'
+		ORDER BY plan_expire_at LIMIT 500`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, leaderID int64
+		var name string
+		var at time.Time
+		if rows.Scan(&id, &name, &leaderID, &at) != nil {
+			continue
+		}
+		days := daysLeft(at)
+		bucket := "7d"
+		if days <= 1 {
+			bucket = "1d"
+		}
+		_ = s.sendReminder(ctx, "cube_plan", id, leaderID, bucket, "cube.PlanExpiring.v1", map[string]any{
+			"leader_id": strconv.FormatInt(leaderID, 10), "name": name,
+			"expires_at": at.Format("2006-01-02"), "days": strconv.Itoa(days),
+		})
+	}
+	return rows.Err()
+}
+
+func (s *Service) remindCircles(ctx context.Context) error {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, name, owner_user_id, end_at FROM cir_circle
+		WHERE status=0 AND type=2 AND end_at > now() AND end_at <= now() + interval '7 days'
+		ORDER BY end_at LIMIT 500`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, ownerID int64
+		var name string
+		var at time.Time
+		if rows.Scan(&id, &name, &ownerID, &at) != nil {
+			continue
+		}
+		days := daysLeft(at)
+		_ = s.sendReminder(ctx, "circle", id, ownerID, "7d", "circle.EndingSoon.v1", map[string]any{
+			"owner_id": strconv.FormatInt(ownerID, 10), "name": name,
+			"expires_at": at.Format("2006-01-02"), "days": strconv.Itoa(days),
+		})
+	}
+	return rows.Err()
+}
+
+func (s *Service) remindDemands(ctx context.Context) error {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, author_id, title, expire_at FROM cir_demand
+		WHERE status=0 AND expire_at > now() AND expire_at <= now() + interval '3 days'
+		ORDER BY expire_at LIMIT 500`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, authorID int64
+		var title string
+		var at time.Time
+		if rows.Scan(&id, &authorID, &title, &at) != nil {
+			continue
+		}
+		_ = s.sendReminder(ctx, "demand", id, authorID, "3d", "circle.DemandExpiringSoon.v1", map[string]any{
+			"author_id": strconv.FormatInt(authorID, 10), "title": title,
+			"expires_at": at.Format("2006-01-02"), "days": strconv.Itoa(daysLeft(at)),
+		})
+	}
+	return rows.Err()
+}
+
+func (s *Service) remindSessions(ctx context.Context) error {
+	rows, err := s.pool.Query(ctx, `
+		SELECT m.item_id, i.title, m.start_at, su.user_id
+		FROM cnt_meeting m JOIN cnt_item i ON i.id=m.item_id
+		JOIN cnt_signup su ON su.item_id=m.item_id AND su.status=1
+		WHERE i.status=1 AND m.start_at > now() AND m.start_at <= now() + interval '1 day'
+		UNION ALL
+		SELECT e.item_id, i.title, e.start_at, su.user_id
+		FROM cnt_event e JOIN cnt_item i ON i.id=e.item_id
+		JOIN cnt_signup su ON su.item_id=e.item_id AND su.status=1
+		WHERE i.status=1 AND e.start_at > now() AND e.start_at <= now() + interval '1 day'
+		LIMIT 1000`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, uid int64
+		var title string
+		var at time.Time
+		if rows.Scan(&id, &title, &at, &uid) != nil {
+			continue
+		}
+		_ = s.sendReminder(ctx, "session", id, uid, "1d", "content.SessionStartingSoon.v1", map[string]any{
+			"user_id": strconv.FormatInt(uid, 10), "title": title, "starts_at": at.Format("2006-01-02 15:04"),
+		})
+	}
+	return rows.Err()
+}
+
+func (s *Service) sendReminder(ctx context.Context, kind string, refID, userID int64, bucket, code string, payload map[string]any) error {
+	var exists int
+	_ = s.pool.QueryRow(ctx, `SELECT 1 FROM ntc_reminder_log WHERE kind=$1 AND ref_id=$2 AND user_id=$3 AND bucket=$4`,
+		kind, refID, userID, bucket).Scan(&exists)
+	if exists == 1 {
+		return nil
+	}
+	tpl, ok := s.template(ctx, code)
+	if !ok {
+		return nil
+	}
+	n := infra.Notice{
+		ID: int64(ids.New()), UserID: userID, TemplateCode: code,
+		Title: domain.Render(tpl.TitleTpl, payload), Content: domain.Render(tpl.ContentTpl, payload),
+		Ref: kind + ":" + strconv.FormatInt(refID, 10), Channel: domain.ChannelInApp,
+	}
+	if err := s.repo.InsertNotice(ctx, s.pool, n); err != nil {
+		return err
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO ntc_reminder_log (kind,ref_id,user_id,bucket) VALUES ($1,$2,$3,$4)
+		ON CONFLICT DO NOTHING`, kind, refID, userID, bucket)
+	return err
+}
+
+func daysLeft(at time.Time) int {
+	d := int(time.Until(at).Hours()/24) + 1
+	if d < 1 {
+		d = 1
+	}
+	return d
 }
 
 // sendSubscribe 发送微信订阅消息；模板未配置/无 openid/上游失败均返回 false 由调用方回退站内信。

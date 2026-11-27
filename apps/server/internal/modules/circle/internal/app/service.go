@@ -963,7 +963,28 @@ func (s *Service) PublishFeed(ctx context.Context, circleID, userID int64, text 
 	}
 	imgs, _ := json.Marshal(imageFileIDs)
 	id := int64(ids.New())
-	if err := s.repo.CreateFeed(ctx, s.pool, id, circleID, userID, text, imgs, announcement); err != nil {
+	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
+		if err := s.repo.CreateFeed(ctx, tx, id, circleID, userID, text, imgs, announcement); err != nil {
+			return err
+		}
+		members, err := s.repo.ListMembers(ctx, circleID)
+		if err != nil {
+			return err
+		}
+		title := truncateRunes(strings.TrimSpace(text), 80)
+		for _, uid := range members {
+			if uid == userID {
+				continue
+			}
+			if err := s.publish(ctx, tx, contract.NewFeedPublished(ids.New().String(), contract.FeedPayload{
+				CircleID: circleID, FeedID: id, AuthorID: userID, UserID: uid,
+				CircleName: c.Name, Title: title, Announce: announcement,
+			})); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
 		return 0, err
 	}
 	return id, nil

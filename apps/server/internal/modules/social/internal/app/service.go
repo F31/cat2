@@ -67,8 +67,15 @@ func (s *Service) Follow(ctx context.Context, followerID int64, target string) e
 		return err
 	}
 	return s.emit(ctx, contract.NewFollowed(ids.New().String(), contract.FollowPayload{
-		FollowerID: followerID, TargetType: ref.Type, TargetID: ref.ID,
+		FollowerID: followerID, FolloweeID: followeeID(ref), TargetType: ref.Type, TargetID: ref.ID,
 	}))
+}
+
+func followeeID(ref domain.Ref) int64 {
+	if ref.Type == "user" {
+		return ref.ID
+	}
+	return 0
 }
 
 // Unfollow 取关（幂等）。

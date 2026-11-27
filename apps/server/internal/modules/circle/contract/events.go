@@ -19,6 +19,7 @@ const (
 	EventJoinRejected    = "circle.JoinRejected.v1"
 	EventDemandPublished = "circle.DemandPublished.v1"
 	EventDemandExpired   = "circle.DemandExpired.v1"
+	EventFeedPublished   = "circle.FeedPublished.v1"
 )
 
 // CirclePayload 圈子事件载荷。
@@ -54,6 +55,17 @@ type DemandPayload struct {
 	Scope    int16  `json:"scope,omitempty"`
 }
 
+// FeedPayload 圈内动态/公告事件载荷（按成员逐条发送站内信）。
+type FeedPayload struct {
+	CircleID   int64  `json:"circle_id,string"`
+	FeedID     int64  `json:"feed_id,string"`
+	AuthorID   int64  `json:"author_id,string"`
+	UserID     int64  `json:"user_id,string"`
+	CircleName string `json:"circle_name,omitempty"`
+	Title      string `json:"title,omitempty"`
+	Announce   bool   `json:"announce"`
+}
+
 func newEvent(id, topic string, p any) eventbus.Event {
 	payload, _ := json.Marshal(p)
 	return eventbus.Event{ID: id, Topic: topic, OccurredAt: time.Now().UTC(), SpaceID: 1, Payload: payload}
@@ -85,4 +97,7 @@ func NewDemandPublished(id string, p DemandPayload) eventbus.Event {
 }
 func NewDemandExpired(id string, p DemandPayload) eventbus.Event {
 	return newEvent(id, EventDemandExpired, p)
+}
+func NewFeedPublished(id string, p FeedPayload) eventbus.Event {
+	return newEvent(id, EventFeedPublished, p)
 }

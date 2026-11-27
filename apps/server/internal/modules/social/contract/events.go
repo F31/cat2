@@ -18,6 +18,7 @@ const (
 // FollowPayload 关注/取关载荷。
 type FollowPayload struct {
 	FollowerID int64  `json:"follower_id,string"`
+	FolloweeID int64  `json:"followee_id,string,omitempty"` // 被关注用户（仅 target_type=user 时）
 	TargetType string `json:"target_type"`
 	TargetID   int64  `json:"target_id,string"`
 }

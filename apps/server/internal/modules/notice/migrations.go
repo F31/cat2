@@ -62,4 +62,14 @@ CREATE TABLE IF NOT EXISTS ntc_preference (
 	updated_at timestamptz NOT NULL DEFAULT now(),
 	PRIMARY KEY (user_id, template_code)
 );
+
+-- 定时提醒去重：同一业务对象/用户/提醒档位只发一次。
+CREATE TABLE IF NOT EXISTS ntc_reminder_log (
+	kind varchar(32) NOT NULL,
+	ref_id bigint NOT NULL,
+	user_id bigint NOT NULL,
+	bucket varchar(16) NOT NULL,
+	sent_at timestamptz NOT NULL DEFAULT now(),
+	PRIMARY KEY (kind, ref_id, user_id, bucket)
+);
 `

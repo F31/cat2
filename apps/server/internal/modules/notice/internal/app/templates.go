@@ -26,6 +26,7 @@ var Templates = []domain.Template{
 	{Code: "trust.AccountRestricted.v1", Module: "trust", EventCode: "trust.AccountRestricted.v1", TitleTpl: "账号限制通知", ContentTpl: "你的账号被限制 {days} 天：{reason}。", Channels: []string{"inapp", "subscribe", "sms"}, ReceiverRule: "payload.user_id", Closeable: false},
 	// social
 	{Code: "social.FolloweePublished.v1", Module: "social", EventCode: "social.FolloweePublished.v1", TitleTpl: "关注的人发布了新内容", ContentTpl: "「{title}」刚刚发布。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.user_id", Closeable: true},
+	{Code: "social.Followed.v1", Module: "social", EventCode: "social.Followed.v1", TitleTpl: "有人关注了你", ContentTpl: "有新的用户关注了你，去名片看看。", Channels: []string{"inapp"}, ReceiverRule: "payload.followee_id", Closeable: true},
 	// trade
 	{Code: "trade.OrderCreated.v1", Module: "trade", EventCode: "trade.OrderCreated.v1", TitleTpl: "订单已创建", ContentTpl: "订单金额 {amount_fen} 分，请尽快完成支付。", Channels: []string{"inapp"}, ReceiverRule: "payload.buyer_id", Closeable: false},
 	{Code: "trade.OrderPaid.v1", Module: "trade", EventCode: "trade.OrderPaid.v1", TitleTpl: "支付成功", ContentTpl: "订单已支付成功。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.buyer_id", Closeable: false},
@@ -38,7 +39,7 @@ var Templates = []domain.Template{
 	{Code: "membership.MemberExpired.v1", Module: "membership", EventCode: "membership.MemberExpired.v1", TitleTpl: "会员已到期", ContentTpl: "会员已到期，续费继续享受权益。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.user_id", Closeable: false},
 	{Code: "membership.SubAccountChanged.v1", Module: "membership", EventCode: "membership.SubAccountChanged.v1", TitleTpl: "子账号变更", ContentTpl: "企业版子账号发生变更（{action}）。", Channels: []string{"inapp"}, ReceiverRule: "payload.sub_user_id", Closeable: true},
 	// msg
-	{Code: "msg.MessageSent.v1", Module: "msg", EventCode: "msg.MessageSent.v1", TitleTpl: "新消息", ContentTpl: "{sender_name} 给你发来新消息：{content}", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.receiver_id", Closeable: true},
+	{Code: "msg.MessageSent.v1", Module: "msg", EventCode: "msg.MessageSent.v1", TitleTpl: "新消息", ContentTpl: "{sender_name} 给你发来新消息：{content}", Channels: []string{"subscribe"}, ReceiverRule: "payload.receiver_id", Closeable: false},
 	// cube
 	{Code: "cube.CubeCreated.v1", Module: "cube", EventCode: "cube.CubeCreated.v1", TitleTpl: "猫立方已创建", ContentTpl: "「{name}」已创建，邀请伙伴加入吧。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.leader_id", Closeable: true},
 	{Code: "cube.MemberJoined.v1", Module: "cube", EventCode: "cube.MemberJoined.v1", TitleTpl: "新成员加入", ContentTpl: "有新成员加入你的猫立方。", Channels: []string{"inapp"}, ReceiverRule: "payload.operator_id", Closeable: true},
@@ -53,7 +54,7 @@ var Templates = []domain.Template{
 	{Code: "cube.ReportRejected.v1", Module: "cube", EventCode: "cube.ReportRejected.v1", TitleTpl: "报备被驳回", ContentTpl: "报备被驳回：{reason}。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.user_id", Closeable: true},
 	// circle
 	{Code: "circle.CircleCreated.v1", Module: "circle", EventCode: "circle.CircleCreated.v1", TitleTpl: "圈子已创建", ContentTpl: "「{name}」已创建，邀请成员加入吧。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.owner_id", Closeable: true},
-	{Code: "circle.CircleEnded.v1", Module: "circle", EventCode: "circle.CircleEnded.v1", TitleTpl: "圈子已到期", ContentTpl: "「{name}」已到期转为只读，可转常设。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.owner_id", Closeable: false},
+	{Code: "circle.CircleEnded.v1", Module: "circle", EventCode: "circle.CircleEnded.v1", TitleTpl: "圈子已到期", ContentTpl: "「{name}」已到期转为只读，可转常设。", Channels: []string{"inapp"}, ReceiverRule: "payload.owner_id", Closeable: true},
 	{Code: "circle.CircleDissolved.v1", Module: "circle", EventCode: "circle.CircleDissolved.v1", TitleTpl: "圈子已解散", ContentTpl: "「{name}」已解散。", Channels: []string{"inapp"}, ReceiverRule: "payload.user_id", Closeable: false},
 	{Code: "circle.MemberJoined.v1", Module: "circle", EventCode: "circle.MemberJoined.v1", TitleTpl: "新成员加入圈子", ContentTpl: "有新成员加入圈子。", Channels: []string{"inapp"}, ReceiverRule: "payload.user_id", Closeable: true},
 	{Code: "circle.JoinApplied.v1", Module: "circle", EventCode: "circle.JoinApplied.v1", TitleTpl: "新的入圈申请", ContentTpl: "有人申请加入「{name}」，请及时审核。", Channels: []string{"inapp"}, ReceiverRule: "payload.owner_id", Closeable: true},
@@ -61,4 +62,10 @@ var Templates = []domain.Template{
 	{Code: "circle.JoinRejected.v1", Module: "circle", EventCode: "circle.JoinRejected.v1", TitleTpl: "入圈申请未通过", ContentTpl: "「{name}」的入圈申请未通过：{reason}。", Channels: []string{"inapp"}, ReceiverRule: "payload.user_id", Closeable: false},
 	{Code: "circle.DemandPublished.v1", Module: "circle", EventCode: "circle.DemandPublished.v1", TitleTpl: "圈内新需求", ContentTpl: "圈内发布了新需求「{title}」。", Channels: []string{"inapp"}, ReceiverRule: "payload.author_id", MergeRule: domain.MergeSameCircleDay, Closeable: true},
 	{Code: "circle.DemandExpired.v1", Module: "circle", EventCode: "circle.DemandExpired.v1", TitleTpl: "需求已过期", ContentTpl: "你的需求「{title}」已过期，可一键续期。", Channels: []string{"inapp"}, ReceiverRule: "payload.author_id", Closeable: true},
+	{Code: "circle.FeedPublished.v1", Module: "circle", EventCode: "circle.FeedPublished.v1", TitleTpl: "圈内新动态", ContentTpl: "「{circle_name}」有新动态：{title}", Channels: []string{"inapp"}, ReceiverRule: "payload.user_id", Closeable: true},
+	{Code: "membership.MemberExpiring.v1", Module: "membership", EventCode: "membership.MemberExpiring.v1", TitleTpl: "会员即将到期", ContentTpl: "你的会员将于 {expires_at} 到期（剩余 {days} 天），请及时续费。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.user_id", Closeable: false},
+	{Code: "cube.PlanExpiring.v1", Module: "cube", EventCode: "cube.PlanExpiring.v1", TitleTpl: "猫立方订阅即将到期", ContentTpl: "「{name}」的订阅将于 {expires_at} 到期（剩余 {days} 天）。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.leader_id", Closeable: false},
+	{Code: "circle.EndingSoon.v1", Module: "circle", EventCode: "circle.EndingSoon.v1", TitleTpl: "临时圈即将到期", ContentTpl: "「{name}」将于 {expires_at} 到期（剩余 {days} 天），到期后转为只读。", Channels: []string{"inapp"}, ReceiverRule: "payload.owner_id", Closeable: true},
+	{Code: "circle.DemandExpiringSoon.v1", Module: "circle", EventCode: "circle.DemandExpiringSoon.v1", TitleTpl: "圈内需求即将过期", ContentTpl: "你的需求「{title}」将于 {expires_at} 过期（剩余 {days} 天）。", Channels: []string{"inapp"}, ReceiverRule: "payload.author_id", Closeable: true},
+	{Code: "content.SessionStartingSoon.v1", Module: "content", EventCode: "content.SessionStartingSoon.v1", TitleTpl: "活动/会议即将开始", ContentTpl: "你报名的「{title}」将于 {starts_at} 开始。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.user_id", Closeable: true},
 }

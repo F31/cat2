@@ -112,6 +112,7 @@ func (m *Module) Register(r *module.Registry) error {
 	r.Jobs = append(r.Jobs,
 		module.JobDef{Name: "notice.seed_templates", Interval: 10 * time.Minute, Run: m.svc.Register},
 		module.JobDef{Name: "notice.digest", Interval: time.Minute, Run: m.svc.RunDigest},
+		module.JobDef{Name: "notice.reminders", Interval: time.Hour, Run: m.svc.RunReminders},
 	)
 	r.AuditPoints = append(r.AuditPoints,
 		audit.Point{Action: "notice:announcement:broadcast", Path: "/api/admin/v1/notices/broadcast", Required: true, LogFailed: true, Module: "notice"},
