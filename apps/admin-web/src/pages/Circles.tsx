@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, Card, Col, Descriptions, Drawer, Input, InputNumber, Modal, Row, Select, Space, Statistic, Table, Tabs, Tag, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { adminApi, type AdminCircle } from '../api/admin'
+import { useServerTable } from '../hooks/useServerTable'
 import DataTable from '../components/DataTable'
 
 const STATUS: Record<number, { text: string; color: string }> = {
@@ -25,14 +26,28 @@ const fmt = (v?: number) => {
 
 // 广场 → 圈子管理：列表/批量处置 + 详情（成员/动态/需求/挂载）+ 内容处置。
 export default function Circles() {
-  const [rows, setRows] = useState<AdminCircle[]>([])
-  const [loading, setLoading] = useState(false)
   const [q, setQ] = useState('')
   const [status, setStatus] = useState<number | undefined>()
+  const [stats, setStats] = useState<Awaited<ReturnType<typeof adminApi.circleStats>> | null>(null)
+  const [ownerInfo, setOwnerInfo] = useState<Record<string, { name: string; phone: string }>>({})
+  const { rows, loading, error, reload } = useServerTable<AdminCircle>(async () => {
+    const [res, st] = await Promise.all([adminApi.circles(q, status), adminApi.circleStats(30)])
+    const items = res.items ?? []
+    setStats(st)
+    setSelected([])
+    const ids = Array.from(new Set(items.map((c) => c.owner_user_id).filter(Boolean) as string[]))
+    const brief = ids.length ? await adminApi.usersBrief(ids).catch(() => ({ items: [] })) : { items: [] }
+    const byId = new Map(brief.items.map((u) => [u.id, u]))
+    const entries = ids.map((id) => {
+      const u = byId.get(id)
+      return [id, u ? { name: u.real_name || u.nickname || id, phone: u.phone_masked || '未绑定' } : { name: id, phone: '—' }] as const
+    })
+    setOwnerInfo(Object.fromEntries(entries))
+    return { items }
+  }, [q, status])
   const [selected, setSelected] = useState<string[]>([])
   const [action, setAction] = useState<Action | null>(null)
   const [reason, setReason] = useState('')
-  const [stats, setStats] = useState<Awaited<ReturnType<typeof adminApi.circleStats>> | null>(null)
   const [detail, setDetail] = useState<Awaited<ReturnType<typeof adminApi.circleDetail>> | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [removeTarget, setRemoveTarget] = useState<{ kind: 'demands' | 'feeds' | 'mounts'; id: string; label: string } | null>(null)
@@ -40,36 +55,12 @@ export default function Circles() {
   const [ruleOpen, setRuleOpen] = useState(false)
   const [ruleSaving, setRuleSaving] = useState(false)
   const [rule, setRule] = useState({ need: 40, industry: 25, region: 20, identity: 15 })
-  const [ownerInfo, setOwnerInfo] = useState<Record<string, { name: string; phone: string }>>({})
   const [regions, setRegions] = useState<Array<{ code: string; label: string }>>([])
   const [mountTitles, setMountTitles] = useState<Record<string, string>>({})
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    try {
-      const [res, st] = await Promise.all([adminApi.circles(q, status), adminApi.circleStats(30)])
-      const items = res.items ?? []
-      setRows(items)
-      setStats(st)
-      setSelected([])
-      const ids = Array.from(new Set(items.map((c) => c.owner_user_id).filter(Boolean) as string[]))
-      const brief = ids.length ? await adminApi.usersBrief(ids).catch(() => ({ items: [] })) : { items: [] }
-      const byId = new Map(brief.items.map((u) => [u.id, u]))
-      const entries = ids.map((id) => {
-        const u = byId.get(id)
-        return [id, u ? { name: u.real_name || u.nickname || id, phone: u.phone_masked || '未绑定' } : { name: id, phone: '—' }] as const
-      })
-      setOwnerInfo(Object.fromEntries(entries))
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : '加载失败')
-    } finally {
-      setLoading(false)
-    }
-  }, [q, status])
-
   useEffect(() => {
-    void load()
-  }, [load])
+    if (error) message.error(error.message || '加载失败')
+  }, [error])
 
   useEffect(() => {
     void adminApi
@@ -111,7 +102,7 @@ export default function Circles() {
       }
       setAction(null)
       setReason('')
-      void load()
+      void reload()
     } catch (e) {
       message.error(e instanceof Error ? e.message : '操作失败')
     }
@@ -160,7 +151,7 @@ export default function Circles() {
       setRemoveTarget(null)
       setRemoveReason('')
       await openDetail(detail.circle.id)
-      void load()
+      void reload()
     } catch (e) {
       message.error(e instanceof Error ? e.message : '删除失败')
     }
@@ -252,7 +243,7 @@ export default function Circles() {
           onChange={setStatus}
           options={Object.entries(STATUS).map(([v, s]) => ({ value: Number(v), label: s.text }))}
         />
-        <Button onClick={() => void load()}>刷新</Button>
+        <Button onClick={() => void reload()}>刷新</Button>
         <Button type="primary" onClick={() => void openRules()}>匹配规则配置</Button>
         <Button danger disabled={selected.length === 0} onClick={() => setAction('ban')}>批量封禁</Button>
         <Button disabled={selected.length === 0} onClick={() => setAction('archive')}>批量归档</Button>
