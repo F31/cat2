@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 
+	"catcube/internal/kernel/adminauth"
+	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -80,10 +82,10 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/cards/me/share", Handler: m.auth(m.handleShare)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cards/{ref}", Handler: m.handlePublicCard},
 		// 后台：画像字段模板（字段池 + 各主体类型渲染结果；p4 §8.1）
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/profile-templates", Handler: m.auth(m.handleAdminTemplates), Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/profile-templates", Handler: m.handleAdminTemplates, Admin: true, Perm: "content:moderation:decide"},
 		// 后台：组织名片维护（运营管理 → 组织管理）
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/users/{id}/card", Handler: m.auth(m.handleAdminCard), Admin: true, Perm: "governance:user:read"},
-		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/users/{id}/card", Handler: m.auth(m.handleAdminPutCard), Admin: true, Perm: "governance:user:restrict"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/users/{id}/card", Handler: m.handleAdminCard, Admin: true, Perm: "governance:user:read"},
+		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/users/{id}/card", Handler: m.handleAdminPutCard, Admin: true, Perm: "governance:user:restrict"},
 	)
 	r.AuditPoints = append(r.AuditPoints,
 		audit.Point{Action: "profile:identity:modify:denied", Path: "/api/mp/v1/cards/me", Required: true, LogFailed: true, Module: "profile"},
@@ -388,6 +390,9 @@ func userIDFrom(ctx context.Context) int64 {
 	if v, ok := ctx.Value(ctxUserID{}).(int64); ok {
 		return v
 	}
+	if v, ok := adminauth.UserIDFrom(ctx); ok {
+		return v
+	}
 	return 0
 }
 
@@ -451,9 +456,7 @@ func httpStatus(code int) int {
 }
 
 func writeErr(w http.ResponseWriter, code int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(httpStatus(code))
-	_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": message})
+	apperr.Write(w, apperr.New(httpStatus(code), code, message))
 }
 
 var (
