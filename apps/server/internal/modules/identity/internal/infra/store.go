@@ -329,3 +329,24 @@ func (s *Store) LogDeactivation(ctx context.Context, tx db.Tx, userID int64, rea
 		userID, reason)
 	return err
 }
+
+func (s *Store) AdminRole(ctx context.Context, userID int64) (int16, error) {
+	var role int16
+	err := s.pool.QueryRow(ctx, `SELECT admin_role FROM idn_user WHERE id=$1`, userID).Scan(&role)
+	return role, err
+}
+
+func (s *Store) SetAdminRole(ctx context.Context, userID int64, role int16) error {
+	_, err := s.pool.Exec(ctx, `UPDATE idn_user SET admin_role=$2, authz_ver=authz_ver+1, updated_at=now() WHERE id=$1`, userID, role)
+	return err
+}
+
+func (s *Store) BumpAuthz(ctx context.Context, userID int64) error {
+	_, err := s.pool.Exec(ctx, `UPDATE idn_user SET authz_ver=authz_ver+1, updated_at=now() WHERE id=$1`, userID)
+	return err
+}
+
+func (s *Store) MarkRealname(ctx context.Context, userID int64, status int16) error {
+	_, err := s.pool.Exec(ctx, `UPDATE idn_user SET realname_status=$2, updated_at=now() WHERE id=$1`, userID, status)
+	return err
+}

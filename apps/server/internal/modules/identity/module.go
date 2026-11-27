@@ -150,8 +150,7 @@ func (m *Module) Migrations() string { return migrations }
 
 // IsAdmin 是否平台管理员。
 func (m *Module) IsAdmin(ctx context.Context, userID int64) (bool, error) {
-	var role int16
-	err := m.deps.Pool.QueryRow(ctx, `SELECT admin_role FROM idn_user WHERE id=$1`, userID).Scan(&role)
+	role, err := infra.NewStore(m.deps.Pool).AdminRole(ctx, userID)
 	if err != nil {
 		return false, nil
 	}
@@ -189,8 +188,7 @@ func (m *Module) GrantAdmin(ctx context.Context, userID int64, admin bool) error
 	if admin {
 		r = 1
 	}
-	_, err := m.deps.Pool.Exec(ctx, `UPDATE idn_user SET admin_role=$2, authz_ver=authz_ver+1, updated_at=now() WHERE id=$1`, userID, r)
-	return err
+	return infra.NewStore(m.deps.Pool).SetAdminRole(ctx, userID, int16(r))
 }
 
 // AdminSearchUsers 后台用户检索（手机号经盲索引精确匹配）。
@@ -321,16 +319,12 @@ func (m *Module) OpenID(ctx context.Context, userID int64) (string, error) {
 
 // AuthzBump 权限变更递增授权版本（消除令牌陈旧窗口）。
 func (m *Module) AuthzBump(ctx context.Context, userID int64) error {
-	_, err := m.deps.Pool.Exec(ctx,
-		`UPDATE idn_user SET authz_ver=authz_ver+1, updated_at=now() WHERE id=$1`, userID)
-	return err
+	return infra.NewStore(m.deps.Pool).BumpAuthz(ctx, userID)
 }
 
 // MarkRealname 回写实名核验结果（verify 经此，不读 idn_user）。
 func (m *Module) MarkRealname(ctx context.Context, userID int64, status int16) error {
-	_, err := m.deps.Pool.Exec(ctx,
-		`UPDATE idn_user SET realname_status=$2, updated_at=now() WHERE id=$1`, userID, status)
-	return err
+	return infra.NewStore(m.deps.Pool).MarkRealname(ctx, userID, status)
 }
 
 // Deactivate 注销：匿名化本模块数据并发布事件（其他模块订阅后各自处理）。
