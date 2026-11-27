@@ -687,6 +687,25 @@ func (s *Store) MarkDemandTransferred(ctx context.Context, demandID int64, ref s
 	return err
 }
 
+func (s *Store) RemoveContent(ctx context.Context, table string, id, circleID int64) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE `+table+` SET status=2 WHERE id=$1 AND circle_id=$2`, id, circleID)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+func (s *Store) DecFeedCount(ctx context.Context, circleID int64) error {
+	_, err := s.pool.Exec(ctx, `UPDATE cir_circle SET feed_count=GREATEST(feed_count-1,0) WHERE id=$1`, circleID)
+	return err
+}
+
+func (s *Store) CircleStatus(ctx context.Context, id int64) (int16, error) {
+	var st int16
+	err := s.pool.QueryRow(ctx, `SELECT status FROM cir_circle WHERE id=$1`, id).Scan(&st)
+	return st, err
+}
+
 type TrendPoint struct {
 	Date  string
 	Count int

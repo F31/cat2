@@ -643,13 +643,13 @@ func (m *Module) removeCircleContent(w http.ResponseWriter, req *http.Request, p
 		writeErr(w, codeParamInvalid, "必须填写原因")
 		return
 	}
-	tag, err := m.deps.Pool.Exec(req.Context(), `UPDATE `+table+` SET status=2 WHERE id=$1 AND circle_id=$2`, itemID, circleID)
-	if err != nil || tag.RowsAffected() == 0 {
+	ok, err := infra.NewStore(m.deps.Pool).RemoveContent(req.Context(), table, itemID, circleID)
+	if err != nil || !ok {
 		writeErr(w, 140001, "内容不存在")
 		return
 	}
 	if table == "cir_feed" {
-		_, _ = m.deps.Pool.Exec(req.Context(), `UPDATE cir_circle SET feed_count=GREATEST(feed_count-1,0) WHERE id=$1`, circleID)
+		_ = infra.NewStore(m.deps.Pool).DecFeedCount(req.Context(), circleID)
 	}
 	if m.deps.Audit != nil {
 		_ = m.deps.Audit.Record(req.Context(), nil, audit.Entry{
@@ -818,8 +818,8 @@ func (m *Module) handleAdminDissolve(w http.ResponseWriter, req *http.Request) {
 		writeErr(w, 1, "参数错误（必须给原因）")
 		return
 	}
-	var before int16
-	if err := m.deps.Pool.QueryRow(req.Context(), `SELECT status FROM cir_circle WHERE id=$1`, id).Scan(&before); err != nil {
+	before, err := infra.NewStore(m.deps.Pool).CircleStatus(req.Context(), id)
+	if err != nil {
 		writeErr(w, 4, "圈子不存在")
 		return
 	}
