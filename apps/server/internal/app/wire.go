@@ -869,6 +869,7 @@ func requireAdmin(id idcontract.Facade, rbacStore *rbac.Store, settingsReg *sett
 		super, _ := rbacStore.IsSuper(req.Context(), uid)
 		codes, subtree, _ := rbacStore.RegionScope(req.Context(), uid)
 		ctx := adminauth.WithScope(req.Context(), adminauth.Scope{Codes: codes, Subtree: subtree, Restricted: !super})
+		ctx = adminauth.WithUserID(ctx, uid)
 		next(w, req.WithContext(context.WithValue(ctx, adminCtxKey{}, uid)))
 	}
 }

@@ -44,6 +44,17 @@ func (s Scope) Allowed(region string) bool {
 
 type scopeKey struct{}
 
+type userIDKey struct{}
+
+func WithUserID(ctx context.Context, uid int64) context.Context {
+	return context.WithValue(ctx, userIDKey{}, uid)
+}
+
+func UserIDFrom(ctx context.Context) (int64, bool) {
+	uid, ok := ctx.Value(userIDKey{}).(int64)
+	return uid, ok
+}
+
 func WithScope(ctx context.Context, s Scope) context.Context {
 	return context.WithValue(ctx, scopeKey{}, s)
 }

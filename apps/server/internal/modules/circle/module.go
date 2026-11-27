@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"catcube/internal/kernel/adminauth"
 	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
@@ -97,14 +98,14 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/{id}/applications/{uid}/decide", Handler: m.auth(m.handleDecideApplication)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/circles/{id}/feeds", Handler: m.auth(m.handleListFeeds)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/{id}/dissolve", Handler: m.auth(m.handleDissolve)},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/circles", Handler: m.auth(m.handleAdminList), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/circles/stats", Handler: m.auth(m.handleAdminStats), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/circles/{id}", Handler: m.auth(m.handleAdminDetail), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/circles/{id}/demands/{did}/remove", Handler: m.auth(m.handleAdminRemoveDemand), Admin: true, Perm: rbac.PermModeration},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/circles/{id}/feeds/{fid}/remove", Handler: m.auth(m.handleAdminRemoveFeed), Admin: true, Perm: rbac.PermModeration},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/circles/{id}/mounts/{mid}/remove", Handler: m.auth(m.handleAdminRemoveMount), Admin: true, Perm: rbac.PermModeration},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/circles/{id}/dissolve", Handler: m.auth(m.handleAdminDissolve), Admin: true, Perm: rbac.PermModeration},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/circles/batch", Handler: m.auth(m.handleBatchStatus), Admin: true, Perm: rbac.PermModeration},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/circles", Handler: m.handleAdminList, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/circles/stats", Handler: m.handleAdminStats, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/circles/{id}", Handler: m.handleAdminDetail, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/circles/{id}/demands/{did}/remove", Handler: m.handleAdminRemoveDemand, Admin: true, Perm: rbac.PermModeration},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/circles/{id}/feeds/{fid}/remove", Handler: m.handleAdminRemoveFeed, Admin: true, Perm: rbac.PermModeration},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/circles/{id}/mounts/{mid}/remove", Handler: m.handleAdminRemoveMount, Admin: true, Perm: rbac.PermModeration},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/circles/{id}/dissolve", Handler: m.handleAdminDissolve, Admin: true, Perm: rbac.PermModeration},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/circles/batch", Handler: m.handleBatchStatus, Admin: true, Perm: rbac.PermModeration},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/{id}/convert", Handler: m.auth(m.handleConvert)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/{id}/demands", Handler: m.auth(m.handlePublishDemand)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/circles/{id}/demands", Handler: m.auth(m.handleListDemands)},
@@ -1077,6 +1078,9 @@ type ctxUserID struct{}
 
 func userIDFrom(ctx context.Context) int64 {
 	if v, ok := ctx.Value(ctxUserID{}).(int64); ok {
+		return v
+	}
+	if v, ok := adminauth.UserIDFrom(ctx); ok {
 		return v
 	}
 	return 0
