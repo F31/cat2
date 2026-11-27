@@ -42,6 +42,9 @@ type Module struct {
 	// urlLimit 防止单账号批量枚举文件 ID 取签名 URL；窗口内计数。
 	urlMu    sync.Mutex
 	urlLimit map[int64]*urlWindow
+	// uploadLimit 防止单账号刷上传；窗口内计数。
+	uploadMu    sync.Mutex
+	uploadLimit map[int64]*urlWindow
 }
 
 type urlWindow struct {
@@ -51,7 +54,8 @@ type urlWindow struct {
 
 // New 构造媒体模块；authUser 由装配根注入，避免共享层直接依赖高阶 identity 模块。
 func New(pool *db.Pool, storage ports.Storage, authUser func(ctx context.Context, token string) (int64, error), signKey []byte) *Module {
-	return &Module{pool: pool, storage: storage, authUser: authUser, signKey: signKey, urlLimit: make(map[int64]*urlWindow)}
+	return &Module{pool: pool, storage: storage, authUser: authUser, signKey: signKey,
+		urlLimit: make(map[int64]*urlWindow), uploadLimit: make(map[int64]*urlWindow)}
 }
 
 func (m *Module) Name() string        { return "media" }
@@ -401,6 +405,23 @@ func mediaUserID(req *http.Request) int64 {
 	return v
 }
 
+// allowUpload 单账号每分钟最多 30 次实际文件上传。
+func (m *Module) allowUpload(uid int64) bool {
+	m.uploadMu.Lock()
+	defer m.uploadMu.Unlock()
+	now := time.Now()
+	w := m.uploadLimit[uid]
+	if w == nil || now.Sub(w.start) >= time.Minute {
+		m.uploadLimit[uid] = &urlWindow{start: now, count: 1}
+		return true
+	}
+	if w.count >= 30 {
+		return false
+	}
+	w.count++
+	return true
+}
+
 // allowURL 单账号每分钟最多取 120 个签名 URL，降低批量枚举风险。
 func (m *Module) allowURL(uid int64) bool {
 	m.urlMu.Lock()
@@ -419,6 +440,10 @@ func (m *Module) allowURL(uid int64) bool {
 }
 
 func (m *Module) handleUserUpload(w http.ResponseWriter, req *http.Request) {
+	if !m.allowUpload(mediaUserID(req)) {
+		writeMediaErr(w, http.StatusTooManyRequests, 429, "上传过于频繁")
+		return
+	}
 	if err := req.ParseMultipartForm(maxSizeBytes + (1 << 20)); err != nil {
 		writeMediaErr(w, http.StatusBadRequest, 1, "上传参数错误")
 		return
