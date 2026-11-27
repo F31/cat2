@@ -249,7 +249,7 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 	trustMod := trust.New(trust.Deps{Pool: pool, Moderation: moderationClient, Bus: bus, Auth: authFunc, Audit: auditRec,
 		AlertReviewBacklog: cfg.AlertReviewBacklog, CallbackToken: cfg.ModerationCallbackToken})
 	dictMod := dict.New(pool, authFunc)
-	mediaMod := media.New(pool, storage, authFunc, cfg.BlindKeyBytes())
+	mediaMod := media.New(pool, storage, authFunc, cfg.BlindKeyBytes(), settingsReg)
 	trustMod.SetMediaResolver(func(ctx context.Context, fileID string) (string, error) {
 		id, err := strconv.ParseInt(strings.TrimSpace(fileID), 10, 64)
 		if err != nil || id <= 0 {

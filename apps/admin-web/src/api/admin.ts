@@ -1,5 +1,4 @@
-import type { adminComponents } from '@catcube/api-client'
-import { ApiError, call, type Envelope } from './http'
+import { call } from './http'
 import { ordersApi } from './orders'
 import { mediaApi } from './media'
 import { usersApi } from './users'
@@ -9,7 +8,7 @@ import { circlesApi } from './circles'
 import { cubesApi } from './cubes'
 import { channelsApi } from './channels'
 import { membershipApi } from './membership'
-import { verifyApi, type AdminCert } from './verify'
+import { verifyApi } from './verify'
 import { feedbackApi } from './feedback'
 import { reviewsApi } from './reviews'
 import { rbacApi } from './rbac'
@@ -50,8 +49,6 @@ export type { AdminOrder } from './orders'
 export { ApiError } from './http'
 
 // DTO 由契约生成（contracts/openapi/admin.yaml → make gen），避免前后端漂移。
-type Schemas = adminComponents['schemas']
-type Req<K extends keyof Schemas, F extends keyof Schemas[K]> = Required<Pick<Schemas[K], F>>
 
 export interface AdminProductInput {
   owner_id: string

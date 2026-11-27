@@ -22,15 +22,33 @@ import (
 
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/module"
+	"catcube/internal/kernel/settings"
 	"catcube/internal/ports"
 	"catcube/internal/shared/media/contract"
 	"catcube/pkg/ids"
 )
 
+// 允许的文件类型与大小（PRD 8.9.2）。默认值可由后台「系统设置 → 媒体上传」覆盖。
+const (
+	defaultMaxSizeBytes     = 5 << 20 // 5MB
+	defaultMaxDimension     = 10000
+	defaultMaxPixels        = 40_000_000
+	defaultUploadPerMinute  = 30
+	defaultURLPerMinute     = 120
+	defaultUserURLTTLSecond = 600
+)
+
+const (
+	settingMaxBytes        = "media.upload.max_bytes"
+	settingMaxDimension    = "media.upload.max_dimension"
+	settingMaxPixels       = "media.upload.max_pixels"
+	settingUploadPerMinute = "media.upload.rate_per_minute"
+	settingURLPerMinute    = "media.url.rate_per_minute"
+	settingURLTTLSeconds   = "media.url.ttl_seconds"
+)
+
 // 允许的文件类型与大小（PRD 8.9.2）。
 var allowedMime = map[string]bool{"image/jpeg": true, "image/jpg": true, "image/png": true}
-
-const maxSizeBytes = 5 << 20 // 5MB
 
 // Module media 模块。
 type Module struct {
@@ -45,6 +63,16 @@ type Module struct {
 	// uploadLimit 防止单账号刷上传；窗口内计数。
 	uploadMu    sync.Mutex
 	uploadLimit map[int64]*urlWindow
+	// settings 后台可热更新的上传/访问限制；为 nil 时使用默认值。
+	settings *settings.Registry
+	// configCache 避免签名 URL/上传每次请求都查配置库。
+	configMu    sync.Mutex
+	configCache map[string]cachedInt
+}
+
+type cachedInt struct {
+	value   int64
+	expires time.Time
 }
 
 type urlWindow struct {
@@ -53,20 +81,67 @@ type urlWindow struct {
 }
 
 // New 构造媒体模块；authUser 由装配根注入，避免共享层直接依赖高阶 identity 模块。
-func New(pool *db.Pool, storage ports.Storage, authUser func(ctx context.Context, token string) (int64, error), signKey []byte) *Module {
+func New(pool *db.Pool, storage ports.Storage, authUser func(ctx context.Context, token string) (int64, error), signKey []byte, settingsReg *settings.Registry) *Module {
 	return &Module{pool: pool, storage: storage, authUser: authUser, signKey: signKey,
-		urlLimit: make(map[int64]*urlWindow), uploadLimit: make(map[int64]*urlWindow)}
+		urlLimit: make(map[int64]*urlWindow), uploadLimit: make(map[int64]*urlWindow),
+		settings: settingsReg, configCache: make(map[string]cachedInt)}
 }
 
 func (m *Module) Name() string        { return "media" }
 func (m *Module) Rank() module.Rank   { return module.RankShared }
 func (m *Module) DependsOn() []string { return nil }
 
+// intSetting 读取后台配置；未配置、读取失败或非正数时回退默认值。缓存 30 秒。
+func (m *Module) intSetting(ctx context.Context, key string, def int64) int64 {
+	if m.settings == nil {
+		return def
+	}
+	now := time.Now()
+	m.configMu.Lock()
+	if c, ok := m.configCache[key]; ok && now.Before(c.expires) {
+		m.configMu.Unlock()
+		return c.value
+	}
+	m.configMu.Unlock()
+	v, err := m.settings.Int(ctx, 1, key)
+	if err != nil || v <= 0 {
+		v = def
+	}
+	m.configMu.Lock()
+	m.configCache[key] = cachedInt{value: v, expires: now.Add(30 * time.Second)}
+	m.configMu.Unlock()
+	return v
+}
+
+func (m *Module) maxSizeBytes(ctx context.Context) int64 {
+	return m.intSetting(ctx, settingMaxBytes, defaultMaxSizeBytes)
+}
+
+func (m *Module) mediaURLTTL(ctx context.Context) time.Duration {
+	return time.Duration(m.intSetting(ctx, settingURLTTLSeconds, defaultUserURLTTLSecond)) * time.Second
+}
+
 // Register 注册上传接口与孤儿清理任务。
 func (m *Module) Register(r *module.Registry) error {
+	r.Settings = append(r.Settings,
+		settings.Schema{Key: settingMaxBytes, Type: settings.TypeInt, Default: strconv.Itoa(defaultMaxSizeBytes),
+			Description: "单文件上传上限（字节）"},
+		settings.Schema{Key: settingMaxDimension, Type: settings.TypeInt, Default: strconv.Itoa(defaultMaxDimension),
+			Description: "图片单边最大像素"},
+		settings.Schema{Key: settingMaxPixels, Type: settings.TypeInt, Default: strconv.Itoa(defaultMaxPixels),
+			Description: "图片总像素上限（宽×高）"},
+		settings.Schema{Key: settingUploadPerMinute, Type: settings.TypeInt, Default: strconv.Itoa(defaultUploadPerMinute),
+			Description: "单账号每分钟上传次数"},
+		settings.Schema{Key: settingURLPerMinute, Type: settings.TypeInt, Default: strconv.Itoa(defaultURLPerMinute),
+			Description: "单账号每分钟获取媒体签名 URL 次数"},
+		settings.Schema{Key: settingURLTTLSeconds, Type: settings.TypeInt, Default: strconv.Itoa(defaultUserURLTTLSecond),
+			Description: "媒体签名 URL 有效期（秒）"},
+	)
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/media/uploads", Handler: m.auth(m.handleUpload)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/media/upload", Handler: m.auth(m.handleUserUpload)},
+		// 公开只读限制：客户端上传前预校验，避免与后台配置漂移。
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/media/limits", Handler: m.handleMediaLimits},
 		// 小程序展示：先取短时签名 URL，再由 <Image> 直接加载（<Image> 不支持自定义请求头）
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/media/{id}", Handler: m.auth(m.handleUserURL)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/media/{id}/raw", Handler: m.handleUserRaw},
@@ -130,8 +205,8 @@ func (m *Module) Upload(ctx context.Context, mime string, sizeBytes int64, purpo
 	if !allowedMime[mime] {
 		return contract.UploadTicket{}, fmt.Errorf("media: 仅允许 JPG/JPEG/PNG")
 	}
-	if sizeBytes > maxSizeBytes {
-		return contract.UploadTicket{}, fmt.Errorf("media: 文件大小不能超过 5MB")
+	if sizeBytes > m.maxSizeBytes(ctx) {
+		return contract.UploadTicket{}, fmt.Errorf("media: 文件大小超出限制")
 	}
 	id := ids.New()
 	objectKey := fmt.Sprintf("%s/%d", purpose, id)
@@ -234,8 +309,8 @@ func (m *Module) UploadBytes(ctx context.Context, _ string, mime string, data []
 	if !allowedMime[mime] {
 		return 0, fmt.Errorf("media: 仅允许 JPG/JPEG/PNG")
 	}
-	if len(data) == 0 || int64(len(data)) > maxSizeBytes {
-		return 0, fmt.Errorf("media: 文件大小不能超过 5MB")
+	if len(data) == 0 || int64(len(data)) > m.maxSizeBytes(ctx) {
+		return 0, fmt.Errorf("media: 文件大小超出限制")
 	}
 	// 以文件头为准，拒绝伪造 Content-Type；检测成功则用真实 MIME 覆盖声明值。
 	detected := http.DetectContentType(data)
@@ -248,7 +323,10 @@ func (m *Module) UploadBytes(ctx context.Context, _ string, mime string, data []
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 		return 0, fmt.Errorf("media: 图片元数据无效")
 	}
-	if cfg.Width > 10000 || cfg.Height > 10000 || int64(cfg.Width)*int64(cfg.Height) > 40_000_000 {
+	maxDim := m.intSetting(ctx, settingMaxDimension, defaultMaxDimension)
+	maxPixels := m.intSetting(ctx, settingMaxPixels, defaultMaxPixels)
+	if int64(cfg.Width) > maxDim || int64(cfg.Height) > maxDim ||
+		int64(cfg.Width)*int64(cfg.Height) > maxPixels {
 		return 0, fmt.Errorf("media: 图片尺寸过大")
 	}
 	id := ids.New()
@@ -283,8 +361,7 @@ func (m *Module) BlobExists(ctx context.Context, fileID int64) bool {
 	return err == nil && n > 0
 }
 
-// 小程序图片 URL 有效期（<Image> 加载期间够用；过期由前端重新申请）。
-const userMediaURLTTL = 10 * time.Minute
+// 小程序图片 URL 有效期由后台配置；过期由前端重新申请。
 
 func (m *Module) signMediaURL(fileID, exp int64) string {
 	mac := hmac.New(sha256.New, m.signKey)
@@ -306,7 +383,7 @@ func (m *Module) handleUserURL(w http.ResponseWriter, req *http.Request) {
 		writeMediaErr(w, http.StatusBadRequest, 1, "参数错误")
 		return
 	}
-	if !m.allowURL(mediaUserID(req)) {
+	if !m.allowURL(req.Context(), mediaUserID(req)) {
 		writeMediaErr(w, http.StatusTooManyRequests, 429, "请求过于频繁")
 		return
 	}
@@ -325,10 +402,11 @@ func (m *Module) handleUserURL(w http.ResponseWriter, req *http.Request) {
 		}
 		slog.Info("media private access", "viewer", mediaUserID(req), "file_id", id)
 	}
-	exp := time.Now().Add(userMediaURLTTL).Unix()
+	ttl := m.mediaURLTTL(req.Context())
+	exp := time.Now().Add(ttl).Unix()
 	writeMediaData(w, map[string]any{
 		"url":        fmt.Sprintf("/media/%d/raw?exp=%d&sig=%s", id, exp, m.signMediaURL(id, exp)),
-		"expires_in": int(userMediaURLTTL.Seconds()),
+		"expires_in": int(ttl.Seconds()),
 	})
 }
 
@@ -368,11 +446,12 @@ func (m *Module) readFile(ctx context.Context, fileID int64) (string, []byte, er
 		return "", nil, err
 	}
 	defer rc.Close()
-	data, err := io.ReadAll(io.LimitReader(rc, maxSizeBytes+1))
+	maxBytes := m.maxSizeBytes(ctx)
+	data, err := io.ReadAll(io.LimitReader(rc, maxBytes+1))
 	if err != nil {
 		return "", nil, err
 	}
-	if int64(len(data)) > maxSizeBytes {
+	if int64(len(data)) > maxBytes {
 		return "", nil, fmt.Errorf("media: 文件过大")
 	}
 	return mime, data, nil
@@ -405,46 +484,58 @@ func mediaUserID(req *http.Request) int64 {
 	return v
 }
 
-// allowUpload 单账号每分钟最多 30 次实际文件上传。
-func (m *Module) allowUpload(uid int64) bool {
+// allowUpload 单账号每分钟上传次数由后台配置。
+func (m *Module) allowUpload(ctx context.Context, uid int64) bool {
 	m.uploadMu.Lock()
 	defer m.uploadMu.Unlock()
+	limit := int(m.intSetting(ctx, settingUploadPerMinute, defaultUploadPerMinute))
 	now := time.Now()
 	w := m.uploadLimit[uid]
 	if w == nil || now.Sub(w.start) >= time.Minute {
 		m.uploadLimit[uid] = &urlWindow{start: now, count: 1}
 		return true
 	}
-	if w.count >= 30 {
+	if w.count >= limit {
 		return false
 	}
 	w.count++
 	return true
 }
 
-// allowURL 单账号每分钟最多取 120 个签名 URL，降低批量枚举风险。
-func (m *Module) allowURL(uid int64) bool {
+// allowURL 单账号每分钟签名 URL 次数由后台配置，降低批量枚举风险。
+func (m *Module) allowURL(ctx context.Context, uid int64) bool {
 	m.urlMu.Lock()
 	defer m.urlMu.Unlock()
+	limit := int(m.intSetting(ctx, settingURLPerMinute, defaultURLPerMinute))
 	now := time.Now()
 	w := m.urlLimit[uid]
 	if w == nil || now.Sub(w.start) >= time.Minute {
 		m.urlLimit[uid] = &urlWindow{start: now, count: 1}
 		return true
 	}
-	if w.count >= 120 {
+	if w.count >= limit {
 		return false
 	}
 	w.count++
 	return true
 }
 
+func (m *Module) handleMediaLimits(w http.ResponseWriter, req *http.Request) {
+	ctx := req.Context()
+	writeMediaData(w, map[string]any{
+		"max_bytes":     m.maxSizeBytes(ctx),
+		"max_dimension": m.intSetting(ctx, settingMaxDimension, defaultMaxDimension),
+		"max_pixels":    m.intSetting(ctx, settingMaxPixels, defaultMaxPixels),
+	})
+}
+
 func (m *Module) handleUserUpload(w http.ResponseWriter, req *http.Request) {
-	if !m.allowUpload(mediaUserID(req)) {
+	if !m.allowUpload(req.Context(), mediaUserID(req)) {
 		writeMediaErr(w, http.StatusTooManyRequests, 429, "上传过于频繁")
 		return
 	}
-	if err := req.ParseMultipartForm(maxSizeBytes + (1 << 20)); err != nil {
+	maxBytes := m.maxSizeBytes(req.Context())
+	if err := req.ParseMultipartForm(maxBytes + (1 << 20)); err != nil {
 		writeMediaErr(w, http.StatusBadRequest, 1, "上传参数错误")
 		return
 	}
@@ -455,9 +546,9 @@ func (m *Module) handleUserUpload(w http.ResponseWriter, req *http.Request) {
 	}
 	defer file.Close()
 	mime := header.Header.Get("Content-Type")
-	data, err := io.ReadAll(io.LimitReader(file, maxSizeBytes+1))
-	if err != nil || int64(len(data)) > maxSizeBytes {
-		writeMediaErr(w, http.StatusBadRequest, 1, "文件大小不能超过 5MB")
+	data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
+	if err != nil || int64(len(data)) > maxBytes {
+		writeMediaErr(w, http.StatusBadRequest, 1, "文件大小超出限制")
 		return
 	}
 	id, err := m.UploadBytes(req.Context(), header.Filename, mime, data)
@@ -469,7 +560,8 @@ func (m *Module) handleUserUpload(w http.ResponseWriter, req *http.Request) {
 }
 
 func (m *Module) handleAdminMultipartUpload(w http.ResponseWriter, req *http.Request) {
-	if err := req.ParseMultipartForm(maxSizeBytes + (1 << 20)); err != nil {
+	maxBytes := m.maxSizeBytes(req.Context())
+	if err := req.ParseMultipartForm(maxBytes + (1 << 20)); err != nil {
 		writeMediaErr(w, http.StatusBadRequest, 1, "上传参数错误")
 		return
 	}
@@ -480,9 +572,9 @@ func (m *Module) handleAdminMultipartUpload(w http.ResponseWriter, req *http.Req
 	}
 	defer file.Close()
 	mime := header.Header.Get("Content-Type")
-	data, err := io.ReadAll(io.LimitReader(file, maxSizeBytes+1))
-	if err != nil || int64(len(data)) > maxSizeBytes {
-		writeMediaErr(w, http.StatusBadRequest, 1, "文件大小不能超过 5MB")
+	data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
+	if err != nil || int64(len(data)) > maxBytes {
+		writeMediaErr(w, http.StatusBadRequest, 1, "文件大小超出限制")
 		return
 	}
 	id, err := m.UploadBytes(req.Context(), header.Filename, mime, data)

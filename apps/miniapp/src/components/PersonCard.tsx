@@ -22,7 +22,6 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
 
   const rawSub = String(card.owner_sub || '')
   const [company, jobTitle] = rawSub.split('·').map((s) => s.trim())
-  const typeLabel = isOrg ? '企业' : '个人'
   const level = Number(card.member_level) || 0
 
   return (

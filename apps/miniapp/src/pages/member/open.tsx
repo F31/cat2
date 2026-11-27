@@ -9,7 +9,6 @@ import { ensureLogin } from '../../services/auth'
 import PayButton from '../../components/PayButton'
 
 const YEARS = [1, 3, 5]
-const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 3: '企业版' }
 
 // 会员开通页：年限选择 + 自定义年限 + 原价与折后价同显 + 协议 + 支付前明示「开通后不支持退款」。
 export default function MemberOpen() {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import Taro from '@tarojs/taro'
 import { Image, Text, View } from '@tarojs/components'
-import { uploadMedia } from '../services/request'
+import { uploadMedia, api } from '../services/request'
 import { mediaURL } from '../services/media'
 import { ensureLogin } from '../services/auth'
 
@@ -12,7 +12,7 @@ export interface UploaderProps {
   onChange: (fileIds: string[]) => void
 }
 
-const MAX_SIZE = 5 * 1024 * 1024
+const DEFAULT_MAX_SIZE = 5 * 1024 * 1024
 
 function contentTypeOf(path: string): string | null {
   const lower = path.toLowerCase()
@@ -25,6 +25,20 @@ function contentTypeOf(path: string): string | null {
 export default function Uploader({ label, value, max = 1, onChange }: UploaderProps) {
   const [busy, setBusy] = useState(false)
   const [urls, setUrls] = useState<Record<string, string>>({})
+  const [maxSize, setMaxSize] = useState(DEFAULT_MAX_SIZE)
+
+  useEffect(() => {
+    let alive = true
+    void api
+      .mediaLimits()
+      .then((res) => {
+        if (alive && res.max_bytes > 0) setMaxSize(res.max_bytes)
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
 
   // 已上传但本地没有预览的（如从服务端回填的历史图片）→ 换签名 URL
   useEffect(() => {
@@ -68,8 +82,8 @@ export default function Uploader({ label, value, max = 1, onChange }: UploaderPr
           Taro.showToast({ title: '仅支持 JPG/PNG', icon: 'none' })
           continue
         }
-        if (file.size > MAX_SIZE) {
-          Taro.showToast({ title: '图片需 ≤5MB', icon: 'none' })
+        if (file.size > maxSize) {
+          Taro.showToast({ title: `图片需 ≤${Math.round(maxSize / 1024 / 1024)}MB`, icon: 'none' })
           continue
         }
         const fileID = await uploadMedia(path)

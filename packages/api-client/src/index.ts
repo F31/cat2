@@ -713,6 +713,12 @@ export interface ContentKindSchema {
   fields: ContentKindField[]
 }
 
+export interface MediaLimits {
+  max_bytes: number
+  max_dimension: number
+  max_pixels: number
+}
+
 export interface ClientOptions {
   baseUrl: string // 如 https://api.example.com/api/mp/v1
   getToken?: () => string | null
@@ -943,6 +949,9 @@ export function createClient(opts: ClientOptions) {
     },
     contentKinds() {
       return call<{ items: ContentKindSchema[] }>('GET', '/content-kinds')
+    },
+    mediaLimits() {
+      return call<MediaLimits>('GET', '/media/limits')
     },
     myContents(kind?: string) {
       return call<{ items: Record<string, unknown>[] }>('GET', `/contents/mine${qs({ kind })}`)

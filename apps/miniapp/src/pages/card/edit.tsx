@@ -65,8 +65,6 @@ export default function CardEdit() {
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
-  const [aiCallID, setAiCallID] = useState('')
-
   const set = <K extends keyof FormState>(key: K, v: FormState[K]) => setForm((f) => ({ ...f, [key]: v }))
 
   const load = () => {
@@ -231,7 +229,6 @@ export default function CardEdit() {
           }
           if (d.title && !patch.name) patch.name = d.title
           setForm((f) => ({ ...f, ...patch }))
-          setAiCallID(d.call_id)
           Taro.showToast({ title: '草稿已生成，请确认后保存', icon: 'none' })
         }}
       />

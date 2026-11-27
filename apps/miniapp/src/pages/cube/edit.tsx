@@ -1,7 +1,7 @@
 import { fontClass } from '../../services/font'
 import { useEffect, useState } from 'react'
 import Taro, { useRouter } from '@tarojs/taro'
-import { View, Text, Button } from '@tarojs/components'
+import { View, Button } from '@tarojs/components'
 import FormField from '../../components/FormField'
 import TagPicker from '../../components/TagPicker'
 import { api } from '../../services/request'

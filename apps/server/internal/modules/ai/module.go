@@ -507,12 +507,7 @@ func validSearchType(t string) bool {
 	return false
 }
 
-func boolToInt16(b bool) int16 {
-	if b {
-		return 1
-	}
-	return 0
-}
+
 
 // ---- HTTP ----
 

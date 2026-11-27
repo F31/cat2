@@ -9,7 +9,6 @@ import { getToken } from '../../utils/token'
 import StateView from '../../components/StateView'
 
 const DEMAND_STATUS: Record<number, string> = { 0: '有效', 1: '已过期', 2: '已删除' }
-const APPLY_LABEL: Record<number, string> = { 1: '审核中', 2: '已加入', 3: '未通过' }
 
 // 圈详情：游客/非成员仅关于本圈+申请；成员看公告/动态/需求/挂载/成员；圈主可审核入圈申请。
 export default function CircleDetail() {

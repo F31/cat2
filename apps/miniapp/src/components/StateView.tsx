@@ -5,7 +5,6 @@ export interface StateViewProps {
   loading?: boolean
   error?: boolean
   empty?: boolean
-  loadingText?: string
   emptyText?: string
   errorText?: string
   onRetry?: () => void
@@ -17,7 +16,6 @@ export default function StateView({
   loading,
   error,
   empty,
-  loadingText = '加载中…',
   emptyText = '暂无内容',
   errorText = '加载失败，点击重试',
   onRetry,
