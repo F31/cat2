@@ -796,7 +796,13 @@ export function createClient(opts: ClientOptions) {
       return call<{ identity_type: number }>('PUT', '/users/me/identity', { identity_type: identityType })
     },
     deactivate() {
-      return call<Record<string, never>>('POST', '/users/me/deactivate')
+      return call<{ pending?: boolean; effective_at?: string; cooling_days?: number }>('POST', '/users/me/deactivate')
+    },
+    deactivationStatus() {
+      return call<{ status: number; effective_at?: string | null }>('GET', '/users/me/deactivation')
+    },
+    cancelDeactivation() {
+      return call<{ cancelled: boolean }>('POST', '/users/me/deactivation/cancel')
     },
 
     // ---- 名片 ----

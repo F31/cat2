@@ -84,6 +84,15 @@ CREATE TABLE IF NOT EXISTS idn_deactivation_log (
 	reason varchar(256),
 	created_at timestamptz NOT NULL DEFAULT now()
 );
+-- 注销冷静期：申请后 7 天生效，期间可撤销。
+CREATE TABLE IF NOT EXISTS idn_deactivation_request (
+	user_id bigint PRIMARY KEY,
+	requested_at timestamptz NOT NULL DEFAULT now(),
+	effective_at timestamptz NOT NULL,
+	status smallint NOT NULL DEFAULT 0, -- 0待生效/1已完成/2已撤销
+	completed_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS idx_idn_deactivation_due ON idn_deactivation_request(status, effective_at);
 CREATE TABLE IF NOT EXISTS idn_consent (
 	id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 	user_id bigint NOT NULL,

@@ -330,6 +330,66 @@ func (s *Store) LogDeactivation(ctx context.Context, tx db.Tx, userID int64, rea
 	return err
 }
 
+// RequestDeactivation 创建/刷新注销冷静期申请。
+func (s *Store) RequestDeactivation(ctx context.Context, userID int64, effectiveAt time.Time) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO idn_deactivation_request (user_id, requested_at, effective_at, status)
+		VALUES ($1,now(),$2,0)
+		ON CONFLICT (user_id) DO UPDATE SET requested_at=now(), effective_at=$2, status=0, completed_at=NULL`,
+		userID, effectiveAt)
+	return err
+}
+
+// DeactivationStatus 返回冷静期状态（0待生效/1已完成/2已撤销）与生效时间。
+func (s *Store) DeactivationStatus(ctx context.Context, userID int64) (int16, *time.Time, error) {
+	var status int16
+	var at *time.Time
+	err := s.pool.QueryRow(ctx, `SELECT status,effective_at FROM idn_deactivation_request WHERE user_id=$1`, userID).
+		Scan(&status, &at)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil, nil
+	}
+	return status, at, err
+}
+
+func (s *Store) CancelDeactivation(ctx context.Context, userID int64) error {
+	_, err := s.pool.Exec(ctx, `UPDATE idn_deactivation_request SET status=2 WHERE user_id=$1 AND status=0`, userID)
+	return err
+}
+
+func (s *Store) DueDeactivations(ctx context.Context, limit int) ([]int64, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT user_id FROM idn_deactivation_request
+		WHERE status=0 AND effective_at <= now() ORDER BY effective_at LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var uid int64
+		if rows.Scan(&uid) == nil {
+			out = append(out, uid)
+		}
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) MarkDeactivationDone(ctx context.Context, userID int64) error {
+	_, err := s.pool.Exec(ctx, `UPDATE idn_deactivation_request SET status=1, completed_at=now() WHERE user_id=$1`, userID)
+	return err
+}
+
+// OwnedCubeCount 注销前检查用户是否仍为进行中猫立方猫王。
+func (s *Store) OwnedCubeCount(ctx context.Context, userID int64) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(1) FROM cub_cube WHERE leader_id=$1 AND status=0`, userID).Scan(&n)
+	return n, err
+}
+
 func (s *Store) AdminRole(ctx context.Context, userID int64) (int16, error) {
 	var role int16
 	err := s.pool.QueryRow(ctx, `SELECT admin_role FROM idn_user WHERE id=$1`, userID).Scan(&role)

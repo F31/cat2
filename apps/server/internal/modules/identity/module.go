@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -97,6 +98,8 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPut, Path: "/api/mp/v1/users/me", Handler: m.auth(m.handleUpdateMe)},
 		module.Route{Method: http.MethodPut, Path: "/api/mp/v1/users/me/identity", Handler: m.auth(m.handleUpdateIdentity)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/users/me/deactivate", Handler: m.auth(m.handleDeactivate)},
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/users/me/deactivation", Handler: m.auth(m.handleDeactivationStatus)},
+		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/users/me/deactivation/cancel", Handler: m.auth(m.handleCancelDeactivation)},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/users", Handler: m.handleAdminUsers, Admin: true, Perm: "governance:user:read"},
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/users/brief", Handler: m.handleAdminUsersBrief, Admin: true, Perm: "governance:user:read"},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/users/{id}", Handler: m.handleAdminUserDetail, Admin: true, Perm: "governance:user:read"},
@@ -121,6 +124,7 @@ func (m *Module) Register(r *module.Registry) error {
 	r.CapProviders = append(r.CapProviders, capProvider{m})
 	// 短信补偿：重发待发/待重试验证码（scheduler 单活，FOR UPDATE SKIP LOCKED 领取）
 	r.Jobs = append(r.Jobs, module.JobDef{Name: "identity.sms_dispatch", Interval: 5 * time.Second, Run: m.svc.DispatchDueSMS})
+	r.Jobs = append(r.Jobs, module.JobDef{Name: "identity.deactivate_due", Interval: time.Hour, Run: m.ProcessDueDeactivations})
 	// 会员权益变化 → 递增授权版本，消除令牌陈旧窗口（topic 按契约；R0 不 import membership R3）
 	r.EventSubs = append(r.EventSubs,
 		eventbus.Subscription{Topic: memberActivatedTopic, Handler: m.onMembershipChange},
@@ -338,6 +342,44 @@ func (m *Module) MarkRealname(ctx context.Context, userID int64, status int16) e
 	return infra.NewStore(m.deps.Pool).MarkRealname(ctx, userID, status)
 }
 
+// RequestDeactivation 用户提交注销：进入 7 天冷静期，不立即匿名化。
+func (m *Module) RequestDeactivation(ctx context.Context, userID int64) (time.Time, error) {
+	if n, err := m.store.OwnedCubeCount(ctx, userID); err == nil && n > 0 {
+		return time.Time{}, errOwnedCube
+	}
+	effectiveAt := time.Now().UTC().AddDate(0, 0, 7)
+	if err := m.store.RequestDeactivation(ctx, userID, effectiveAt); err != nil {
+		return time.Time{}, err
+	}
+	return effectiveAt, nil
+}
+
+// CancelDeactivation 冷静期内撤销注销。
+func (m *Module) CancelDeactivation(ctx context.Context, userID int64) error {
+	return m.store.CancelDeactivation(ctx, userID)
+}
+
+// DeactivationStatus 查询冷静期状态。
+func (m *Module) DeactivationStatus(ctx context.Context, userID int64) (int16, *time.Time, error) {
+	return m.store.DeactivationStatus(ctx, userID)
+}
+
+// ProcessDueDeactivations 到期执行最终匿名化（SchedulerJob）。
+func (m *Module) ProcessDueDeactivations(ctx context.Context) error {
+	ids, err := m.store.DueDeactivations(ctx, 50)
+	if err != nil {
+		return err
+	}
+	for _, uid := range ids {
+		if err := m.Deactivate(ctx, uid); err != nil {
+			slog.Warn("identity 注销到期执行失败", "user", uid, "err", err)
+			continue
+		}
+		_ = m.store.MarkDeactivationDone(ctx, uid)
+	}
+	return nil
+}
+
 // Deactivate 注销：匿名化本模块数据并发布事件（其他模块订阅后各自处理）。
 func (m *Module) Deactivate(ctx context.Context, userID int64) error {
 	return m.deps.Pool.InTx(ctx, func(tx db.Tx) error {
@@ -545,7 +587,8 @@ func (m *Module) handleUpdateIdentity(w http.ResponseWriter, req *http.Request) 
 
 func (m *Module) handleDeactivate(w http.ResponseWriter, req *http.Request) {
 	uid := userIDFrom(req.Context())
-	if err := m.Deactivate(req.Context(), uid); err != nil {
+	effectiveAt, err := m.RequestDeactivation(req.Context(), uid)
+	if err != nil {
 		if errors.Is(err, errOwnedCube) {
 			writeErr(w, codeForbidden, err.Error())
 			return
@@ -557,11 +600,29 @@ func (m *Module) handleDeactivate(w http.ResponseWriter, req *http.Request) {
 		_ = m.deps.Audit.Record(req.Context(), nil, audit.Entry{
 			ActorID: uid, ActorType: audit.ActorUser, Channel: "mp", Action: "identity:user:deactivate",
 			TargetRef: fmt.Sprintf(`{"type":"user","id":"%d"}`, uid),
+			Detail:    map[string]any{"effective_at": effectiveAt, "cooling_days": 7},
 			Result:    audit.ResultOK, IP: clientIP(req), UserAgent: req.UserAgent(),
 			RequestID: audit.RequestIDOf(req.Context()),
 		})
 	}
-	writeData(w, map[string]any{"deactivated": true})
+	writeData(w, map[string]any{"pending": true, "effective_at": effectiveAt, "cooling_days": 7})
+}
+
+func (m *Module) handleDeactivationStatus(w http.ResponseWriter, req *http.Request) {
+	status, at, err := m.DeactivationStatus(req.Context(), userIDFrom(req.Context()))
+	if err != nil {
+		writeErr(w, codeInternal, "服务错误")
+		return
+	}
+	writeData(w, map[string]any{"status": status, "effective_at": at})
+}
+
+func (m *Module) handleCancelDeactivation(w http.ResponseWriter, req *http.Request) {
+	if err := m.CancelDeactivation(req.Context(), userIDFrom(req.Context())); err != nil {
+		writeErr(w, codeInternal, "服务错误")
+		return
+	}
+	writeData(w, map[string]any{"cancelled": true})
 }
 
 // auditLoginDenied 登录拒绝（锁定/失败）审计：防爆破与撞库溯源。
