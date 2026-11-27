@@ -6,6 +6,7 @@ import { fontClass } from '../../services/font'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import StateView from '../../components/StateView'
+import { fmtTime } from '../../utils/contentTime'
 
 const LABELS: Record<number, string> = { 1: '实名认证', 2: '个人认证', 3: '个人组织认证', 4: '企业认证', 5: '机构认证' }
 const FIELD_LABELS: Record<string, string> = {
@@ -80,8 +81,8 @@ export default function VerifyProgress() {
                     <Text className="verify-card__title">{LABELS[c.cert_type] ?? `认证类型 ${c.cert_type}`}</Text>
                     <Text className={`verify-card__status verify-card__status--${st.tone}`}>{st.text}</Text>
                   </View>
-                  <Text className="verify-card__desc">提交时间：{new Date(c.submitted_at).toLocaleString()}</Text>
-                  {c.reviewed_at ? <Text className="verify-card__desc">审核时间：{new Date(c.reviewed_at).toLocaleString()}</Text> : null}
+                  <Text className="verify-card__desc">提交时间：{fmtTime(c.submitted_at) || '—'}</Text>
+                  {c.reviewed_at ? <Text className="verify-card__desc">审核时间：{fmtTime(c.reviewed_at)}</Text> : null}
                   {c.status === 2 ? <Text className="verify-card__reason">驳回原因：{c.reject_reason || '材料不完整'}</Text> : null}
                   {Object.entries(c.extra ?? {})
                     .filter(([k, v]) => k !== 'ocr_status' && String(v ?? '').trim())

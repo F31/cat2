@@ -3643,3 +3643,17 @@ page {
 .notice-card__foot { display:flex; align-items:center; justify-content:flex-end; gap:8px; margin-top:18px; padding-top:14px; border-top:1px solid #F5F1EC; }
 .notice-card__more { color:#C2410C; font-size:23px; }
 .notice-card__arrow { color:#C2410C; font-size:30px; line-height:1; }
+
+/* 我的活动：报名记录卡片 */
+.activity-list { display:flex; flex-direction:column; gap:20px; margin-top:12px; }
+.activity-card { background:#FFFFFF; border:1px solid #F1ECE6; border-radius:24px; padding:26px 28px; box-shadow:0 8px 24px rgba(80,55,40,0.06); }
+.activity-card__head { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.activity-card__kind { color:#C2410C; background:#FFF0E7; border-radius:999px; padding:4px 16px; font-size:21px; line-height:1.4; font-weight:600; }
+.activity-card__signed { color:#5B7C52; background:#EEF6EA; border-radius:999px; padding:4px 14px; font-size:20px; }
+.activity-card__title { display:block; margin-top:16px; color:#211F1C; font-size:31px; font-weight:600; line-height:1.5; word-break:break-word; overflow-wrap:anywhere; }
+.activity-card__meta-row { display:flex; align-items:flex-start; gap:14px; margin-top:12px; }
+.activity-card__meta-label { flex:0 0 64px; color:#A39C93; font-size:23px; line-height:1.6; }
+.activity-card__meta-value { flex:1; min-width:0; color:#5F5A52; font-size:24px; line-height:1.6; word-break:break-word; overflow-wrap:anywhere; }
+.activity-card__foot { display:flex; align-items:center; justify-content:flex-end; gap:8px; margin-top:18px; padding-top:14px; border-top:1px solid #F5F1EC; }
+.activity-card__more { color:#C2410C; font-size:23px; }
+.activity-card__arrow { color:#C2410C; font-size:30px; line-height:1; }

@@ -128,10 +128,7 @@ export default function Mine() {
 
   const memberActive = member?.active ?? false
 
-  const openCircleChannel = () => {
-    Taro.setStorageSync('catcube.discover.channel', 'circle')
-    Taro.switchTab({ url: '/pages/discover/index' })
-  }
+
 
   return (
     <>
@@ -228,12 +225,6 @@ export default function Mine() {
               <Text>子账号管理</Text>
             </View>
           ) : null}
-          <View className="menu__item" onClick={() => openCircleChannel()}>
-            <Text>我的圈子</Text>
-          </View>
-          <View className="menu__item" onClick={() => Taro.switchTab({ url: '/pages/home-cube/index' })}>
-            <Text>我的猫立方</Text>
-          </View>
         </View>
 
         <Text className="menu-section__title">内容与社交</Text>

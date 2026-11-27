@@ -46,18 +46,34 @@ export default function MyActivities() {
         emptyText="还没有报名活动或会议"
         onRetry={() => void load()}
       >
-        <View className="menu">
+        <View className="activity-list">
           {items.map((it) => (
-            <View key={`${it.item.kind}:${it.item.id}`} className="menu__item" onClick={() => open(it)}>
-              <View className="menu__row">
-                <Text>{it.item.title}</Text>
-                <Text className="row-tag">{KIND_LABEL[it.item.kind] ?? '内容'}</Text>
+            <View key={`${it.item.kind}:${it.item.id}`} className="activity-card" onClick={() => open(it)}>
+              <View className="activity-card__head">
+                <Text className="activity-card__kind">{KIND_LABEL[it.item.kind] ?? '内容'}</Text>
+                <Text className="activity-card__signed">已报名</Text>
               </View>
-              <Text className="form-field__label">
-                {fmtRange(it.item.fields?.start_at, it.item.fields?.end_at)}
-                {it.item.fields?.location ? ` · ${String(it.item.fields.location)}` : ''}
-              </Text>
-              <Text className="form-field__label">报名时间：{fmtTime(it.signed_up_at)}</Text>
+              <Text className="activity-card__title">{it.item.title}</Text>
+              <View className="activity-card__meta-row">
+                <Text className="activity-card__meta-label">时间</Text>
+                <Text className="activity-card__meta-value">
+                  {fmtRange(it.item.fields?.start_at, it.item.fields?.end_at)}
+                </Text>
+              </View>
+              {it.item.fields?.location ? (
+                <View className="activity-card__meta-row">
+                  <Text className="activity-card__meta-label">地点</Text>
+                  <Text className="activity-card__meta-value">{String(it.item.fields.location)}</Text>
+                </View>
+              ) : null}
+              <View className="activity-card__meta-row">
+                <Text className="activity-card__meta-label">报名</Text>
+                <Text className="activity-card__meta-value">{fmtTime(it.signed_up_at)}</Text>
+              </View>
+              <View className="activity-card__foot">
+                <Text className="activity-card__more">查看详情</Text>
+                <Text className="activity-card__arrow">›</Text>
+              </View>
             </View>
           ))}
         </View>
