@@ -2,6 +2,7 @@ import { fontClass } from '../../services/font'
 import { useEffect, useState } from 'react'
 import Taro, { useRouter } from '@tarojs/taro'
 import { View, Text, Button, Picker } from '@tarojs/components'
+import type { ContentKindSchema } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { draftPublish, AI_PUBLISH } from '../../services/ai'
 import { ensureLogin } from '../../services/auth'
@@ -98,6 +99,19 @@ export default function Publish() {
       void Taro.redirectTo({ url: '/pages/auth/enter' })
     }
   }, [])
+  useEffect(() => {
+    let alive = true
+    void api
+      .contentKinds()
+      .then((res) => {
+        if (!alive) return
+        setSchema(Object.fromEntries(res.items.map((it) => [it.kind, it])))
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
   const [loadingEdit, setLoadingEdit] = useState(isEdit)
   const [kind, setKind] = useState(router.params.kind && FIELDS[router.params.kind] ? router.params.kind : 'project')
   const [title, setTitle] = useState('')
@@ -107,6 +121,7 @@ export default function Publish() {
   const [need, setNeed] = useState<string[]>([])
   const [offer, setOffer] = useState<string[]>([])
   const [fields, setFields] = useState<Record<string, string | string[]>>({})
+  const [schema, setSchema] = useState<Record<string, ContentKindSchema>>({})
   const [submitting, setSubmitting] = useState(false)
   const [aiCallID, setAiCallID] = useState('')
   const [autoCircle, setAutoCircle] = useState(false)
@@ -163,7 +178,10 @@ export default function Publish() {
     setAiCallID('')
   }
 
-  const defs = FIELDS[kind] ?? []
+  const defs = (FIELDS[kind] ?? []).map((d) => {
+    const remote = schema[kind]?.fields.find((f) => f.key === d.key)
+    return remote ? { ...d, required: remote.required || d.required } : d
+  })
   const setField = (k: string, v: string) => setFields((f) => ({ ...f, [k]: v }))
   const setImages = (k: string, ids: string[]) => setFields((f) => ({ ...f, [k]: ids }))
 
