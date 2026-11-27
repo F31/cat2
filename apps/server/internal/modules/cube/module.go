@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"catcube/internal/kernel/adminauth"
+	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -163,14 +165,14 @@ func (m *Module) Register(r *module.Registry) error {
 	// 平台代操作：封禁/解散（p4 §4.4）
 	// 注：z 顺序保持声明式，执行由 adminOps 提供
 	r.Routes = append(r.Routes,
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/cubes/{id}", Handler: m.auth(m.handleAdminDetail), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/cubes/{id}/projects", Handler: m.auth(m.handleAdminProjects), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/cubes/{id}/members/{uid}/remove", Handler: m.auth(m.handleAdminRemoveMember), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/cubes/{id}/leader", Handler: m.auth(m.handleAdminSetLeader), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/cubes/{id}/honey", Handler: m.auth(m.handleAdminSetHoney), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/cubes/{id}/chats", Handler: m.auth(m.handleAdminChats), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/cubes/{id}/ban", Handler: m.auth(m.handleAdminBanCube), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/cubes/{id}/dissolve", Handler: m.auth(m.handleAdminDissolveCube), Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/cubes/{id}", Handler: m.handleAdminDetail, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/cubes/{id}/projects", Handler: m.handleAdminProjects, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/cubes/{id}/members/{uid}/remove", Handler: m.handleAdminRemoveMember, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/cubes/{id}/leader", Handler: m.handleAdminSetLeader, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/cubes/{id}/honey", Handler: m.handleAdminSetHoney, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/cubes/{id}/chats", Handler: m.handleAdminChats, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/cubes/{id}/ban", Handler: m.handleAdminBanCube, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/cubes/{id}/dissolve", Handler: m.handleAdminDissolveCube, Admin: true, Perm: "content:moderation:decide"},
 	)
 	r.AuditPoints = append(r.AuditPoints,
 		audit.Point{Action: "cube:admin:ban", Path: "/api/admin/v1/cubes/{id}/ban", Required: true, LogFailed: true, Module: "cube"},
@@ -662,6 +664,9 @@ func userIDFrom(ctx context.Context) int64 {
 	if v, ok := ctx.Value(ctxUserID{}).(int64); ok {
 		return v
 	}
+	if v, ok := adminauth.UserIDFrom(ctx); ok {
+		return v
+	}
 	return 0
 }
 
@@ -756,9 +761,7 @@ func writeData(w http.ResponseWriter, data any) {
 }
 
 func writeErr(w http.ResponseWriter, code int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(httpStatus(code))
-	_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": message})
+	apperr.Write(w, apperr.New(httpStatus(code), code, message))
 }
 
 var _ contract.Facade = (*Module)(nil)
