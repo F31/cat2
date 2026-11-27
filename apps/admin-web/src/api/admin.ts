@@ -1,5 +1,4 @@
 import type { adminComponents } from '@catcube/api-client'
-import { getToken, setToken } from '../auth'
 import { ApiError, call, type Envelope } from './http'
 import { ordersApi } from './orders'
 import { mediaApi } from './media'
@@ -15,6 +14,7 @@ import { feedbackApi } from './feedback'
 import { reviewsApi } from './reviews'
 import { rbacApi } from './rbac'
 import { menuApi } from './menu'
+import { authApi } from './auth'
 
 export type { AdminUser } from './users'
 export type { AdminContent } from './contents'
@@ -109,46 +109,8 @@ export const adminApi = {
   ...reviewsApi,
   ...rbacApi,
   ...menuApi,
-  // 开发态登录：微信登录适配器以手机号为 code。
-  loginPassword(phone: string, password: string) {
-    return call<{ user_id: string; tokens: { access_token: string } }>('POST', '/admin/v1/auth/password', {
-      phone,
-      password,
-    }).then((r) => {
-      setToken(r.tokens.access_token)
-      return r
-    })
-  },
+  ...authApi,
 
-  changePassword(oldPassword: string, newPassword: string) {
-    return call<{ changed: boolean }>('POST', '/admin/v1/auth/password/change', {
-      old_password: oldPassword,
-      new_password: newPassword,
-    })
-  },
-
-  resetPasswordCode(phone: string) {
-    return call<{ sent: boolean }>('POST', '/admin/v1/auth/password/reset/code', { phone })
-  },
-
-  resetPassword(phone: string, code: string, newPassword: string) {
-    return call<{ changed: boolean }>('POST', '/admin/v1/auth/password/reset', {
-      phone,
-      code,
-      new_password: newPassword,
-    })
-  },
-
-  login(phone: string) {
-    return call<{ user_id: string; tokens: { access_token: string } }>('POST', '/mp/v1/auth/wechat', {
-      code: phone,
-      phone_code: phone,
-      device: 'admin-web',
-    }).then((r) => {
-      setToken(r.tokens.access_token)
-      return r
-    })
-  },
 
   createUser(body: {
     nickname: string
