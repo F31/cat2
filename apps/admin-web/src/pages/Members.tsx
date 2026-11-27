@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, Input, InputNumber, Modal, Select, Space, Tag, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { adminApi, type AdminMember } from '../api/admin'
+import { useServerTable } from '../hooks/useServerTable'
 import DataTable from '../components/DataTable'
 
 const LEVEL: Record<number, string> = { 1: 'VIP', 2: 'SVIP', 3: '企业版' }
@@ -14,10 +15,12 @@ type Act = { kind: 'adjust' | 'transfer' | 'remove'; row: AdminMember }
 
 // 会员管理（p4 §8.1 membership）：列表 + 人工调整 / 主账号转移 / 强制解除子账号（均要求原因并写审计）。
 export default function Members() {
-  const [rows, setRows] = useState<AdminMember[]>([])
-  const [loading, setLoading] = useState(false)
   const [level, setLevel] = useState<number | undefined>()
   const [status, setStatus] = useState<number | undefined>()
+  const { rows, loading, error, reload } = useServerTable<AdminMember>(async () => {
+    const res = await adminApi.members({ level, status })
+    return { items: res.items ?? [] }
+  }, [level, status])
   const [act, setAct] = useState<Act | null>(null)
   const [reason, setReason] = useState('')
   const [newLevel, setNewLevel] = useState(3)
@@ -26,21 +29,9 @@ export default function Members() {
   const [subUser, setSubUser] = useState('')
   const [reviewToken, setReviewToken] = useState('')
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await adminApi.members({ level, status })
-      setRows(res.items ?? [])
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : '加载失败')
-    } finally {
-      setLoading(false)
-    }
-  }, [level, status])
-
   useEffect(() => {
-    void load()
-  }, [load])
+    if (error) message.error(error.message || '加载失败')
+  }, [error])
 
   const open = (kind: Act['kind'], row: AdminMember) => {
     setAct({ kind, row })
@@ -70,7 +61,7 @@ export default function Members() {
       }
       message.success('已处理')
       setAct(null)
-      void load()
+      void reload()
     } catch (e) {
       message.error(e instanceof Error ? e.message : '操作失败')
     }
@@ -132,7 +123,7 @@ export default function Members() {
             { value: 2, label: '已过期' },
           ]}
         />
-        <Button onClick={() => void load()}>刷新</Button>
+        <Button onClick={() => void reload()}>刷新</Button>
       </Space>
       <DataTable rowKey="user_id" loading={loading} columns={columns} dataSource={rows} />
       <Modal
