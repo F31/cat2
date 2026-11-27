@@ -34,6 +34,7 @@ import (
 	"catcube/internal/kernel/expiry"
 	"catcube/internal/kernel/module"
 	"catcube/internal/kernel/obs"
+	"catcube/internal/kernel/pagination"
 	"catcube/internal/kernel/statemachine"
 	aiContract "catcube/internal/modules/ai/contract"
 	"catcube/internal/modules/circle"
@@ -86,7 +87,7 @@ func newTestAppCfg(t *testing.T, mut func(*config.Config)) *testApp {
 		t.Fatalf("迁移失败: %v", err)
 	}
 	seedDict(t, a)
-	srv := httptest.NewServer(obs.RequestIDMiddleware(a.Mux))
+	srv := httptest.NewServer(pagination.Middleware(a.Config.PaginationMaxLimit, obs.RequestIDMiddleware(a.Mux)))
 	t.Cleanup(srv.Close)
 	return &testApp{t: t, app: a, srv: srv}
 }

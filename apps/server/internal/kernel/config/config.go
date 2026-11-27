@@ -13,8 +13,10 @@ type Config struct {
 	Env         string // development/production；production 启用强制安全校验
 	DatabaseURL string
 	HTTPAddr    string
-	Roles       []string // api / worker / scheduler / admin
-	Modules     []string // modules.enabled；空=全部
+	// PaginationMaxLimit 单次列表请求最大条数（0=使用默认 200）。
+	PaginationMaxLimit int
+	Roles              []string // api / worker / scheduler / admin
+	Modules            []string // modules.enabled；空=全部
 
 	// 微信
 	WeChatAppID     string
@@ -91,6 +93,7 @@ func FromEnv() Config {
 		Env:                     getenv("CATCUBE_ENV", "development"),
 		DatabaseURL:             getenv("CATCUBE_DATABASE_URL", "postgres://catcube:catcube@localhost:5432/catcube?sslmode=disable"),
 		HTTPAddr:                getenv("CATCUBE_HTTP_ADDR", ":8080"),
+		PaginationMaxLimit:      int(getenvInt("CATCUBE_PAGINATION_MAX_LIMIT", 200)),
 		Roles:                   split(getenv("CATCUBE_ROLES", "api,worker,scheduler,admin")),
 		Modules:                 split(getenv("CATCUBE_MODULES", "")),
 		AdminPhone:              getenv("CATCUBE_ADMIN_PHONE", ""),
@@ -219,8 +222,6 @@ func (c Config) IsProduction() bool {
 	}
 	return false
 }
-
-
 
 // HasRole 是否启用某角色。
 func (c Config) HasRole(role string) bool {

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"catcube/internal/kernel/pagination"
 	idcontract "catcube/internal/modules/identity/contract"
 	verifycontract "catcube/internal/modules/verify/contract"
 )
@@ -20,7 +21,7 @@ func (a *Aggregator) handleGovernanceUsers(w http.ResponseWriter, req *http.Requ
 		IdentityType:   int16(atoiDefault(q.Get("identity_type"), -1)),
 		FromUnix:       int64(atoiDefault(q.Get("from"), 0)),
 		ToUnix:         int64(atoiDefault(q.Get("to"), 0)),
-		Limit:          atoiDefault(q.Get("limit"), 50),
+		Limit:          pagination.Clamp(atoiDefault(q.Get("limit"), pagination.DefaultAdminLimit), pagination.DefaultAdminLimit, pagination.MaxLimit),
 		Offset:         atoiDefault(q.Get("offset"), 0),
 	}
 	rows, err := a.deps.Identity.AdminSearchUsers(req.Context(), f)

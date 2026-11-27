@@ -15,6 +15,7 @@ import (
 	"catcube/internal/kernel/adminauth"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/obs"
+	"catcube/internal/kernel/pagination"
 	"catcube/internal/kernel/rbac"
 	circlecontract "catcube/internal/modules/circle/contract"
 	contentcontract "catcube/internal/modules/content/contract"
@@ -289,9 +290,7 @@ func (a *Aggregator) handleHomeFeed(w http.ResponseWriter, req *http.Request) {
 	uid := userIDFrom(req.Context())
 	offset, _ := strconv.Atoi(req.URL.Query().Get("offset"))
 	limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
-	if limit <= 0 || limit > 50 {
-		limit = 20
-	}
+	limit = pagination.Clamp(limit, pagination.DefaultLimit, 50)
 	// 登录用户按画像匹配（权重由后台“匹配规则配置”控制）；异常时回退公开流。
 	var rec []discoverycontract.Card
 	var latest []discoverycontract.Card

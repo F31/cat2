@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"catcube/internal/kernel/pagination"
 	idcontract "catcube/internal/modules/identity/contract"
 	verifycontract "catcube/internal/modules/verify/contract"
 )
@@ -50,11 +51,9 @@ func (a *Aggregator) handleAdminOrgs(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 	limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
-	if limit <= 0 || limit > 200 {
-		limit = 100
-	}
+	limit = pagination.Clamp(limit, pagination.DefaultAdminLimit, pagination.MaxLimit)
 	rows, err := a.deps.Identity.AdminSearchUsers(ctx, idcontract.AdminUserFilter{
-		Status: status, RealnameStatus: -1, IdentityType: 2, Limit: 200,
+		Status: status, RealnameStatus: -1, IdentityType: 2, Limit: pagination.MaxLimit,
 	})
 	if err != nil {
 		writeErrCode(w, http.StatusInternalServerError, 9, "服务错误")
