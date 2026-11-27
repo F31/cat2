@@ -18,6 +18,7 @@ import { authApi } from './auth'
 import { aiApi } from './ai'
 import { cardsApi } from './cards'
 import { orgsApi } from './orgs'
+import { dictApi } from './dict'
 
 export type { AdminUser } from './users'
 export type { AdminContent } from './contents'
@@ -38,6 +39,7 @@ export type { AdminMenu } from './menu'
 export type { AiPrompt, AiUsage } from './ai'
 export type { AdminCard } from './cards'
 export type { AdminOrg, AdminOrgMember, AdminOrgDetail } from './orgs'
+export type { DictSubjectType, DictOption } from './dict'
 
 export type { AdminOrder } from './orders'
 export { ApiError } from './http'
@@ -119,6 +121,7 @@ export const adminApi = {
   ...aiApi,
   ...cardsApi,
   ...orgsApi,
+  ...dictApi,
 
 
   createUser(body: {
@@ -170,15 +173,7 @@ export const adminApi = {
   },
 
   // ---- 字典 / 画像字段模板 ----
-  dictSubjectTypes() {
-    return call<DictSubjectType[]>('GET', '/mp/v1/dict/subject-types')
-  },
-  dictOptions(dimension: string) {
-    return call<DictOption[]>('GET', `/mp/v1/dict/options?dimension=${encodeURIComponent(dimension)}`)
-  },
-  updateDictOption(code: string, body: { label: string; sort: number; enabled: boolean }) {
-    return call<{ saved: boolean }>('PUT', `/admin/v1/dict/options/${encodeURIComponent(code)}`, body)
-  },
+
   profileTemplates() {
     return call<{ items: ProfileTemplate[]; field_pool: FieldDef[] }>('GET', '/admin/v1/profile-templates')
   },
@@ -314,23 +309,7 @@ export const adminApi = {
 
 
 
-export interface DictSubjectType {
-  code: string
-  name: string
-  can_publish: boolean
-  home_visible: boolean
-  sort: number
-  enabled: boolean
-}
 
-export interface DictOption {
-  dimension: string
-  code: string
-  label: string
-  parent_code?: string
-  sort: number
-  enabled: boolean
-}
 
 export interface FieldDef {
   field: string
