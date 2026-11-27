@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, Descriptions, Image, Input, Modal, Select, Space, Spin, Table, Tag, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { adminApi, type AdminContent } from '../api/admin'
+import { useServerTable } from '../hooks/useServerTable'
 
 const STATUS: Record<number, { text: string; color: string }> = {  0: { text: '审核中', color: 'orange' },
   1: { text: '展示中', color: 'green' },
@@ -115,13 +116,10 @@ const fmtDateTime = (v: unknown) => {
 
 // 内容管理：列表 + 下架（下架原因）。
 export default function Contents() {
-  const [rows, setRows] = useState<AdminContent[]>([])
-  const [loading, setLoading] = useState(false)
   const [kind, setKind] = useState<string | undefined>()
   const [status, setStatus] = useState<number | undefined>()
   const [trashed, setTrashed] = useState(false)
   const [page, setPage] = useState(1)
-  const [total, setTotal] = useState(0)
   const [target, setTarget] = useState<AdminContent | null>(null)
   const [reason, setReason] = useState('')
   const [review, setReview] = useState<{ row: AdminContent; approve: boolean } | null>(null)
@@ -136,31 +134,19 @@ export default function Contents() {
   const [batch, setBatch] = useState<{ action: 'approve' | 'takedown' | 'delete' } | null>(null)
   const [batchReason, setBatchReason] = useState('')
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await adminApi.contents({ kind, status, trashed, page, pageSize: 20 })
-      const items = res.items ?? []
-      setRows(items)
-      setTotal(res.total ?? items.length)
-      const ids = Array.from(new Set(items.map((r) => r.owner_ref?.id).filter(Boolean) as string[]))
-      const brief = ids.length ? await adminApi.usersBrief(ids).catch(() => ({ items: [] })) : { items: [] }
-      const byId = new Map(brief.items.map((u) => [u.id, u]))
-      const entries = ids.map((id) => {
-        const u = byId.get(id)
-        return [id, u ? { name: u.real_name || u.nickname || id, phone: u.phone_masked || '未绑定' } : { name: id, phone: '—' }] as const
-      })
-      setOwnerMap(Object.fromEntries(entries))
-    } catch (e) {
-      message.error(errText(e))
-    } finally {
-      setLoading(false)
-    }
+  const { rows, loading, total, reload } = useServerTable<AdminContent>(async () => {
+    const res = await adminApi.contents({ kind, status, trashed, page, pageSize: 20 })
+    const items = res.items ?? []
+    const ids = Array.from(new Set(items.map((r) => r.owner_ref?.id).filter(Boolean) as string[]))
+    const brief = ids.length ? await adminApi.usersBrief(ids).catch(() => ({ items: [] })) : { items: [] }
+    const byId = new Map(brief.items.map((u) => [u.id, u]))
+    const entries = ids.map((id) => {
+      const u = byId.get(id)
+      return [id, u ? { name: u.real_name || u.nickname || id, phone: u.phone_masked || '未绑定' } : { name: id, phone: '—' }] as const
+    })
+    setOwnerMap(Object.fromEntries(entries))
+    return { items, total: res.total ?? items.length }
   }, [kind, status, trashed, page])
-
-  useEffect(() => {
-    void load()
-  }, [load])
 
   useEffect(() => {
     void adminApi
@@ -175,7 +161,7 @@ export default function Contents() {
       await adminApi.takedownContent(target.id, reason)
       message.success('已下架')
       setTarget(null)
-      void load()
+      void reload()
     } catch (e) {
       message.error(errText(e))
     }
@@ -192,7 +178,7 @@ export default function Contents() {
       message.success('已处理')
       setReview(null)
       setReviewReason('')
-      void load()
+      void reload()
     } catch (e) {
       message.error(errText(e))
     }
@@ -233,7 +219,7 @@ export default function Contents() {
       setSelected([])
       setBatch(null)
       setBatchReason('')
-      void load()
+      void reload()
     } catch (e) {
       message.error(errText(e))
     }
@@ -315,7 +301,7 @@ export default function Contents() {
                 onClick={async () => {
                   await adminApi.undeleteContent(r.id)
                   message.success('已恢复')
-                  void load()
+                  void reload()
                 }}
               >
                 恢复
@@ -332,7 +318,7 @@ export default function Contents() {
                     onOk: async () => {
                       await adminApi.purgeContent(r.id)
                       message.success('已彻底删除')
-                      void load()
+                      void reload()
                     },
                   })
                 }}
@@ -391,7 +377,7 @@ export default function Contents() {
                 onClick={async () => {
                   await adminApi.restoreContent(r.id, '后台审核恢复上架')
                   message.success('已通过恢复')
-                  void load()
+                  void reload()
                 }}
               >
                 通过恢复
@@ -402,7 +388,7 @@ export default function Contents() {
                 onClick={async () => {
                   await adminApi.rejectRestore(r.id)
                   message.success('已驳回恢复')
-                  void load()
+                  void reload()
                 }}
               >
                 驳回恢复
@@ -418,7 +404,7 @@ export default function Contents() {
                 onClick={async () => {
                   await adminApi.requestRestore(r.id)
                   message.success('已提交恢复申请')
-                  void load()
+                  void reload()
                 }}
               >
                 申请恢复
@@ -435,7 +421,7 @@ export default function Contents() {
                     onOk: async () => {
                       await adminApi.deleteContent(r.id)
                       message.success('已移入回收站')
-                      void load()
+                      void reload()
                     },
                   })
                 }}
@@ -478,7 +464,7 @@ export default function Contents() {
             { value: 2, label: '已下架' },
           ]}
         />
-        <Button onClick={() => void load()}>刷新</Button>
+        <Button onClick={() => void reload()}>刷新</Button>
         <Button type={trashed ? 'primary' : 'default'} onClick={() => { setTrashed(!trashed); setPage(1) }}>
           {trashed ? '返回内容列表' : '回收站'}
         </Button>
