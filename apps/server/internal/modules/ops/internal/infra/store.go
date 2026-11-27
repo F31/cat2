@@ -20,6 +20,24 @@ type AuditRecord struct {
 	Archived                                   bool
 }
 
+func (s *Store) ListAudits(ctx context.Context, sql string, args ...any) ([]AuditRecord, error) {
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AuditRecord{}
+	for rows.Next() {
+		var r AuditRecord
+		if err := rows.Scan(&r.ID, &r.ActorID, &r.ActorType, &r.Channel, &r.Action, &r.Target, &r.Detail, &r.Result,
+			&r.IP, &r.UA, &r.RID, &r.Hash, &r.CreatedAt, &r.Archived); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) DeniedLast5m(ctx context.Context) (int64, error) {
 	var n int64
 	err := s.pool.QueryRow(ctx, `

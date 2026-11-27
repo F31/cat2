@@ -233,27 +233,15 @@ func (m *Module) handleAudits(w http.ResponseWriter, req *http.Request) {
 		       COALESCE(host(ip),''), COALESCE(user_agent,''), COALESCE(request_id,''), btrim(hash),
 		       EXTRACT(EPOCH FROM created_at)::bigint, archived_at IS NOT NULL
 		FROM sys_audit WHERE %s ORDER BY created_at DESC, id DESC LIMIT $%d`, strings.Join(where, " AND "), len(args))
-	rows, err := m.deps.Pool.Query(req.Context(), sql, args...)
+	rows, err := infra.NewStore(m.deps.Pool).ListAudits(req.Context(), sql, args...)
 	if err != nil {
 		writeErr(w, 9, "服务错误")
 		return
 	}
-	defer rows.Close()
-	items := make([]map[string]any, 0)
-	for rows.Next() {
-		var id, actorID, createdAt int64
-		var actorType, result int16
-		var channel, action, target, ua, rid, hash string
-		var detail []byte
-		var archived bool
-		var ip string
-		if err := rows.Scan(&id, &actorID, &actorType, &channel, &action, &target, &detail, &result,
-			&ip, &ua, &rid, &hash, &createdAt, &archived); err != nil {
-			writeErr(w, 9, "服务错误")
-			return
-		}
-		items = append(items, auditRow(id, actorID, actorType, channel, action, target, detail, result, ip, rid, hash, createdAt, archived,
-			m.actorName(req, actorID), auditActionLabel(action)))
+	items := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, auditRow(r.ID, r.ActorID, r.ActorType, r.Channel, r.Action, r.Target, r.Detail, r.Result, r.IP, r.RID, r.Hash, r.CreatedAt, r.Archived,
+			m.actorName(req, r.ActorID), auditActionLabel(r.Action)))
 	}
 	writeData(w, map[string]any{"items": items})
 }
