@@ -537,22 +537,7 @@ func (m *Module) provider(subjectType string) contract.ReviewSubjectProvider {
 }
 
 func (m *Module) loadTask(ctx context.Context, id int64) (contract.ReviewTask, error) {
-	var t contract.ReviewTask
-	err := m.deps.Pool.QueryRow(ctx,
-		`SELECT id, source, subject_type, subject_id,
-			CASE
-				WHEN subject_type LIKE 'content.%' THEN COALESCE((SELECT title FROM cnt_item WHERE id=subject_id), '')
-				WHEN subject_type='circle.demand' THEN COALESCE((SELECT title FROM cir_demand WHERE id=subject_id), '')
-				WHEN subject_type='profile' THEN COALESCE((SELECT name FROM prf_card WHERE user_id=subject_id), '')
-				WHEN subject_type='msg.message' THEN COALESCE((SELECT left(content, 40) FROM msg_message WHERE id=subject_id), '')
-				ELSE ''
-			END,
-			risk_level, status, COALESCE(reason,'') FROM trs_review_task WHERE id=$1`, id).
-		Scan(&t.ID, &t.Source, &t.SubjectType, &t.SubjectID, &t.SubjectTitle, &t.RiskLevel, &t.Status, &t.Reason)
-	if err != nil {
-		return t, err
-	}
-	return t, nil
+	return infra.NewStore(m.deps.Pool).LoadTask(ctx, id)
 }
 
 func (m *Module) markReportHandled(ctx context.Context, targetType string, targetID int64) error {
