@@ -768,6 +768,36 @@ func (s *Store) AdminMounts(ctx context.Context, circleID int64) ([]AdminMountRo
 	return out, rows.Err()
 }
 
+type AdminCircleRow struct {
+	ID, OwnerID  int64
+	Name, Region string
+	Type, Status int16
+	Prev         *int16
+	Members      int
+	Created      time.Time
+}
+
+func (s *Store) AdminCircles(ctx context.Context, q string, limit, status int) ([]AdminCircleRow, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, name, type, status, owner_user_id, member_count, COALESCE(region_code,''), created_at, prev_status
+		FROM cir_circle
+		WHERE ($1 = '' OR name ILIKE '%' || $1 || '%') AND ($3 < 0 OR status=$3)
+		ORDER BY created_at DESC LIMIT $2`, q, limit, status)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AdminCircleRow{}
+	for rows.Next() {
+		var r AdminCircleRow
+		if err := rows.Scan(&r.ID, &r.Name, &r.Type, &r.Status, &r.OwnerID, &r.Members, &r.Region, &r.Created, &r.Prev); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 type CircleDetailRow struct {
 	Name, Intro, Region string
 	Type, Status        int16
