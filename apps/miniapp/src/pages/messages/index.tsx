@@ -28,6 +28,14 @@ function formatSessionTime(value?: string | null): string {
 }
 
 // 消息 Tab：系统通知置顶 + 单聊/群聊会话列表；展示最后消息与时间，并同步 Tab 未读角标。
+function readState(s: Session): string {
+  if (s.last_from_me) {
+    if (s.kind === 2) return '已发送'
+    return s.peer_read ? '对方已读' : '对方未读'
+  }
+  return s.unread > 0 ? '未读' : '已读'
+}
+
 export default function Messages() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [noticeUnread, setNoticeUnread] = useState(0)
@@ -122,8 +130,14 @@ export default function Messages() {
                 <Text className="session-item__preview">{s.last_preview || '暂无消息'}</Text>
               </View>
               <View className="session-item__meta">
-                <Text className={`session-item__read ${s.unread > 0 ? 'session-item__read--unread' : ''}`}>
-                  {s.unread > 0 ? '未读' : '已读'}
+                <Text
+                  className={`session-item__read ${
+                    (s.last_from_me && s.kind === 1 && !s.peer_read) || (!s.last_from_me && s.unread > 0)
+                      ? 'session-item__read--unread'
+                      : ''
+                  }`}
+                >
+                  {readState(s)}
                 </Text>
                 <Text className="session-item__time">{formatSessionTime(s.last_message_at)}</Text>
                 {s.unread > 0 ? <Text className="badge">{s.unread}</Text> : null}

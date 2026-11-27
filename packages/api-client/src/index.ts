@@ -333,6 +333,8 @@ export interface Session {
   title?: string
   last_preview?: string
   last_sender_id?: string
+  last_from_me?: boolean
+  peer_read?: boolean
   last_message_at?: string | null
 }
 

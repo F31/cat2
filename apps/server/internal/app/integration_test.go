@@ -2840,9 +2840,11 @@ func TestIntegrationMsgFlow(t *testing.T) {
 	_, env = h.do(http.MethodGet, "/api/mp/v1/sessions", bTok, nil)
 	var list struct {
 		Items []struct {
-			ID     int64 `json:"id,string"`
-			Unread int   `json:"unread"`
-			Peer   struct {
+			ID         int64 `json:"id,string"`
+			Unread     int   `json:"unread"`
+			LastFromMe bool  `json:"last_from_me"`
+			PeerRead   bool  `json:"peer_read"`
+			Peer       struct {
 				UserID int64 `json:"user_id,string"`
 			} `json:"peer"`
 		} `json:"items"`
@@ -2873,6 +2875,13 @@ func TestIntegrationMsgFlow(t *testing.T) {
 		t.Fatalf("非成员拉取应 070002/403: %d %+v", status, env)
 	}
 
+	// A 视角：最后一条是 A 发出，B 未读时应为 peer_read=false
+	_, env = h.do(http.MethodGet, "/api/mp/v1/sessions", aTok, nil)
+	_ = json.Unmarshal(env.Data, &list)
+	if len(list.Items) != 1 || !list.Items[0].LastFromMe || list.Items[0].PeerRead {
+		t.Fatalf("A 视角应显示本人发出且对方未读: %+v", list.Items)
+	}
+
 	// B 已读 → 未读清零
 	if status, env := h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/sessions/%d/read", sid), bTok, map[string]any{"read_seq": 2}); status != http.StatusOK || env.Code != 0 {
 		t.Fatalf("已读失败: %d %+v", status, env)
@@ -2881,6 +2890,12 @@ func TestIntegrationMsgFlow(t *testing.T) {
 	_ = json.Unmarshal(env.Data, &list)
 	if len(list.Items) != 1 || list.Items[0].Unread != 0 {
 		t.Fatalf("已读后未读应 0: %+v", list.Items)
+	}
+	// A 视角：B 已读后 peer_read=true
+	_, env = h.do(http.MethodGet, "/api/mp/v1/sessions", aTok, nil)
+	_ = json.Unmarshal(env.Data, &list)
+	if len(list.Items) != 1 || !list.Items[0].LastFromMe || !list.Items[0].PeerRead {
+		t.Fatalf("A 视角应显示对方已读: %+v", list.Items)
 	}
 
 	// MessageSent 事件已入 Outbox

@@ -16,10 +16,10 @@ import (
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/policy"
+	idcontract "catcube/internal/modules/identity/contract"
 	"catcube/internal/modules/msg/contract"
 	"catcube/internal/modules/msg/internal/domain"
 	"catcube/internal/modules/msg/internal/infra"
-	idcontract "catcube/internal/modules/identity/contract"
 	"catcube/internal/shared/entityref"
 	"catcube/pkg/ids"
 )
@@ -172,6 +172,8 @@ func (s *Service) Sessions(ctx context.Context, userID int64) ([]contract.Sessio
 	for _, r := range rows {
 		item := contract.Session{ID: r.ID, Kind: r.Kind, LastSeq: r.LastSeq, Unread: r.Unread,
 			LastMessageAt: r.LastMessageAt, Title: r.Title, LastPreview: r.LastPreview, LastSenderID: r.LastSenderID}
+		item.LastFromMe = r.LastSenderID == userID
+		item.PeerRead = r.Kind == contract.KindDM && item.LastFromMe && r.PeerReadSeq >= r.LastSeq
 		if r.Kind == contract.KindDM && r.PeerID > 0 {
 			item.Peer = s.peer(ctx, r.PeerID)
 		}

@@ -36,18 +36,20 @@ type Session struct {
 	Title         string     `json:"title,omitempty"`        // 群聊名称
 	LastPreview   string     `json:"last_preview,omitempty"` // 最后消息摘要
 	LastSenderID  int64      `json:"last_sender_id,string,omitempty"`
+	LastFromMe    bool       `json:"last_from_me"` // 最后一条是否本人发出
+	PeerRead      bool       `json:"peer_read"`    // 单聊：本人最后一条是否已被对方读取
 }
 
 // Message 消息。
 type Message struct {
-	ID        int64     `json:"id,string"`
-	SessionID int64     `json:"session_id,string"`
-	Seq       int64     `json:"seq"`
-	SenderID  int64     `json:"sender_id,string"`
-	SenderName string   `json:"sender_name,omitempty"`
-	MsgType   int16     `json:"msg_type"`
-	Content   string    `json:"content"`
-	CreatedAt time.Time `json:"created_at"`
+	ID         int64     `json:"id,string"`
+	SessionID  int64     `json:"session_id,string"`
+	Seq        int64     `json:"seq"`
+	SenderID   int64     `json:"sender_id,string"`
+	SenderName string    `json:"sender_name,omitempty"`
+	MsgType    int16     `json:"msg_type"`
+	Content    string    `json:"content"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 // EnsureResult 发起会话结果。

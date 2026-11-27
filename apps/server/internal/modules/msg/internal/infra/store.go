@@ -38,6 +38,7 @@ type SessionRow struct {
 	Title         string
 	LastPreview   string
 	LastSenderID  int64
+	PeerReadSeq   int64
 }
 
 // MessageRow 消息行。
@@ -112,7 +113,9 @@ func (s *Store) ListSessions(ctx context.Context, userID int64) ([]SessionRow, e
 		                  WHERE pm.session_id=s.id AND pm.user_id<>$1 LIMIT 1), 0) AS peer_id,
 		       COALESCE(s.title, '') AS title,
 		       COALESCE(lm.content, '') AS last_preview,
-		       COALESCE(lm.sender_id, 0) AS last_sender_id
+		       COALESCE(lm.sender_id, 0) AS last_sender_id,
+		       COALESCE((SELECT MAX(pr.read_seq) FROM msg_read_cursor pr
+		                  WHERE pr.session_id=s.id AND pr.user_id<>$1), 0) AS peer_read_seq
 		  FROM msg_session s
 		  JOIN msg_session_member m ON m.session_id=s.id AND m.user_id=$1
 		  LEFT JOIN msg_read_cursor c ON c.session_id=s.id AND c.user_id=$1
@@ -127,7 +130,7 @@ func (s *Store) ListSessions(ctx context.Context, userID int64) ([]SessionRow, e
 	var out []SessionRow
 	for rows.Next() {
 		var r SessionRow
-		if err := rows.Scan(&r.ID, &r.Kind, &r.LastSeq, &r.LastMessageAt, &r.Unread, &r.PeerID, &r.Title, &r.LastPreview, &r.LastSenderID); err != nil {
+		if err := rows.Scan(&r.ID, &r.Kind, &r.LastSeq, &r.LastMessageAt, &r.Unread, &r.PeerID, &r.Title, &r.LastPreview, &r.LastSenderID, &r.PeerReadSeq); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
