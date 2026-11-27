@@ -465,6 +465,37 @@ func (s *Store) ListObjects(ctx context.Context, typ string, limit, offset int) 
 	return out, rows.Err()
 }
 
+func (s *Store) RecordClick(ctx context.Context, userID int64, ref string, bucket int16) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO dsc_click(user_id, doc_ref, bucket) VALUES ($1,$2,$3)`, userID, ref, bucket)
+	return err
+}
+
+func (s *Store) ReconcileCounts(ctx context.Context) (docs, active, profiles, contents, circles, demands int64, err error) {
+	err = s.pool.QueryRow(ctx, `
+		SELECT
+			(SELECT count(1) FROM dsc_search_doc),
+			(SELECT count(1) FROM dsc_search_doc WHERE active=true),
+			(SELECT count(1) FROM dsc_search_doc WHERE doc_type IN ('user','org')),
+			(SELECT count(1) FROM dsc_search_doc WHERE doc_type LIKE 'content.%'),
+			(SELECT count(1) FROM dsc_search_doc WHERE doc_type='circle'),
+			(SELECT count(1) FROM dsc_search_doc WHERE doc_type='circle.demand')`).
+		Scan(&docs, &active, &profiles, &contents, &circles, &demands)
+	return
+}
+
+func (s *Store) ExposureMetrics24h(ctx context.Context) (impressions, users, refs int64, err error) {
+	err = s.pool.QueryRow(ctx, `
+		SELECT count(1), count(DISTINCT user_id), count(DISTINCT doc_ref)
+		FROM dsc_exposure WHERE shown_at >= now() - interval '24 hours'`).Scan(&impressions, &users, &refs)
+	return
+}
+
+func (s *Store) ClickCount24h(ctx context.Context) (int64, error) {
+	var n int64
+	err := s.pool.QueryRow(ctx, `SELECT count(1) FROM dsc_click WHERE clicked_at >= now() - interval '24 hours'`).Scan(&n)
+	return n, err
+}
+
 func arr(a []string) []string {
 	if a == nil {
 		return []string{}

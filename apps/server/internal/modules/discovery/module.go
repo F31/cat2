@@ -126,9 +126,8 @@ func (m *Module) handleMatchClick(w http.ResponseWriter, req *http.Request) {
 		writeErr(w, 1, "参数错误")
 		return
 	}
-	if _, err := m.deps.Pool.Exec(req.Context(), `
-		INSERT INTO dsc_click(user_id, doc_ref, bucket) VALUES ($1,$2,$3)`,
-		userIDFrom(req.Context()), ref, m.svc.BucketFor(req.Context(), userIDFrom(req.Context()))); err != nil {
+	if err := infra.NewStore(m.deps.Pool).RecordClick(req.Context(), userIDFrom(req.Context()), ref,
+		m.svc.BucketFor(req.Context(), userIDFrom(req.Context()))); err != nil {
 		writeErr(w, 9, "服务错误")
 		return
 	}
@@ -145,16 +144,8 @@ func (m *Module) handleRebuild(w http.ResponseWriter, req *http.Request) {
 }
 
 func (m *Module) handleReconcile(w http.ResponseWriter, req *http.Request) {
-	var docs, active, profiles, contents, circles, demands int64
-	if err := m.deps.Pool.QueryRow(req.Context(), `
-		SELECT
-			(SELECT count(1) FROM dsc_search_doc),
-			(SELECT count(1) FROM dsc_search_doc WHERE active=true),
-			(SELECT count(1) FROM dsc_search_doc WHERE doc_type IN ('user','org')),
-			(SELECT count(1) FROM dsc_search_doc WHERE doc_type LIKE 'content.%'),
-			(SELECT count(1) FROM dsc_search_doc WHERE doc_type='circle'),
-			(SELECT count(1) FROM dsc_search_doc WHERE doc_type='circle.demand')`).
-		Scan(&docs, &active, &profiles, &contents, &circles, &demands); err != nil {
+	docs, active, profiles, contents, circles, demands, err := infra.NewStore(m.deps.Pool).ReconcileCounts(req.Context())
+	if err != nil {
 		writeErr(w, 9, "服务错误")
 		return
 	}
@@ -165,15 +156,13 @@ func (m *Module) handleReconcile(w http.ResponseWriter, req *http.Request) {
 }
 
 func (m *Module) handleMatchMetrics(w http.ResponseWriter, req *http.Request) {
-	var impressions, users, refs, clicks int64
-	if err := m.deps.Pool.QueryRow(req.Context(), `
-		SELECT count(1), count(DISTINCT user_id), count(DISTINCT doc_ref)
-		FROM dsc_exposure WHERE shown_at >= now() - interval '24 hours'`).Scan(&impressions, &users, &refs); err != nil {
+	impressions, users, refs, err := infra.NewStore(m.deps.Pool).ExposureMetrics24h(req.Context())
+	if err != nil {
 		writeErr(w, 9, "服务错误")
 		return
 	}
-	if err := m.deps.Pool.QueryRow(req.Context(), `
-		SELECT count(1) FROM dsc_click WHERE clicked_at >= now() - interval '24 hours'`).Scan(&clicks); err != nil {
+	clicks, err := infra.NewStore(m.deps.Pool).ClickCount24h(req.Context())
+	if err != nil {
 		writeErr(w, 9, "服务错误")
 		return
 	}
