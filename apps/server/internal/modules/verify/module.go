@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 
+	"catcube/internal/kernel/adminauth"
+	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -66,34 +68,34 @@ func (m *Module) Register(r *module.Registry) error {
 		// 企业/组织审核（个人企业身份由企业管理员审）
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/certs/{id}/review", Handler: m.auth(m.handleOrgReviewCert)},
 		// 平台审核认证（全类型）
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/certs/{id}/review", Handler: m.auth(m.handlePlatformReviewCert), Admin: true, Perm: rbac.PermCertReview},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/certs/pending", Handler: m.auth(m.handlePendingCerts), Admin: true, Perm: rbac.PermCertReview},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/certs", Handler: m.auth(m.handleAdminCerts), Admin: true, Perm: rbac.PermCertReview},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/certs/{id}/realname", Handler: m.auth(m.handleAdminRealnameDetail), Admin: true, Perm: rbac.PermCertReview},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/certs/{id}/review", Handler: m.handlePlatformReviewCert, Admin: true, Perm: rbac.PermCertReview},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/certs/pending", Handler: m.handlePendingCerts, Admin: true, Perm: rbac.PermCertReview},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/certs", Handler: m.handleAdminCerts, Admin: true, Perm: rbac.PermCertReview},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/certs/{id}/realname", Handler: m.handleAdminRealnameDetail, Admin: true, Perm: rbac.PermCertReview},
 		// 一人多单位（归属核验）
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/affiliations", Handler: m.auth(m.handleApplyAffiliation)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/affiliations/mine", Handler: m.auth(m.handleMyAffiliations)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/affiliations/pending", Handler: m.auth(m.handlePendingAffiliations)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/affiliations/{id}/verify", Handler: m.auth(m.handleVerifyAffiliation)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/affiliations/{id}/primary", Handler: m.auth(m.handleSetPrimary)},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/affiliations/{id}/resolve", Handler: m.auth(m.handleResolveAffiliation), Admin: true, Perm: "governance:org:manage"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/affiliations/{id}/resolve", Handler: m.handleResolveAffiliation, Admin: true, Perm: "governance:org:manage"},
 		// 认证标识配置（后台：新增类型=加配置，不改接口）
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/badges", Handler: m.auth(m.handleBadgeDefs), Admin: true, Perm: "verify:badge:set"},
-		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/badges/{code}", Handler: m.auth(m.handleUpsertBadge), Admin: true, Perm: "verify:badge:set"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/badges/grant", Handler: m.auth(m.handleGrantBadge), Admin: true, Perm: "verify:badge:set"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/badges", Handler: m.handleBadgeDefs, Admin: true, Perm: "verify:badge:set"},
+		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/badges/{code}", Handler: m.handleUpsertBadge, Admin: true, Perm: "verify:badge:set"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/badges/grant", Handler: m.handleGrantBadge, Admin: true, Perm: "verify:badge:set"},
 		// 平台代处理：超期未核验归属（p4 §4.4）
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/affiliations/overdue", Handler: m.auth(m.handleOverdueAffiliations), Admin: true, Perm: "verify:cert:review"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/affiliations/overdue", Handler: m.handleOverdueAffiliations, Admin: true, Perm: "verify:cert:review"},
 		// 组织管理（运营）：认证提交、成员辅助加入/移除、管理员查看
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/orgs/{id}/certifications", Handler: m.auth(m.handleAdminSubmitOrgCert), Admin: true, Perm: rbac.PermOrgManage},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/orgs/{id}/members", Handler: m.auth(m.handleAdminOrgMembers), Admin: true, Perm: rbac.PermOrgManage},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/orgs/{id}/members", Handler: m.auth(m.handleAdminAddOrgMember), Admin: true, Perm: rbac.PermOrgManage},
-		module.Route{Method: http.MethodDelete, Path: "/api/admin/v1/orgs/{id}/members/{uid}", Handler: m.auth(m.handleAdminRemoveOrgMember), Admin: true, Perm: rbac.PermOrgManage},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/orgs/{id}/admins", Handler: m.auth(m.handleAdminOrgAdmins), Admin: true, Perm: rbac.PermOrgManage},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/orgs/{id}/certifications", Handler: m.handleAdminSubmitOrgCert, Admin: true, Perm: rbac.PermOrgManage},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/orgs/{id}/members", Handler: m.handleAdminOrgMembers, Admin: true, Perm: rbac.PermOrgManage},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/orgs/{id}/members", Handler: m.handleAdminAddOrgMember, Admin: true, Perm: rbac.PermOrgManage},
+		module.Route{Method: http.MethodDelete, Path: "/api/admin/v1/orgs/{id}/members/{uid}", Handler: m.handleAdminRemoveOrgMember, Admin: true, Perm: rbac.PermOrgManage},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/orgs/{id}/admins", Handler: m.handleAdminOrgAdmins, Admin: true, Perm: rbac.PermOrgManage},
 		// 组织管理员机制
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/orgs/{id}/admins", Handler: m.auth(m.handleInviteOrgAdmin)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/orgs/{id}/admins", Handler: m.auth(m.handleOrgAdmins)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/org-admin-invites/{id}/confirm", Handler: m.auth(m.handleConfirmOrgAdmin)},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/orgs/{id}/admins/reset", Handler: m.auth(m.handleResetOrgAdmin), Admin: true, Perm: "governance:org:manage"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/orgs/{id}/admins/reset", Handler: m.handleResetOrgAdmin, Admin: true, Perm: "governance:org:manage"},
 	)
 	r.AuditPoints = append(r.AuditPoints,
 		audit.Point{Action: "verify:cert:review", Path: "/api/admin/v1/certs/{id}/review", Required: true, LogFailed: true, Module: "verify"},
@@ -322,6 +324,9 @@ func userIDFrom(ctx context.Context) int64 {
 	if v, ok := ctx.Value(ctxUserID{}).(int64); ok {
 		return v
 	}
+	if v, ok := adminauth.UserIDFrom(ctx); ok {
+		return v
+	}
 	return 0
 }
 
@@ -419,9 +424,7 @@ func writeData(w http.ResponseWriter, data any) {
 }
 
 func writeErr(w http.ResponseWriter, code int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(httpStatus(code))
-	_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": message})
+	apperr.Write(w, apperr.New(httpStatus(code), code, message))
 }
 
 // capProvider 能力提供者：已实名 / 已认证（一期恒否）/ 组织管理员（一期恒否）。
