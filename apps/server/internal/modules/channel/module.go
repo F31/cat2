@@ -400,13 +400,10 @@ func (m *Module) Overview(ctx context.Context, userID int64, month string) (cont
 	if month == "" {
 		month = time.Now().Format("2006-01")
 	}
-	var monthFen, totalFen int64
-	_ = m.deps.Pool.QueryRow(ctx, `SELECT COALESCE(sum(amount_fen),0) FROM chn_commission WHERE operator_id=$1 AND month=$2`, o.ID, month).Scan(&monthFen)
-	_ = m.deps.Pool.QueryRow(ctx, `SELECT COALESCE(sum(amount_fen),0) FROM chn_commission WHERE operator_id=$1`, o.ID).Scan(&totalFen)
+	st := infra.NewStore(m.deps.Pool)
+	monthFen, totalFen := st.SumCommission(ctx, o.ID, month)
 	t := contract.Target{Year: time.Now().Year()}
-	_ = m.deps.Pool.QueryRow(ctx, `
-		SELECT paid_member_count, landing_project_count FROM chn_annual_target WHERE operator_id=$1 AND year=$2`,
-		o.ID, t.Year).Scan(&t.PaidMemberCount, &t.LandingProjectCount)
+	t.PaidMemberCount, t.LandingProjectCount = st.AnnualTarget(ctx, o.ID, t.Year)
 	cs, _ := m.commissions(ctx, o.ID, month, 20)
 	return contract.Overview{Operator: o, Month: month, MonthFen: monthFen, TotalFen: totalFen, Target: t, Commissions: cs}, nil
 }

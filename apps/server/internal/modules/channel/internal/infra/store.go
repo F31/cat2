@@ -70,6 +70,19 @@ func (s *Store) CreateAttribution(ctx context.Context, id, userID, operatorID in
 	return err
 }
 
+func (s *Store) SumCommission(ctx context.Context, operatorID int64, month string) (monthFen, totalFen int64) {
+	_ = s.pool.QueryRow(ctx, `SELECT COALESCE(sum(amount_fen),0) FROM chn_commission WHERE operator_id=$1 AND month=$2`, operatorID, month).Scan(&monthFen)
+	_ = s.pool.QueryRow(ctx, `SELECT COALESCE(sum(amount_fen),0) FROM chn_commission WHERE operator_id=$1`, operatorID).Scan(&totalFen)
+	return
+}
+
+func (s *Store) AnnualTarget(ctx context.Context, operatorID int64, year int) (paidMembers, landingProjects int) {
+	_ = s.pool.QueryRow(ctx, `
+		SELECT paid_member_count, landing_project_count FROM chn_annual_target WHERE operator_id=$1 AND year=$2`,
+		operatorID, year).Scan(&paidMembers, &landingProjects)
+	return
+}
+
 func (s *Store) FindOperatorByUser(ctx context.Context, userID int64) (contract.Operator, bool, error) {
 	var o contract.Operator
 	var opened *time.Time
