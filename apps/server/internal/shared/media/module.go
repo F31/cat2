@@ -230,6 +230,12 @@ func (m *Module) UploadBytes(ctx context.Context, _ string, mime string, data []
 	if len(data) == 0 || int64(len(data)) > maxSizeBytes {
 		return 0, fmt.Errorf("media: 文件大小不能超过 5MB")
 	}
+	// 以文件头为准，拒绝伪造 Content-Type；检测成功则用真实 MIME 覆盖声明值。
+	detected := http.DetectContentType(data)
+	if detected != "image/jpeg" && detected != "image/png" {
+		return 0, fmt.Errorf("media: 文件内容不是有效图片")
+	}
+	mime = detected
 	id := ids.New()
 	objectKey := fmt.Sprintf("org/%d", id)
 	if _, err := m.pool.Exec(ctx,
