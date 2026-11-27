@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -380,7 +381,7 @@ func (s *Service) sendReminder(ctx context.Context, kind string, refID, userID i
 }
 
 func daysLeft(at time.Time) int {
-	d := int(time.Until(at).Hours()/24) + 1
+	d := int(math.Ceil(time.Until(at).Hours() / 24))
 	if d < 1 {
 		d = 1
 	}
