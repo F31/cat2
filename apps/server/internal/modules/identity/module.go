@@ -829,11 +829,8 @@ func (m *Module) handleAdminCreateUser(w http.ResponseWriter, req *http.Request)
 	}
 	hmac := sensitive.BlindIndex(m.deps.BlindKey, body.Phone)
 	id := int64(ids.New())
-	if _, err := m.deps.Pool.Exec(req.Context(), `
-		INSERT INTO idn_user (id, phone_enc, phone_hmac, nickname, status, identity_type,
-			id_card_name_enc, id_card_no_enc, region_code, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,0,$5,$6,$7,NULLIF($8,''),now(),now())`,
-		id, enc, hmac, body.Nickname, body.IdentityType, nameEnc, idEnc, body.RegionCode); err != nil {
+	if err := infra.NewStore(m.deps.Pool).CreateAdminUser(req.Context(), id, enc, hmac, body.Nickname,
+		body.IdentityType, nameEnc, idEnc, body.RegionCode); err != nil {
 		writeErr(w, 1, "手机号已存在或创建失败")
 		return
 	}
@@ -935,11 +932,8 @@ func (m *Module) handleAdminUpdateUser(w http.ResponseWriter, req *http.Request)
 		}
 		regionCode = body.RegionCode
 	}
-	if _, err := m.deps.Pool.Exec(req.Context(), `
-		UPDATE idn_user SET nickname=$2, identity_type=$3, phone_enc=$4, phone_hmac=$5,
-			id_card_name_enc=$6, id_card_no_enc=$7, region_code=NULLIF($8,''),
-			authz_ver=authz_ver+$9, updated_at=now() WHERE id=$1`,
-		id, nickname, identityType, enc, hmac, nameEnc, idEnc, regionCode, bump); err != nil {
+	if err := infra.NewStore(m.deps.Pool).UpdateUser(req.Context(), id, nickname, identityType,
+		enc, hmac, nameEnc, idEnc, regionCode, bump); err != nil {
 		writeErr(w, 1, "手机号已存在或更新失败")
 		return
 	}

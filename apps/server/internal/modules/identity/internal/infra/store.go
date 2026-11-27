@@ -350,3 +350,21 @@ func (s *Store) MarkRealname(ctx context.Context, userID int64, status int16) er
 	_, err := s.pool.Exec(ctx, `UPDATE idn_user SET realname_status=$2, updated_at=now() WHERE id=$1`, userID, status)
 	return err
 }
+
+func (s *Store) CreateAdminUser(ctx context.Context, id int64, enc, hmac []byte, nickname string, identityType int16, nameEnc, idEnc []byte, region string) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO idn_user (id, phone_enc, phone_hmac, nickname, status, identity_type,
+			id_card_name_enc, id_card_no_enc, region_code, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,0,$5,$6,$7,NULLIF($8,''),now(),now())`,
+		id, enc, hmac, nickname, identityType, nameEnc, idEnc, region)
+	return err
+}
+
+func (s *Store) UpdateUser(ctx context.Context, id int64, nickname string, identityType int16, enc, hmac, nameEnc, idEnc []byte, region string, bump int) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE idn_user SET nickname=$2, identity_type=$3, phone_enc=$4, phone_hmac=$5,
+			id_card_name_enc=$6, id_card_no_enc=$7, region_code=NULLIF($8,''),
+			authz_ver=authz_ver+$9, updated_at=now() WHERE id=$1`,
+		id, nickname, identityType, enc, hmac, nameEnc, idEnc, region, bump)
+	return err
+}
