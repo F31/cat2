@@ -12,6 +12,7 @@ import (
 	"catcube/internal/kernel/obs"
 	"catcube/internal/modules/cube/contract"
 	"catcube/internal/modules/cube/internal/domain"
+	"catcube/internal/modules/cube/internal/infra"
 	tradecontract "catcube/internal/modules/trade/contract"
 	"fmt"
 )
@@ -565,13 +566,12 @@ func (m *Module) adminCubeStatus(w http.ResponseWriter, req *http.Request, statu
 		writeErr(w, 1, "参数错误（必须给原因）")
 		return
 	}
-	var before int16
-	if err := m.deps.Pool.QueryRow(req.Context(), `SELECT status FROM cub_cube WHERE id=$1`, id).Scan(&before); err != nil {
+	before, err := infra.NewStore(m.deps.Pool).CubeStatus(req.Context(), id)
+	if err != nil {
 		writeErr(w, 4, "立方不存在")
 		return
 	}
-	if _, err := m.deps.Pool.Exec(req.Context(), `
-		UPDATE cub_cube SET status=$2, updated_at=now(), version=version+1 WHERE id=$1`, id, status); err != nil {
+	if err := infra.NewStore(m.deps.Pool).SetCubeStatus(req.Context(), m.deps.Pool, id, status); err != nil {
 		writeErr(w, 9, "服务错误")
 		return
 	}

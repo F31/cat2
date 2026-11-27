@@ -21,7 +21,7 @@ func TestArchitectureHTTPSQLBaseline(t *testing.T) {
 		"internal/modules/ops/module.go":        0,
 		"internal/modules/identity/module.go":   0,
 		"internal/modules/ai/module.go":         0,
-		"internal/modules/cube/collab_http.go":  2,
+		"internal/modules/cube/collab_http.go":  0,
 		"internal/modules/msg/module.go":        2,
 		"internal/modules/membership/module.go": 1,
 	}

@@ -350,3 +350,9 @@ func (s *Store) IncrInviteUse(ctx context.Context, q Querier, code string) error
 	_, err := q.Exec(ctx, `UPDATE cub_invite SET used_count=used_count+1 WHERE code=$1`, code)
 	return err
 }
+
+func (s *Store) CubeStatus(ctx context.Context, id int64) (int16, error) {
+	var st int16
+	err := s.pool.QueryRow(ctx, `SELECT status FROM cub_cube WHERE id=$1`, id).Scan(&st)
+	return st, err
+}
