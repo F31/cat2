@@ -1,13 +1,18 @@
 import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
-import { View, Text, Button } from '@tarojs/components'
+import { View, Text } from '@tarojs/components'
 import { type CircleMount } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import StateView from '../../components/StateView'
 
 const STATUS_TEXT: Record<number, string> = { 0: '待内容方确认', 1: '已通过', 2: '已拒绝' }
+const KIND_TEXT: Record<string, string> = { project: '项目', product: '产品', meeting: '会议', event: '活动' }
+
+function kindText(kind?: string): string {
+  return (kind && KIND_TEXT[kind]) || '内容'
+}
 
 function fmtTime(v?: string): string {
   if (!v) return ''
@@ -83,24 +88,38 @@ export default function MountApplications() {
         {applied.length > 0 ? (
           <>
             <Text className="menu-section__title">我发起的挂载</Text>
-            <View className="menu">
+            <View className="apply-list">
               {applied.map((m) => (
-                <View key={m.id} className="menu__item">
-                  <View className="menu__row">
-                    <Text>{m.title || m.item_ref}</Text>
-                    <Text className="row-tag">{m.circle_name || '圈子'}</Text>
+                <View key={m.id} className="apply-card">
+                  <View className="apply-card__head">
+                    <Text className="apply-card__kind">{kindText(m.kind)}</Text>
+                    <Text
+                      className={`apply-card__status apply-card__status--${
+                        m.approval_status === 1 ? 'ok' : m.approval_status === 2 ? 'bad' : 'pending'
+                      }`}
+                    >
+                      {STATUS_TEXT[m.approval_status] ?? '处理中'}
+                    </Text>
                   </View>
-                  <Text className="form-field__label">
-                    {STATUS_TEXT[m.approval_status] ?? '处理中'}
-                    {m.created_at ? ` · ${fmtTime(m.created_at)}` : ''}
-                  </Text>
-                  {m.approval_status !== 2 ? (
-                    <View className="menu__row-extra">
-                      <Button className="btn-secondary" size="mini" onClick={() => void withdraw(m)}>
+                  <Text className="apply-card__title">{m.title || m.item_ref}</Text>
+                  <View className="apply-card__meta">
+                    <Text className="apply-card__meta-label">圈子</Text>
+                    <Text className="apply-card__meta-value">{m.circle_name || '未命名圈子'}</Text>
+                  </View>
+                  <View className="apply-card__meta">
+                    <Text className="apply-card__meta-label">申请时间</Text>
+                    <Text className="apply-card__meta-value">{fmtTime(m.created_at) || '—'}</Text>
+                  </View>
+                  <View className="apply-card__foot">
+                    <Text className="apply-card__hint">
+                      {m.approval_status === 1 ? '已挂载到该圈子' : m.approval_status === 2 ? '内容方已拒绝' : '等待内容方处理'}
+                    </Text>
+                    {m.approval_status !== 2 ? (
+                      <Text className="apply-card__action" onClick={() => void withdraw(m)}>
                         取消挂载
-                      </Button>
-                    </View>
-                  ) : null}
+                      </Text>
+                    ) : null}
+                  </View>
                 </View>
               ))}
             </View>
@@ -110,24 +129,29 @@ export default function MountApplications() {
         {pending.length > 0 ? (
           <>
             <Text className="menu-section__title">待我确认</Text>
-            <View className="menu">
+            <View className="apply-list">
               {pending.map((m) => (
-                <View key={m.id} className="menu__item">
-                  <View className="menu__row">
-                    <Text>{m.title || m.item_ref}</Text>
-                    <Text className="row-tag">{m.circle_name || '圈子'}</Text>
+                <View key={m.id} className="apply-card">
+                  <View className="apply-card__head">
+                    <Text className="apply-card__kind">{kindText(m.kind)}</Text>
+                    <Text className="apply-card__status apply-card__status--pending">待我确认</Text>
                   </View>
-                  <Text className="form-field__label">
-                    {m.kind === 'event' ? '活动' : m.kind === 'meeting' ? '会议' : m.kind === 'project' ? '项目' : '产品'}
-                    {m.created_at ? ` · ${fmtTime(m.created_at)}` : ''}
-                  </Text>
-                  <View className="menu__row-extra">
-                    <Button className="btn-primary" size="mini" onClick={() => void decide(m, true)}>
-                      同意
-                    </Button>
-                    <Button className="btn-secondary" size="mini" onClick={() => void decide(m, false)}>
+                  <Text className="apply-card__title">{m.title || m.item_ref}</Text>
+                  <View className="apply-card__meta">
+                    <Text className="apply-card__meta-label">圈子</Text>
+                    <Text className="apply-card__meta-value">{m.circle_name || '未命名圈子'}</Text>
+                  </View>
+                  <View className="apply-card__meta">
+                    <Text className="apply-card__meta-label">申请时间</Text>
+                    <Text className="apply-card__meta-value">{fmtTime(m.created_at) || '—'}</Text>
+                  </View>
+                  <View className="apply-card__foot apply-card__foot--actions">
+                    <Text className="apply-card__reject" onClick={() => void decide(m, false)}>
                       拒绝
-                    </Button>
+                    </Text>
+                    <Text className="apply-card__approve" onClick={() => void decide(m, true)}>
+                      同意挂载
+                    </Text>
                   </View>
                 </View>
               ))}
