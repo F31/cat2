@@ -43,7 +43,6 @@ export function useServerTable<T>(
     } finally {
       if (ctrlRef.current === ctrl) setLoading(false)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps)
 
   const debounceMs = options.debounceMs ?? 0

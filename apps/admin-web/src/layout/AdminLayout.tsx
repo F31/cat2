@@ -149,7 +149,6 @@ export default function AdminLayout() {
       }
     })()
     // 仅在首次挂载时初始化；后续路由变化由下面的 effect 处理。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const activeItem = useMemo(() => matchIn(groupItems, location.pathname), [groupItems, location.pathname])
