@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, Form, Input, InputNumber, Modal, Space, Table, Tag, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { adminApi, type ChannelFees, type ChannelOperatorRow } from '../api/admin'
+import { useServerTable } from '../hooks/useServerTable'
 
 const STATUS: Record<number, { text: string; color: string }> = {
   0: { text: '申请中', color: 'gold' },
@@ -15,26 +16,16 @@ function yuan(fen: number) {
 
 // 渠道运营商（p4 §1/§2.1）：列表、开通/停用、代理费/保证金台账。
 export default function ChannelOperators() {
-  const [rows, setRows] = useState<ChannelOperatorRow[]>([])
-  const [loading, setLoading] = useState(false)
+  const { rows, loading, error, reload } = useServerTable<ChannelOperatorRow>(async () => {
+    const res = await adminApi.channelOperators()
+    return { items: res.items ?? [] }
+  }, [])
   const [fees, setFees] = useState<{ op: ChannelOperatorRow; data: ChannelFees } | null>(null)
   const [form] = Form.useForm()
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await adminApi.channelOperators()
-      setRows(res.items ?? [])
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : '加载失败')
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
   useEffect(() => {
-    void load()
-  }, [load])
+    if (error) message.error(error.message || '加载失败')
+  }, [error])
 
   const openFees = async (op: ChannelOperatorRow) => {
     try {
@@ -96,7 +87,7 @@ export default function ChannelOperators() {
       if (action === 'open') await adminApi.channelOpenOperator(op.id)
       else await adminApi.channelSuspendOperator(op.id)
       message.success('已更新')
-      void load()
+      void reload()
     } catch (e) {
       message.error(e instanceof Error ? e.message : '操作失败')
     }
@@ -137,7 +128,7 @@ export default function ChannelOperators() {
   return (
     <>
       <Space style={{ marginBottom: 16 }}>
-        <Button onClick={() => void load()}>刷新</Button>
+        <Button onClick={() => void reload()}>刷新</Button>
       </Space>
       <Table rowKey="id" loading={loading} columns={columns} dataSource={rows} size="small" />
 
