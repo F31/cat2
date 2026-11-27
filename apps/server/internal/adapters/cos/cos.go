@@ -76,11 +76,13 @@ func (c *Client) sign(method, key string, query url.Values, headers map[string]s
 	}
 	sort.Strings(names)
 	var ch strings.Builder
-	for _, name := range names {
+	for i, name := range names {
+		if i > 0 {
+			ch.WriteString("&")
+		}
 		ch.WriteString(strings.ToLower(name))
 		ch.WriteString("=")
 		ch.WriteString(url.QueryEscape(headers[name]))
-		ch.WriteString("\n")
 	}
 
 	qnames := make([]string, 0, len(query))
