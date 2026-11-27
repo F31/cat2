@@ -9,6 +9,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"log/slog"
 	"net/http"
@@ -236,6 +239,14 @@ func (m *Module) UploadBytes(ctx context.Context, _ string, mime string, data []
 		return 0, fmt.Errorf("media: 文件内容不是有效图片")
 	}
 	mime = detected
+	// 只读头部配置，避免解压整图；限制单边与总像素，防止压缩炸弹/超大图。
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return 0, fmt.Errorf("media: 图片元数据无效")
+	}
+	if cfg.Width > 10000 || cfg.Height > 10000 || int64(cfg.Width)*int64(cfg.Height) > 40_000_000 {
+		return 0, fmt.Errorf("media: 图片尺寸过大")
+	}
 	id := ids.New()
 	objectKey := fmt.Sprintf("org/%d", id)
 	if _, err := m.pool.Exec(ctx,
