@@ -4,6 +4,7 @@ package kind
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"unicode/utf8"
 )
@@ -51,6 +52,16 @@ func (r *Registry) Register(k Kind) { r.kinds[k.Name()] = k }
 func (r *Registry) Get(name string) (Kind, bool) {
 	k, ok := r.kinds[name]
 	return k, ok
+}
+
+// All 返回已注册类型，按名称稳定排序，供前端动态渲染表单。
+func (r *Registry) All() []Kind {
+	out := make([]Kind, 0, len(r.kinds))
+	for _, k := range r.kinds {
+		out = append(out, k)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name() < out[j].Name() })
+	return out
 }
 
 // DefaultRegistry 注册四类内容。

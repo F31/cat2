@@ -74,6 +74,7 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodDelete, Path: "/api/mp/v1/contents/{id}/signup", Handler: m.auth(m.handleCancelSignup)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/contents/{id}/signup", Handler: m.auth(m.handleSignupState)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/contents/{id}/submit", Handler: m.auth(m.handleSubmit)},
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/content-kinds", Handler: m.handleKinds},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/contents/{id}", Handler: m.handleGet},
 		module.Route{Method: http.MethodPut, Path: "/api/mp/v1/contents/{id}", Handler: m.auth(m.handleUpdate)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/contents/{id}/close", Handler: m.auth(m.handleClose)},
@@ -681,6 +682,24 @@ func (m *Module) handleMySignups(w http.ResponseWriter, req *http.Request) {
 	if err != nil {
 		writeContentErr(w, err)
 		return
+	}
+	writeData(w, map[string]any{"items": items})
+}
+
+func (m *Module) handleKinds(w http.ResponseWriter, req *http.Request) {
+	items := make([]map[string]any, 0, 4)
+	for _, k := range m.kinds.All() {
+		fields := make([]map[string]any, 0, len(k.Fields()))
+		for _, f := range k.Fields() {
+			fields = append(fields, map[string]any{
+				"key": f.Key, "type": string(f.Type), "required": f.Required,
+				"max_len": f.MaxLen, "max_items": f.MaxItems, "member": f.Member,
+			})
+		}
+		items = append(items, map[string]any{
+			"kind": k.Name(), "fields": fields,
+			"card_fields": k.CardFields(), "detail_fields": k.DetailFields(), "member_fields": k.MemberFields(),
+		})
 	}
 	writeData(w, map[string]any{"items": items})
 }
