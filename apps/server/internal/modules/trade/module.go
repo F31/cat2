@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"catcube/internal/kernel/adminauth"
+	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -76,11 +77,11 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/orders/{id}/pay", Handler: m.auth(m.handlePay)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/orders/{id}", Handler: m.auth(m.handleGet)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/pay/notify", Handler: m.handleNotify},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/refunds", Handler: m.auth(m.handleRefund), Admin: true, Perm: "trade:refund:approve"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/fulfillments/{orderID}/retry", Handler: m.auth(m.handleRetryFulfill), Admin: true, Perm: "ops:job:run"},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/orders", Handler: m.auth(m.handleAdminOrders), Admin: true, Perm: "trade:order:read"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/orders/batch-delete", Handler: m.auth(m.handleAdminBatchDeleteOrders), Admin: true, Perm: "trade:order:read"},
-		module.Route{Method: http.MethodDelete, Path: "/api/admin/v1/orders/{id}", Handler: m.auth(m.handleAdminDeleteOrder), Admin: true, Perm: "trade:order:read"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/refunds", Handler: m.handleRefund, Admin: true, Perm: "trade:refund:approve"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/fulfillments/{orderID}/retry", Handler: m.handleRetryFulfill, Admin: true, Perm: "ops:job:run"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/orders", Handler: m.handleAdminOrders, Admin: true, Perm: "trade:order:read"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/orders/batch-delete", Handler: m.handleAdminBatchDeleteOrders, Admin: true, Perm: "trade:order:read"},
+		module.Route{Method: http.MethodDelete, Path: "/api/admin/v1/orders/{id}", Handler: m.handleAdminDeleteOrder, Admin: true, Perm: "trade:order:read"},
 	)
 	r.StateMachines = append(r.StateMachines, domain.Machine)
 	r.Jobs = append(r.Jobs,
@@ -471,6 +472,9 @@ func userIDFrom(ctx context.Context) int64 {
 	if v, ok := ctx.Value(ctxUserID{}).(int64); ok {
 		return v
 	}
+	if v, ok := adminauth.UserIDFrom(ctx); ok {
+		return v
+	}
 	return 0
 }
 
@@ -533,9 +537,7 @@ func writeData(w http.ResponseWriter, data any) {
 }
 
 func writeErr(w http.ResponseWriter, code int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(httpStatus(code))
-	_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": message})
+	apperr.Write(w, apperr.New(httpStatus(code), code, message))
 }
 
 var _ contract.Facade = (*Module)(nil)
