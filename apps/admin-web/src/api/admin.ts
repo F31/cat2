@@ -5,9 +5,11 @@ import { ordersApi } from './orders'
 import { mediaApi } from './media'
 import { usersApi } from './users'
 import { contentsApi, type AdminContent } from './contents'
+import { settingsApi } from './settings'
 
 export type { AdminUser } from './users'
 export type { AdminContent } from './contents'
+export type { SettingItem, FeatureFlag } from './settings'
 
 export type { AdminOrder } from './orders'
 export { ApiError } from './http'
@@ -93,22 +95,6 @@ export interface ReviewSuggestion {
   summary?: string
 }
 
-export interface SettingItem {
-  key: string
-  type: string
-  value: string
-  default?: string
-  description?: string
-  sensitive?: boolean
-}
-
-export interface FeatureFlag {
-  key: string
-  enabled: boolean
-  ratio?: number
-  users?: number[]
-}
-
 export interface DeadLetter {
   event_id: string
   topic: string
@@ -131,6 +117,7 @@ export const adminApi = {
   ...mediaApi,
   ...usersApi,
   ...contentsApi,
+  ...settingsApi,
   // 开发态登录：微信登录适配器以手机号为 code。
   loginPassword(phone: string, password: string) {
     return call<{ user_id: string; tokens: { access_token: string } }>('POST', '/admin/v1/auth/password', {
@@ -650,12 +637,7 @@ export const adminApi = {
     return call<ReviewSuggestion>('GET', `/admin/v1/review-tasks/${id}/suggestion`)
   },
 
-  settings() {
-    return call<{ items: SettingItem[] }>('GET', '/admin/v1/settings')
-  },
-  setSetting(key: string, value: string) {
-    return call<{ saved: boolean }>('PUT', `/admin/v1/settings/${key}`, { value })
-  },
+
   testSMS(phone: string) {
     return call<{ sent: boolean; provider_id?: string; template_id?: string; note?: string }>(
       'POST',
@@ -696,15 +678,7 @@ export const adminApi = {
     return call<{ saved: boolean }>('PUT', `/admin/v1/feedback/${id}`, body)
   },
 
-  featureFlags() {
-    return call<{ items: FeatureFlag[]; known?: Array<{ key: string; label: string; description?: string }> }>(
-      'GET',
-      '/admin/v1/feature-flags',
-    )
-  },
-  setFeatureFlag(key: string, enabled: boolean, ratio = 0, users: string[] = []) {
-    return call<{ saved: boolean }>('PUT', `/admin/v1/feature-flags/${key}`, { enabled, ratio, users })
-  },
+
 
   deadLetters() {
     return call<{ items: DeadLetter[] }>('GET', '/admin/v1/dead-letters')
