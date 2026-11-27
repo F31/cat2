@@ -3,6 +3,7 @@ package infra
 
 import (
 	"context"
+	"time"
 
 	"catcube/internal/kernel/db"
 	"catcube/internal/modules/trust/contract"
@@ -11,6 +12,20 @@ import (
 type Store struct{ pool *db.Pool }
 
 func NewStore(pool *db.Pool) *Store { return &Store{pool: pool} }
+
+func (s *Store) RestrictAccount(ctx context.Context, id, userID int64, typ int16, days int, reason string, expiresAt time.Time) error {
+	_, err := s.pool.Exec(ctx,
+		`INSERT INTO trs_restriction (id, user_id, type, days, reason, expires_at, created_at)
+		 VALUES ($1,$2,$3,$4,$5,$6,now())`, id, userID, typ, days, reason, expiresAt)
+	return err
+}
+
+func (s *Store) IsRestricted(ctx context.Context, userID int64) (bool, error) {
+	var n int
+	err := s.pool.QueryRow(ctx,
+		`SELECT count(1) FROM trs_restriction WHERE user_id=$1 AND expires_at>now() AND lifted_at IS NULL`, userID).Scan(&n)
+	return n > 0, err
+}
 
 func (s *Store) ReviewQueuePage(ctx context.Context, limit, offset int, source, risk int16, overdue bool) ([]contract.ReviewTask, int, error) {
 	if limit <= 0 {

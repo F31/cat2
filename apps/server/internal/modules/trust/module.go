@@ -337,10 +337,8 @@ func (m *Module) Restrict(ctx context.Context, userID int64, days int, reason st
 		typ = 2 // days<=0 视为封禁
 		days = 3650
 	}
-	if _, err := m.deps.Pool.Exec(ctx,
-		`INSERT INTO trs_restriction (id, user_id, type, days, reason, expires_at, created_at)
-		 VALUES ($1,$2,$3,$4,$5,$6,now())`,
-		int64(ids.New()), userID, typ, days, reason, time.Now().Add(time.Duration(days)*24*time.Hour)); err != nil {
+	if err := infra.NewStore(m.deps.Pool).RestrictAccount(ctx, int64(ids.New()), userID, typ, days, reason,
+		time.Now().Add(time.Duration(days)*24*time.Hour)); err != nil {
 		return err
 	}
 	return m.emit(ctx, contract.NewAccountRestricted(ids.New().String(), contract.AccountRestrictedPayload{
@@ -350,10 +348,7 @@ func (m *Module) Restrict(ctx context.Context, userID int64, days int, reason st
 
 // IsRestricted 是否被限制发布。
 func (m *Module) IsRestricted(ctx context.Context, userID int64) (bool, error) {
-	var n int
-	err := m.deps.Pool.QueryRow(ctx,
-		`SELECT count(1) FROM trs_restriction WHERE user_id=$1 AND expires_at>now() AND lifted_at IS NULL`, userID).Scan(&n)
-	return n > 0, err
+	return infra.NewStore(m.deps.Pool).IsRestricted(ctx, userID)
 }
 
 // ResolveReview 后台复核：属实 → 驳回对象 + 记分 + 3 次限制发布 7 天。
