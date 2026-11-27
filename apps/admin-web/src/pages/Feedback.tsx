@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, Descriptions, Input, Modal, Select, Space, Table, Tag, Upload, message } from 'antd'
 import { adminApi, type AdminUser, type FeedbackItem } from '../api/admin'
+import { useServerTable } from '../hooks/useServerTable'
 import MediaThumb from '../components/MediaThumb'
 
 const CATEGORY: Record<string, string> = {
@@ -18,11 +19,24 @@ const STATUS: Record<number, { text: string; color: string }> = {
 
 // 用户反馈：小程序提交的 Bug/需求/体验，后台查看并处理。
 export default function Feedback() {
-  const [rows, setRows] = useState<FeedbackItem[]>([])
   const [userMap, setUserMap] = useState<Record<string, AdminUser & { real_name?: string }>>({})
-  const [loading, setLoading] = useState(false)
   const [status, setStatus] = useState<string>('')
   const [category, setCategory] = useState<string>('')
+  const { rows, loading, error, reload } = useServerTable<FeedbackItem>(async () => {
+    const [res, users, me] = await Promise.all([
+      adminApi.feedback({ status: status || undefined, category: category || undefined, limit: 200 }),
+      adminApi
+        .users({ limit: 200 })
+        .then((r) => r.items ?? [])
+        .catch(() => [] as AdminUser[]),
+      adminApi.me().catch(() => null),
+    ])
+    setCurrentUserId(me?.user_id ?? '')
+    const map: Record<string, AdminUser & { real_name?: string }> = {}
+    for (const u of users) map[u.id] = u
+    setUserMap(map)
+    return { items: res.items ?? [] }
+  }, [status, category])
   const [editing, setEditing] = useState<FeedbackItem | null>(null)
   const [isNew, setIsNew] = useState(false)
   const [draftUser, setDraftUser] = useState('')
@@ -36,32 +50,9 @@ export default function Feedback() {
   const [nextStatus, setNextStatus] = useState(1)
   const [saving, setSaving] = useState(false)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    try {
-      const [res, users, me] = await Promise.all([
-        adminApi.feedback({ status: status || undefined, category: category || undefined, limit: 200 }),
-        adminApi
-          .users({ limit: 200 })
-          .then((r) => r.items ?? [])
-          .catch(() => [] as AdminUser[]),
-        adminApi.me().catch(() => null),
-      ])
-      setRows(res.items ?? [])
-      setCurrentUserId(me?.user_id ?? '')
-      const map: Record<string, AdminUser & { real_name?: string }> = {}
-      for (const u of users) map[u.id] = u
-      setUserMap(map)
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : '加载失败')
-    } finally {
-      setLoading(false)
-    }
-  }, [status, category])
-
   useEffect(() => {
-    void load()
-  }, [load])
+    if (error) message.error(error.message || '加载失败')
+  }, [error])
 
   const open = (item: FeedbackItem) => {
     setIsNew(false)
@@ -152,7 +143,7 @@ export default function Feedback() {
         message.success('已保存')
       }
       setEditing(null)
-      void load()
+      void reload()
     } catch (e) {
       message.error(e instanceof Error ? e.message : '保存失败')
     } finally {
@@ -179,7 +170,7 @@ export default function Feedback() {
           onChange={(v) => setCategory(v ?? '')}
           options={Object.entries(CATEGORY).map(([k, v]) => ({ value: k, label: v }))}
         />
-        <Button onClick={() => void load()}>刷新</Button>
+        <Button onClick={() => void reload()}>刷新</Button>
         <Button type="primary" style={{ marginLeft: 'auto' }} onClick={openNew}>
           新增
         </Button>
