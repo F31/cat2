@@ -420,42 +420,7 @@ func (m *Module) ReviewQueue(ctx context.Context, limit int) ([]contract.ReviewT
 }
 
 func (m *Module) reviewQueuePage(ctx context.Context, limit, offset int, source, risk int16, overdue bool) ([]contract.ReviewTask, int, error) {
-	if limit <= 0 {
-		limit = 50
-	}
-	var total int
-	if err := m.deps.Pool.QueryRow(ctx, `
-		SELECT count(1) FROM trs_review_task
-		WHERE status=0 AND ($1=0 OR source=$1) AND ($2=0 OR risk_level=$2) AND (NOT $3 OR sla_due_at < now())`,
-		source, risk, overdue).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-	rows, err := m.deps.Pool.Query(ctx, `
-		SELECT id, source, subject_type, subject_id,
-			CASE
-				WHEN subject_type LIKE 'content.%' THEN COALESCE((SELECT title FROM cnt_item WHERE id=subject_id), '')
-				WHEN subject_type='circle.demand' THEN COALESCE((SELECT title FROM cir_demand WHERE id=subject_id), '')
-				WHEN subject_type='profile' THEN COALESCE((SELECT name FROM prf_card WHERE user_id=subject_id), '')
-				WHEN subject_type='msg.message' THEN COALESCE((SELECT left(content, 40) FROM msg_message WHERE id=subject_id), '')
-				ELSE ''
-			END AS subject_title,
-			risk_level, status, (sla_due_at < now()) AS overdue
-		FROM trs_review_task
-		WHERE status=0 AND ($3=0 OR source=$3) AND ($4=0 OR risk_level=$4) AND (NOT $5 OR sla_due_at < now())
-		ORDER BY sla_due_at ASC LIMIT $1 OFFSET $2`, limit, offset, source, risk, overdue)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	var out []contract.ReviewTask
-	for rows.Next() {
-		var t contract.ReviewTask
-		if err := rows.Scan(&t.ID, &t.Source, &t.SubjectType, &t.SubjectID, &t.SubjectTitle, &t.RiskLevel, &t.Status, &t.SLAOverdue); err != nil {
-			return nil, 0, err
-		}
-		out = append(out, t)
-	}
-	return out, total, rows.Err()
+	return infra.NewStore(m.deps.Pool).ReviewQueuePage(ctx, limit, offset, source, risk, overdue)
 }
 
 // ViolationPoints 累计违规分。
