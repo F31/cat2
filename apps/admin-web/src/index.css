@@ -1,8 +1,204 @@
+:root {
+  color-scheme: dark;
+}
+
 html,
 body,
 #root {
   margin: 0;
   min-height: 100%;
-  background: #141414;
-  color-scheme: dark;
+  background: #060a13;
+  color: #dbeafe;
+}
+
+body {
+  position: relative;
+  overflow-x: hidden;
+  font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
+}
+
+/* 深色科技底：细网格 + 青蓝光晕 */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(34, 211, 238, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.035) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(circle at 50% 20%, #000 0%, transparent 78%);
+}
+
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 60% 40% at 12% 0%, rgba(34, 211, 238, 0.12), transparent 60%),
+    radial-gradient(ellipse 50% 38% at 92% 8%, rgba(59, 130, 246, 0.12), transparent 60%),
+    radial-gradient(ellipse 45% 30% at 50% 100%, rgba(14, 116, 144, 0.1), transparent 65%);
+}
+
+#root {
+  position: relative;
+  z-index: 1;
+}
+
+/* 顶栏：玻璃拟态 + 青色分隔线 */
+.admin-header {
+  background: rgba(7, 14, 26, 0.78) !important;
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(34, 211, 238, 0.16) !important;
+  box-shadow: 0 1px 0 rgba(34, 211, 238, 0.06), 0 12px 30px rgba(2, 8, 20, 0.45);
+}
+
+.admin-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  letter-spacing: 0.5px;
+}
+
+.admin-brand::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #22d3ee;
+  box-shadow: 0 0 12px #22d3ee, 0 0 26px rgba(34, 211, 238, 0.6);
+}
+
+.admin-brand {
+  background: linear-gradient(90deg, #e0f2fe 0%, #67e8f9 50%, #38bdf8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.admin-brand::before {
+  -webkit-text-fill-color: initial;
+}
+
+/* 顶栏横向菜单选中态 */
+.admin-header .ant-menu-horizontal > .ant-menu-item-selected::after,
+.admin-header .ant-menu-horizontal > .ant-menu-submenu-selected::after {
+  border-bottom-color: #22d3ee !important;
+  box-shadow: 0 4px 14px rgba(34, 211, 238, 0.45);
+}
+
+/* 侧栏：深色渐变 + 选中高亮边 */
+.admin-sider {
+  background: linear-gradient(180deg, rgba(8, 17, 32, 0.92) 0%, rgba(5, 11, 21, 0.96) 100%) !important;
+  border-right: 1px solid rgba(34, 211, 238, 0.12);
+  backdrop-filter: blur(14px);
+}
+
+.admin-sider .ant-menu {
+  background: transparent !important;
+  padding: 8px;
+}
+
+.admin-sider .ant-menu-item-selected {
+  box-shadow: inset 2px 0 0 #22d3ee, 0 0 18px rgba(34, 211, 238, 0.12);
+  color: #a5f3fc !important;
+}
+
+.admin-sider .ant-menu-submenu-title:hover,
+.admin-sider .ant-menu-item:hover {
+  color: #a5f3fc !important;
+}
+
+/* 内容区 */
+.admin-content {
+  background: transparent;
+}
+
+/* 卡片：细边框 + 悬浮光晕 */
+.admin-content .ant-card {
+  border: 1px solid rgba(34, 211, 238, 0.14);
+  box-shadow: 0 8px 26px rgba(1, 6, 16, 0.5);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.admin-content .ant-card:hover {
+  border-color: rgba(34, 211, 238, 0.32);
+  box-shadow: 0 10px 30px rgba(1, 6, 16, 0.55), 0 0 22px rgba(34, 211, 238, 0.08);
+}
+
+.admin-content .ant-card-head {
+  border-bottom-color: rgba(34, 211, 238, 0.12);
+}
+
+/* 指标卡 */
+.dashboard-stat {
+  position: relative;
+  overflow: hidden;
+}
+
+.dashboard-stat::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(34, 211, 238, 0.7), transparent);
+}
+
+.dashboard-stat .ant-statistic-title {
+  color: #8fa9c9;
+  font-size: 12px;
+  letter-spacing: 0.4px;
+}
+
+.dashboard-stat .ant-statistic-content {
+  color: #e0f2fe;
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 18px rgba(34, 211, 238, 0.2);
+}
+
+/* 表格：深色表头与行悬浮 */
+.admin-content .ant-table-thead > tr > th {
+  background: #0a1424 !important;
+  color: #9fb6d6 !important;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  border-bottom: 1px solid rgba(34, 211, 238, 0.16) !important;
+}
+
+.admin-content .ant-table-tbody > tr:hover > td {
+  background: rgba(34, 211, 238, 0.05) !important;
+}
+
+/* 主按钮：青蓝渐变 */
+.ant-btn-primary {
+  background: linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%) !important;
+  border: none !important;
+  box-shadow: 0 6px 18px rgba(34, 211, 238, 0.2);
+}
+
+.ant-btn-primary:hover {
+  background: linear-gradient(135deg, #22d3ee 0%, #60a5fa 100%) !important;
+}
+
+/* 滚动条 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(34, 211, 238, 0.22);
+  border-radius: 8px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(34, 211, 238, 0.38);
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(6, 10, 19, 0.6);
 }

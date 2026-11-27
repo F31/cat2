@@ -202,6 +202,7 @@ export default function AdminLayout() {
   return (
     <Layout style={{ height: '100vh', overflow: 'hidden' }}>
       <Header
+        className="admin-header"
         style={{
           background: token.colorBgContainer,
           borderBottom: `1px solid ${token.colorBorderSecondary}`,
@@ -212,6 +213,7 @@ export default function AdminLayout() {
         }}
       >
         <div
+          className="admin-brand"
           onClick={() => navigate('/dashboard')}
           style={{ color: token.colorText, fontWeight: 600, whiteSpace: 'nowrap', cursor: 'pointer' }}
         >
@@ -249,7 +251,7 @@ export default function AdminLayout() {
       </Header>
       <Layout style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
         {activeItem ? (
-          <Sider theme="dark" width={220}>
+          <Sider theme="dark" width={220} className="admin-sider">
             <Menu
               theme="dark"
               mode="inline"
@@ -263,7 +265,7 @@ export default function AdminLayout() {
             />
           </Sider>
         ) : null}
-        <Content style={{ padding: 16, minHeight: 0, minWidth: 0, overflow: 'auto' }}>
+        <Content className="admin-content" style={{ padding: 16, minHeight: 0, minWidth: 0, overflow: 'auto' }}>
           <Outlet />
         </Content>
       </Layout>
