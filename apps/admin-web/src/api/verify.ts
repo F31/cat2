@@ -22,6 +22,19 @@ export interface RealnameDetail {
   extra?: Record<string, string>
 }
 
+export interface AdminAffiliation {
+  id: string
+  user_id: string
+  user_name?: string
+  org_id: string
+  org_name?: string
+  role?: string
+  status: number
+  reject_reason?: string
+  created_at?: string
+  proof_file_ids?: string[]
+}
+
 export const verifyApi = {
   pendingCerts(reviewerType = 1) {
     return call<{ items: AdminCert[] }>('GET', `/admin/v1/certs/pending?reviewer_type=${reviewerType}&limit=100`)
@@ -34,5 +47,11 @@ export const verifyApi = {
   },
   realnameDetail(certId: string) {
     return call<RealnameDetail>('GET', `/admin/v1/certs/${certId}/realname`)
+  },
+  pendingAffiliations(limit = 100) {
+    return call<{ items: AdminAffiliation[] }>('GET', `/admin/v1/affiliations/pending?limit=${limit}`)
+  },
+  resolveAffiliation(id: string, pass: boolean, reason = '') {
+    return call<{ resolved: boolean }>('POST', `/admin/v1/affiliations/${id}/resolve`, { pass, reason })
   },
 }

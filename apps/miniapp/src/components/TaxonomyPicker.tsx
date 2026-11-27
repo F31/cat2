@@ -25,6 +25,14 @@ interface RecentItem {
 
 const recentKey = (dimension: string) => `catcube.taxonomy.${dimension}`
 
+// 区域选择统一提供“全国”首选项；即使字典种子尚未导入也可见。
+const NATIONAL: DictItem = { code: '0', name: '全国', sort: -1, has_children: false }
+
+function withNational(dimension: string, items: DictItem[]): DictItem[] {
+  if (dimension !== 'region' || items.some((x) => x.code === NATIONAL.code)) return items
+  return [NATIONAL, ...items]
+}
+
 function loadRecent(dimension: string): RecentItem[] {
   try {
     const raw = Taro.getStorageSync(recentKey(dimension)) as RecentItem[] | ''
@@ -75,7 +83,7 @@ export default function TaxonomyPicker({
       try {
         const res = await api.listDict(dimension, parentCode)
         if (!alive) return
-        const items = res.items ?? []
+        const items = withNational(dimension, res.items ?? [])
         setRoots(items)
         remember(items)
       } catch {

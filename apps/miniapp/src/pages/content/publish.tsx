@@ -123,8 +123,30 @@ export default function Publish() {
   const [fields, setFields] = useState<Record<string, string | string[]>>({})
   const [schema, setSchema] = useState<Record<string, ContentKindSchema>>({})
   const [submitting, setSubmitting] = useState(false)
+  const [publishReady, setPublishReady] = useState<boolean | null>(null)
   const [aiCallID, setAiCallID] = useState('')
   const [autoCircle, setAutoCircle] = useState(false)
+
+  // 发布门槛前置提示：个人实名，或企业/机构认证通过。
+  useEffect(() => {
+    if (isEdit) return
+    let alive = true
+    void api
+      .myCerts()
+      .then((res) => {
+        if (!alive) return
+        const ok = (res.items ?? []).some(
+          (c) => c.status === 1 && (c.cert_type === 1 || c.cert_type === 4 || c.cert_type === 5),
+        )
+        setPublishReady(ok)
+      })
+      .catch(() => {
+        if (alive) setPublishReady(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [isEdit])
 
   // 修改模式：拉取本人内容回填（kind 不可改；提交后进入审核中）
   useEffect(() => {
@@ -196,6 +218,11 @@ export default function Publish() {
   }
 
   const submit = async () => {
+    if (!isEdit && publishReady === false) {
+      Taro.showToast({ title: '发布需先完成实名或企业/机构认证', icon: 'none' })
+      void Taro.navigateTo({ url: '/pages/verify/index' })
+      return
+    }
     if (!title.trim()) {
       Taro.showToast({ title: '请填写标题', icon: 'none' })
       return
@@ -308,6 +335,17 @@ export default function Publish() {
 
   return (
     <View className={`page ${fontClass()}`}>
+      {!isEdit && publishReady === false ? (
+        <View className="detail-block">
+          <Text className="detail-block__title">发布前需完成认证</Text>
+          <Text className="detail-block__body">
+            请先完成个人实名认证，或企业/机构实名认证，通过后即可发布项目、产品、会议与活动。
+          </Text>
+          <Button className="btn-primary" onClick={() => void Taro.navigateTo({ url: '/pages/verify/index' })}>
+            去认证
+          </Button>
+        </View>
+      ) : null}
       {isEdit ? (
         <View className="detail-block">
           <Text className="detail-block__title">修改内容</Text>

@@ -130,6 +130,28 @@ func (m *Module) handlePendingAffiliations(w http.ResponseWriter, req *http.Requ
 	writeData(w, map[string]any{"items": items})
 }
 
+// handleManagedAffiliations 企业端：当前账号作为组织管理员可审核的全部待核验归属。
+func (m *Module) handleManagedAffiliations(w http.ResponseWriter, req *http.Request) {
+	limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
+	items, err := m.svc.PendingAffiliationsForAdmin(req.Context(), userIDFrom(req.Context()), limit)
+	if err != nil {
+		writeVerifyErrExt(w, err)
+		return
+	}
+	writeData(w, map[string]any{"items": items})
+}
+
+// handleAdminPendingAffiliations 平台后台：全部待核验归属。
+func (m *Module) handleAdminPendingAffiliations(w http.ResponseWriter, req *http.Request) {
+	limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
+	items, err := m.svc.PendingAffiliationsAll(req.Context(), limit)
+	if err != nil {
+		writeVerifyErrExt(w, err)
+		return
+	}
+	writeData(w, map[string]any{"items": items})
+}
+
 func (m *Module) handleVerifyAffiliation(w http.ResponseWriter, req *http.Request) {
 	affID, _ := strconv.ParseInt(req.PathValue("id"), 10, 64)
 	var body struct {

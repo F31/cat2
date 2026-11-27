@@ -90,6 +90,9 @@ func (s *Service) Publish(ctx context.Context, userID int64, in contentcontract.
 	if !ok {
 		return contentcontract.Item{}, domain.ErrKindUnknown
 	}
+	if err := s.ensurePublishEligible(ctx, userID); err != nil {
+		return contentcontract.Item{}, err
+	}
 	if err := domain.ValidTitle(in.Title); err != nil {
 		return contentcontract.Item{}, err
 	}
@@ -288,18 +291,8 @@ func (s *Service) Submit(ctx context.Context, userID, itemID int64) (contentcont
 		return contentcontract.Item{}, domain.ErrForbidden
 	}
 	// 发布门槛：已实名或已通过企业/机构认证 + 非限制期
-	okReal, err := s.hasCap(ctx, userID, "realname")
-	if err != nil {
+	if err := s.ensurePublishEligible(ctx, userID); err != nil {
 		return contentcontract.Item{}, err
-	}
-	if !okReal {
-		// 企业/机构认证账号（无个人实名）同样允许发布：认证主体视为已核验
-		if okVerified, verr := s.hasCap(ctx, userID, "verified"); verr == nil && okVerified {
-			okReal = true
-		}
-	}
-	if !okReal {
-		return contentcontract.Item{}, domain.ErrNotRealname
 	}
 	if ok, err := s.hasCap(ctx, userID, "publish.allowed"); err == nil && !ok {
 		return contentcontract.Item{}, domain.ErrRestricted
@@ -1163,6 +1156,24 @@ func (s *Service) hasCap(ctx context.Context, userID int64, capability string) (
 		return false, nil
 	}
 	return s.policy.Has(ctx, s.policy.NewActor(userID, 1), capability)
+}
+
+// ensurePublishEligible 发布/提交门槛：个人实名，或企业/机构认证主体已核验。
+func (s *Service) ensurePublishEligible(ctx context.Context, userID int64) error {
+	okReal, err := s.hasCap(ctx, userID, "realname")
+	if err != nil {
+		return err
+	}
+	if !okReal {
+		// 企业/机构认证账号（无个人实名）同样允许发布：认证主体视为已核验
+		if okVerified, verr := s.hasCap(ctx, userID, "verified"); verr == nil && okVerified {
+			okReal = true
+		}
+	}
+	if !okReal {
+		return domain.ErrNotRealname
+	}
+	return nil
 }
 
 func summaryOf(fields map[string]any) string {

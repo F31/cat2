@@ -29,6 +29,7 @@ const ChannelSettlements = lazy(() => import('./pages/ChannelSettlements'))
 const Cubes = lazy(() => import('./pages/Cubes'))
 const Circles = lazy(() => import('./pages/Circles'))
 const VerifyCerts = lazy(() => import('./pages/VerifyCerts'))
+const Affiliations = lazy(() => import('./pages/Affiliations'))
 const Feedback = lazy(() => import('./pages/Feedback'))
 const DictPage = lazy(() => import('./pages/DictPage'))
 const ProfileTemplates = lazy(() => import('./pages/ProfileTemplates'))
@@ -107,6 +108,7 @@ export default function App() {
           <Route path="verify-person-org" element={<VerifyCerts fixedType={3} />} />
           <Route path="verify-institution" element={<VerifyCerts fixedType={5} />} />
           <Route path="verify-enterprise" element={<VerifyCerts fixedType={4} />} />
+          <Route path="affiliations" element={<Affiliations />} />
           <Route path="feedback" element={<Feedback />} />
           <Route path="dict" element={<DictPage />} />
           <Route path="profile-templates" element={<ProfileTemplates />} />

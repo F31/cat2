@@ -3694,3 +3694,20 @@ page {
 .apply-card__foot--actions { justify-content:flex-end; }
 .apply-card__reject { color:#8A8178; font-size:24px; padding:10px 24px; border:1px solid #E8E2DA; border-radius:999px; }
 .apply-card__approve { color:#FFFFFF; font-size:24px; font-weight:600; padding:10px 26px; border-radius:999px; background:linear-gradient(135deg,#FF7A45 0%,#F0411F 100%); }
+
+/* 圈子详情：页面内动作改为普通流，避免 sticky 底部按钮遮住 Tab 内容 */
+.circle-detail {
+  padding-bottom: 48px;
+}
+.circle-detail .detail-actions {
+  position: static;
+  margin: 18px 0 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.circle-detail .circle-hero__title,
+.circle-detail .circle-hero__intro {
+  word-break: break-word;
+}

@@ -76,6 +76,7 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/affiliations", Handler: m.auth(m.handleApplyAffiliation)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/affiliations/mine", Handler: m.auth(m.handleMyAffiliations)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/affiliations/pending", Handler: m.auth(m.handlePendingAffiliations)},
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/affiliations/managed", Handler: m.auth(m.handleManagedAffiliations)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/affiliations/{id}/verify", Handler: m.auth(m.handleVerifyAffiliation)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/affiliations/{id}/primary", Handler: m.auth(m.handleSetPrimary)},
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/affiliations/{id}/resolve", Handler: m.handleResolveAffiliation, Admin: true, Perm: "governance:org:manage"},
@@ -85,6 +86,7 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/badges/grant", Handler: m.handleGrantBadge, Admin: true, Perm: "verify:badge:set"},
 		// 平台代处理：超期未核验归属（p4 §4.4）
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/affiliations/overdue", Handler: m.handleOverdueAffiliations, Admin: true, Perm: "verify:cert:review"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/affiliations/pending", Handler: m.handleAdminPendingAffiliations, Admin: true, Perm: "governance:org:manage"},
 		// 组织管理（运营）：认证提交、成员辅助加入/移除、管理员查看
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/orgs/{id}/certifications", Handler: m.handleAdminSubmitOrgCert, Admin: true, Perm: rbac.PermOrgManage},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/orgs/{id}/members", Handler: m.handleAdminOrgMembers, Admin: true, Perm: rbac.PermOrgManage},

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -15,6 +16,7 @@ import (
 type Affiliation struct {
 	ID           int64
 	UserID       int64
+	UserName     string
 	OrgID        int64
 	OrgName      string
 	Role         string
@@ -22,6 +24,7 @@ type Affiliation struct {
 	Status       int16
 	RejectReason string
 	ProofIDs     []int64
+	CreatedAt    time.Time
 }
 
 // OrgAdmin 组织管理员记录。
@@ -46,13 +49,14 @@ func (s *Store) InsertAffiliation(ctx context.Context, tx db.Tx, a Affiliation) 
 	return err
 }
 
-const affCols = `id, user_id, org_id, COALESCE((SELECT name FROM prf_card WHERE user_id=vfy_affiliation.org_id), ''),
-	COALESCE(role,''), is_primary, status, COALESCE(reject_reason,''), COALESCE(proof_file_ids,'[]'::jsonb)`
+const affCols = `id, user_id, COALESCE((SELECT name FROM prf_card WHERE user_id=vfy_affiliation.user_id), ''),
+	org_id, COALESCE((SELECT name FROM prf_card WHERE user_id=vfy_affiliation.org_id), ''),
+	COALESCE(role,''), is_primary, status, COALESCE(reject_reason,''), COALESCE(proof_file_ids,'[]'::jsonb), created_at`
 
 func scanAff(row pgx.Row) (Affiliation, error) {
 	var a Affiliation
 	var proof []byte
-	err := row.Scan(&a.ID, &a.UserID, &a.OrgID, &a.OrgName, &a.Role, &a.IsPrimary, &a.Status, &a.RejectReason, &proof)
+	err := row.Scan(&a.ID, &a.UserID, &a.UserName, &a.OrgID, &a.OrgName, &a.Role, &a.IsPrimary, &a.Status, &a.RejectReason, &proof, &a.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return a, ErrNotFound
 	}
@@ -177,6 +181,51 @@ func (s *Store) PendingAffiliations(ctx context.Context, orgID int64, limit int)
 		return nil, err
 	}
 	defer rows.Close()
+	var out []Affiliation
+	for rows.Next() {
+		a, err := scanAff(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// PendingAffiliationsForAdmin 当前用户作为组织管理员可审核的全部待核验归属。
+func (s *Store) PendingAffiliationsForAdmin(ctx context.Context, userID int64, limit int) ([]Affiliation, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+affCols+` FROM vfy_affiliation
+		WHERE status=0 AND org_id IN (
+			SELECT org_id FROM vfy_org_admin WHERE user_id=$1 AND status=1
+		)
+		ORDER BY created_at LIMIT $2`, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanAffiliations(rows)
+}
+
+// PendingAffiliationsAll 平台待核验归属（后台审核列表）。
+func (s *Store) PendingAffiliationsAll(ctx context.Context, limit int) ([]Affiliation, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+affCols+` FROM vfy_affiliation
+		WHERE status=0 ORDER BY created_at LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanAffiliations(rows)
+}
+
+func scanAffiliations(rows pgx.Rows) ([]Affiliation, error) {
 	var out []Affiliation
 	for rows.Next() {
 		a, err := scanAff(rows)

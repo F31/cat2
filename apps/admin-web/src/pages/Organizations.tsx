@@ -24,6 +24,7 @@ import {
   type DictOption,
 } from '../api/admin'
 import DataTable from '../components/DataTable'
+import { verifyApi } from '../api/verify'
 import { buildDictTree, dictLabelMap, labelsOf, type TreeNode } from '../utils/dictTree'
 
 const ORG_TYPES = [
@@ -397,6 +398,43 @@ export default function Organizations() {
     }
   }
 
+  const resolveMember = async (m: AdminOrgMember, pass: boolean, reason = '') => {
+    if (!memberTarget) return
+    try {
+      await verifyApi.resolveAffiliation(m.id, pass, reason)
+      message.success(pass ? '已审核通过' : '已拒绝')
+      const res = await adminApi.orgMembers(memberTarget.id)
+      setMembers(res.items ?? [])
+      void load()
+    } catch (e) {
+      message.error(errText(e))
+    }
+  }
+
+  const rejectMember = (m: AdminOrgMember) => {
+    let reason = ''
+    Modal.confirm({
+      title: '拒绝归属申请',
+      content: (
+        <Input
+          placeholder="请填写拒绝原因，将展示给申请人"
+          onChange={(e) => {
+            reason = e.target.value
+          }}
+        />
+      ),
+      okText: '确认拒绝',
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        if (!reason.trim()) {
+          message.warning('拒绝时必须填写原因')
+          return Promise.reject(new Error('reason required'))
+        }
+        await resolveMember(m, false, reason.trim())
+      },
+    })
+  }
+
   const columns: ColumnsType<AdminOrg> = [
     { title: '组织名称', dataIndex: 'name', render: (v: string) => v || '—' },
     { title: '类型', dataIndex: 'category', render: (_: string, r) => r.category_label || typeLabel(r.category) },
@@ -455,14 +493,28 @@ export default function Organizations() {
     },
     {
       title: '操作',
-      render: (_, m) =>
-        m.status === 3 ? null : (
+      render: (_, m) => {
+        if (m.status === 3) return null
+        if (m.status === 0) {
+          return (
+            <Space>
+              <Button size="small" type="primary" onClick={() => void resolveMember(m, true)}>
+                通过
+              </Button>
+              <Button size="small" danger onClick={() => rejectMember(m)}>
+                拒绝
+              </Button>
+            </Space>
+          )
+        }
+        return (
           <Popconfirm title="确认移除该成员？" onConfirm={() => void removeMember(m)}>
             <Button size="small" danger>
               移除
             </Button>
           </Popconfirm>
-        ),
+        )
+      },
     },
   ]
 

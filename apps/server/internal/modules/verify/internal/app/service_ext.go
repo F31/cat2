@@ -420,6 +420,32 @@ func (s *Service) PendingAffiliations(ctx context.Context, orgID, reviewerID int
 	return out, nil
 }
 
+// PendingAffiliationsForAdmin 当前登录用户作为组织管理员可审核的待核验列表（小程序企业端）。
+func (s *Service) PendingAffiliationsForAdmin(ctx context.Context, userID int64, limit int) ([]contract.Affiliation, error) {
+	rows, err := s.repo.PendingAffiliationsForAdmin(ctx, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contract.Affiliation, 0, len(rows))
+	for _, a := range rows {
+		out = append(out, toAffiliation(a))
+	}
+	return out, nil
+}
+
+// PendingAffiliationsAll 平台后台待核验列表。
+func (s *Service) PendingAffiliationsAll(ctx context.Context, limit int) ([]contract.Affiliation, error) {
+	rows, err := s.repo.PendingAffiliationsAll(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contract.Affiliation, 0, len(rows))
+	for _, a := range rows {
+		out = append(out, toAffiliation(a))
+	}
+	return out, nil
+}
+
 // canReviewAsCertifiedOrg 已通过企业/机构认证的组织账号，或已通过个人企业身份认证的成员，可核验该组织归属。
 func (s *Service) canReviewAsCertifiedOrg(ctx context.Context, orgID, reviewerID int64) bool {
 	if reviewerID == orgID {
@@ -540,6 +566,6 @@ func (s *Service) IsOrgAdmin(ctx context.Context, orgID, userID int64) (bool, er
 func jsonMarshal(v any) ([]byte, error) { return json.Marshal(v) }
 
 func toAffiliation(a infra.Affiliation) contract.Affiliation {
-	return contract.Affiliation{ID: a.ID, UserID: a.UserID, OrgID: a.OrgID, OrgName: a.OrgName, Role: a.Role,
-		IsPrimary: a.IsPrimary, Status: a.Status, RejectReason: a.RejectReason}
+	return contract.Affiliation{ID: a.ID, UserID: a.UserID, UserName: a.UserName, OrgID: a.OrgID, OrgName: a.OrgName, Role: a.Role,
+		IsPrimary: a.IsPrimary, Status: a.Status, RejectReason: a.RejectReason, CreatedAt: a.CreatedAt, ProofFileIDs: a.ProofIDs}
 }

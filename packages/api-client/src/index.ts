@@ -187,12 +187,15 @@ export interface ContentItem {
 export interface Affiliation {
   id: string
   user_id: string
+  user_name?: string
   org_id: string
   org_name?: string
   role?: string
   is_primary: boolean
   status: number
   reject_reason?: string
+  created_at?: string
+  proof_file_ids?: string[]
 }
 
 /** 组织管理员。 */
@@ -860,6 +863,9 @@ export function createClient(opts: ClientOptions) {
     },
     pendingAffiliations(orgId: string, limit = 50) {
       return call<{ items: Affiliation[] }>('GET', `/affiliations/pending?org_id=${encodeURIComponent(orgId)}&limit=${limit}`)
+    },
+    managedPendingAffiliations(limit = 50) {
+      return call<{ items: Affiliation[] }>('GET', `/affiliations/managed?limit=${limit}`)
     },
     verifyAffiliation(id: string, pass: boolean, reason = '') {
       return call<{ verified: boolean }>('POST', `/affiliations/${id}/verify`, { pass, reason })

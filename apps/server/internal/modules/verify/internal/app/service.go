@@ -38,6 +38,8 @@ type Repo interface {
 	GetAffiliationByUserOrg(ctx context.Context, userID, orgID int64) (infra.Affiliation, error)
 	PendingAffiliations(ctx context.Context, orgID int64, limit int) ([]infra.Affiliation, error)
 	OverdueAffiliations(ctx context.Context, days, limit int) ([]infra.Affiliation, error)
+	PendingAffiliationsForAdmin(ctx context.Context, userID int64, limit int) ([]infra.Affiliation, error)
+	PendingAffiliationsAll(ctx context.Context, limit int) ([]infra.Affiliation, error)
 	AffiliationsOf(ctx context.Context, userID int64) ([]infra.Affiliation, error)
 	AffiliationsOfOrg(ctx context.Context, orgID int64) ([]infra.Affiliation, error)
 	InsertVerifiedAffiliation(ctx context.Context, tx db.Tx, a infra.Affiliation, reviewerID int64) error

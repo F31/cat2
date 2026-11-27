@@ -139,14 +139,17 @@ type Badge struct {
 
 // Affiliation 个人-组织归属（一人多单位）。
 type Affiliation struct {
-	ID           int64  `json:"id,string"`
-	UserID       int64  `json:"user_id,string"`
-	OrgID        int64  `json:"org_id,string"`
-	OrgName      string `json:"org_name,omitempty"`
-	Role         string `json:"role,omitempty"`
-	IsPrimary    bool   `json:"is_primary"`
-	Status       int16  `json:"status"`
-	RejectReason string `json:"reject_reason,omitempty"`
+	ID           int64      `json:"id,string"`
+	UserID       int64      `json:"user_id,string"`
+	UserName     string     `json:"user_name,omitempty"`
+	OrgID        int64      `json:"org_id,string"`
+	OrgName      string     `json:"org_name,omitempty"`
+	Role         string     `json:"role,omitempty"`
+	IsPrimary    bool       `json:"is_primary"`
+	Status       int16      `json:"status"`
+	RejectReason string     `json:"reject_reason,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	ProofFileIDs FileIDList `json:"proof_file_ids,omitempty"`
 }
 
 // OrgAdmin 组织管理员。

@@ -37,13 +37,17 @@ export default function CircleDetail() {
       const c = await api.circleDetail(id) // 已登录才可浏览圈子
       setCircle(c)
       if (c.region_code) {
-        void api
-          .listDict('region', undefined, c.region_code)
-          .then((res) => {
-            const hit = (res.items ?? []).find((x) => x.code === c.region_code)
-            setRegionName(hit?.name ?? '')
-          })
-          .catch(() => undefined)
+        if (c.region_code === '0') {
+          setRegionName('全国')
+        } else {
+          void api
+            .listDict('region', undefined, c.region_code)
+            .then((res) => {
+              const hit = (res.items ?? []).find((x) => x.code === c.region_code)
+              setRegionName(hit?.name ?? '')
+            })
+            .catch(() => undefined)
+        }
       }
       const joined = c.joined || (c.my_role ?? 0) > 0
       if (joined) {
@@ -219,7 +223,7 @@ export default function CircleDetail() {
   const isOwner = circle.my_role === 1
 
   return (
-    <View className={`page ${fontClass()}`}>
+    <View className={`page circle-detail ${fontClass()}`}>
       <View className="circle-hero">
         <View className="circle-hero__top">
           <View className="circle-hero__icon"><Text>圈</Text></View>

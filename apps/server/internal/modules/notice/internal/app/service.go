@@ -152,6 +152,10 @@ func (s *Service) Handle(ctx context.Context, e eventbus.Event) error {
 		_ = s.repo.IncrQuota(ctx, userID, tpl.Code, 1)
 		channel = domain.ChannelInApp // 模板未配置/发送失败：回退站内信，不丢通知
 	}
+	// 单聊/群聊已经由消息 Tab 承载，不再复制到“系统消息”列表；订阅消息仍可触达。
+	if e.Topic == "msg.MessageSent.v1" {
+		return nil
+	}
 	return s.repo.InsertNotice(ctx, s.pool, infra.Notice{
 		ID: int64(ids.New()), UserID: userID, TemplateCode: tpl.Code,
 		Title: title, Content: content, Ref: noticeRef(payload, e.ID), Channel: channel,

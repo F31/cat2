@@ -54,6 +54,7 @@ func defaultAdminMenus() []menu.Item {
 		operation("ops.channel_settings", "operation.channel", "渠道与佣金", "/channel-settings", "ops", 3),
 		operation("ops.membership_pricing", "operation.channel", "会员价格", "/membership-pricing", "ops", 4),
 		operation("operation.orgs", "", "组织管理", "/organizations", "ops", 2),
+		operation("operation.affiliations", "", "组织归属审核", "/affiliations", "verify", 4),
 		operation("membership.members", "", "会员管理", "/members", "ops", 3),
 		operation("verify.center", "", "猫平方认证", "/m/verify/center", "verify", 5),
 		operation("verify.personal", "verify.center", "个人认证", "/verify-personal", "verify", 1),
@@ -90,6 +91,8 @@ func defaultAdminMenus() []menu.Item {
 		case "ops.ocr_settings":
 			items[i].SuperOnly = true
 		case "operation.orgs":
+			items[i].RequiredPerm = "governance:org:manage"
+		case "operation.affiliations":
 			items[i].RequiredPerm = "governance:org:manage"
 		case "verify.certs", "verify.realname", "verify.qualification", "verify.person_org", "verify.institution", "verify.enterprise", "verify.personal", "verify.org":
 			items[i].RequiredPerm = "verify:cert:review"

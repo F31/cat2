@@ -117,9 +117,8 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
   const [affRole, setAffRole] = useState('')
   const [affProof, setAffProof] = useState<string[]>([])
   // 组织管理员视角：待核验归属
-  const [adminOrg, setAdminOrg] = useState('')
-  const [adminOrgName, setAdminOrgName] = useState('')
   const [pending, setPending] = useState<Affiliation[]>([])
+  const [managedLoading, setManagedLoading] = useState(false)
 
   const load = async () => {
     setLoading(true)
@@ -144,6 +143,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
       } catch {
         setAffs([])
       }
+      void loadPending(true)
     } catch {
       setError(true)
     } finally {
@@ -284,17 +284,18 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
     }
   }
 
-  const loadPending = async () => {
-    if (!adminOrg.trim()) {
-      Taro.showToast({ title: '请选择你管理的组织', icon: 'none' })
-      return
-    }
+  const loadPending = async (silent = false) => {
+    setManagedLoading(true)
     try {
-      const res = await api.pendingAffiliations(adminOrg.trim())
+      const res = await api.managedPendingAffiliations()
       setPending(res.items ?? [])
-      Taro.showToast({ title: `待核验 ${(res.items ?? []).length} 条`, icon: 'none' })
+      if (!silent) {
+        Taro.showToast({ title: `待核验 ${(res.items ?? []).length} 条`, icon: 'none' })
+      }
     } catch (e) {
-      Taro.showToast({ title: errText(e, '无权限或加载失败'), icon: 'none' })
+      if (!silent) Taro.showToast({ title: errText(e, '无权限或加载失败'), icon: 'none' })
+    } finally {
+      setManagedLoading(false)
     }
   }
 
@@ -595,33 +596,31 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
         {/* 4. 组织管理员核验（管理员视角：红点提醒） */}
         <View className="detail-block">
           <Text className="detail-block__title">待我核验的归属</Text>
-          <Text className="detail-block__body">组织管理员先到先处理；超 7 天平台可代处理。</Text>
+          <Text className="detail-block__body">
+            仅显示你担任管理员的组织；通过后申请人获得该组织背书，驳回会通知申请人补充材料。
+          </Text>
         </View>
-        <EntityPicker
-          kind="org"
-          label="我管理的组织"
-          value={adminOrg}
-          valueName={adminOrgName}
-          onChange={(id, orgName) => {
-            setAdminOrg(id)
-            setAdminOrgName(orgName)
-          }}
-        />
-        <Button className="btn-secondary" onClick={() => void loadPending()}>
+        <Button className="btn-secondary" loading={managedLoading} onClick={() => void loadPending()}>
           刷新待核验（红点）
         </Button>
         {pending.length === 0 ? (
           <Text className="detail-block__body">暂无待核验</Text>
         ) : (
           pending.map((a) => (
-            <View key={`v-${String(a.id)}`} className="list-row">
-              <Text className="list-row__title">{`用户 ${a.user_id} 申请加入（${a.role || '未填职务'}）`}</Text>
-              <View className="list-row__actions">
+            <View key={`v-${String(a.id)}`} className="detail-block">
+              <Text className="detail-block__title">
+                {a.user_name || `用户 ${a.user_id}`} → {a.org_name || `组织 ${a.org_id}`}
+              </Text>
+              <Text className="detail-block__body">
+                职务：{a.role || '未填写'} · 材料 {a.proof_file_ids?.length ?? 0} 份
+              </Text>
+              <Text className="form-field__label">{a.created_at ? a.created_at.slice(0, 16).replace('T', ' ') : ''}</Text>
+              <View className="detail-actions" style={{ marginTop: '16px' }}>
                 <Button size="mini" className="btn-primary" onClick={() => void verifyAff(String(a.id), true)}>
-                  通过
+                  审核通过
                 </Button>
                 <Button size="mini" className="btn-secondary" onClick={() => void verifyAff(String(a.id), false)}>
-                  驳回
+                  拒绝
                 </Button>
               </View>
             </View>
