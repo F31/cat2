@@ -11,7 +11,7 @@ import SubscribeAsk from '../../components/SubscribeAsk'
 import { askSubscribe } from '../../services/subscribe'
 import PolicyGate from '../../components/PolicyGate'
 import ContentMedia from '../../components/ContentMedia'
-import { useDictName } from '../../hooks/useDictName'
+import DictText from '../../components/DictText'
 import { useMediaURL } from '../../hooks/useMediaURL'
 import { isPast, timedInfo } from '../../utils/contentTime'
 
@@ -701,11 +701,6 @@ function formatField(key: string, v: unknown): ReactNode {
   if (typeof v === 'string' || typeof v === 'number') return String(v)
   if (Array.isArray(v)) return v.join('、')
   return JSON.stringify(v)
-}
-
-function DictText({ dimension, code }: { dimension: string; code: string }) {
-  const name = useDictName(dimension, code)
-  return <Text className="chip chip--tag">{name || code}</Text>
 }
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
