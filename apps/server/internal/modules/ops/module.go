@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"catcube/internal/kernel/adminauth"
+	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -60,37 +62,37 @@ func (m *Module) DependsOn() []string { return []string{"identity"} }
 
 func (m *Module) Register(r *module.Registry) error {
 	r.Routes = append(r.Routes,
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/dead-letters", Handler: m.auth(m.handleList), Admin: true, Perm: "ops:job:run"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/dead-letters/{eventID}/replay", Handler: m.auth(m.handleReplay), Admin: true, Perm: "ops:job:run"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/dead-letters", Handler: m.handleList, Admin: true, Perm: "ops:job:run"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/dead-letters/{eventID}/replay", Handler: m.handleReplay, Admin: true, Perm: "ops:job:run"},
 		// 任务重跑（代操作清单，p4 §4.4）
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/jobs", Handler: m.auth(m.handleJobs), Admin: true, Perm: "ops:job:run"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/jobs/{name}/run", Handler: m.auth(m.handleRunJob), Admin: true, Perm: "ops:job:run"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/jobs", Handler: m.handleJobs, Admin: true, Perm: "ops:job:run"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/jobs/{name}/run", Handler: m.handleRunJob, Admin: true, Perm: "ops:job:run"},
 		// 导出中心（p4 §7.4）：申请 → 异步生成 → 下载（带水印 + 导出审计）
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/exports", Handler: m.auth(m.handleCreateExport), Admin: true, Perm: "ops:export:create"},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/exports", Handler: m.auth(m.handleListExports), Admin: true, Perm: "ops:export:create"},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/exports/{id}/download", Handler: m.auth(m.handleDownloadExport), Admin: true, Perm: "ops:export:create"},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/exports/{id}/raw", Handler: m.auth(m.handleExportRaw), Admin: true, Perm: "ops:export:create"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/exports", Handler: m.handleCreateExport, Admin: true, Perm: "ops:export:create"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/exports", Handler: m.handleListExports, Admin: true, Perm: "ops:export:create"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/exports/{id}/download", Handler: m.handleDownloadExport, Admin: true, Perm: "ops:export:create"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/exports/{id}/raw", Handler: m.handleExportRaw, Admin: true, Perm: "ops:export:create"},
 		// 小程序埋点（p4 §7.2：独立 tlm_ 存储，仅登记事件可入库）
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/telemetry", Handler: m.auth(m.handleTelemetry)},
 		// 数据概览（p4 §7.1：12 项核心指标）
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/dashboard", Handler: m.auth(m.handleDashboard), Admin: true, Perm: "ops:dashboard:read"},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/dashboard/funnel", Handler: m.auth(m.handleFunnel), Admin: true, Perm: "ops:dashboard:read"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/dashboard", Handler: m.handleDashboard, Admin: true, Perm: "ops:dashboard:read"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/dashboard/funnel", Handler: m.handleFunnel, Admin: true, Perm: "ops:dashboard:read"},
 		// 审计查询（治理：who/where/when/what/result 五维筛选；p4 §5.5）
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/audits", Handler: m.auth(m.handleAudits), Admin: true, Perm: "ops:audit:read"},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/audits/{id}", Handler: m.auth(m.handleAuditDetail), Admin: true, Perm: "ops:audit:read"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/audits", Handler: m.handleAudits, Admin: true, Perm: "ops:audit:read"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/audits/{id}", Handler: m.handleAuditDetail, Admin: true, Perm: "ops:audit:read"},
 		// 业务配置（配置三层第三层：后台改，热生效）
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/settings", Handler: m.auth(m.handleSettings), Admin: true, Perm: "ops:settings:read"},
-		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/settings/{key}", Handler: m.auth(m.handleSetSetting), Admin: true, Perm: "ops:settings:set"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/settings", Handler: m.handleSettings, Admin: true, Perm: "ops:settings:read"},
+		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/settings/{key}", Handler: m.handleSetSetting, Admin: true, Perm: "ops:settings:set"},
 		// 特性开关（灰度发布）：后台配置 + 客户端评估
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/feature-flags", Handler: m.auth(m.handleFlags), Admin: true, Perm: "ops:settings:read"},
-		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/feature-flags/{key}", Handler: m.auth(m.handleSetFlag), Admin: true, Perm: "ops:settings:set"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/feature-flags", Handler: m.handleFlags, Admin: true, Perm: "ops:settings:read"},
+		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/feature-flags/{key}", Handler: m.handleSetFlag, Admin: true, Perm: "ops:settings:set"},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/flags", Handler: m.auth(m.handleMyFlags)},
 		// 用户反馈（Bug/需求/体验）：小程序提交与我的列表；后台查看与处理
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/feedback", Handler: m.auth(m.handleFeedbackCreate)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/feedback", Handler: m.auth(m.handleFeedbackMine)},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/feedback", Handler: m.auth(m.handleAdminFeedbackList), Admin: true, Perm: "ops:settings:read"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/feedback", Handler: m.auth(m.handleAdminFeedbackCreate), Admin: true, Perm: "ops:settings:set"},
-		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/feedback/{id}", Handler: m.auth(m.handleAdminFeedbackUpdate), Admin: true, Perm: "ops:settings:set"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/feedback", Handler: m.handleAdminFeedbackList, Admin: true, Perm: "ops:settings:read"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/feedback", Handler: m.handleAdminFeedbackCreate, Admin: true, Perm: "ops:settings:set"},
+		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/feedback/{id}", Handler: m.handleAdminFeedbackUpdate, Admin: true, Perm: "ops:settings:set"},
 	)
 	r.Settings = append(r.Settings, Schemas...)
 	r.Jobs = append(r.Jobs,
@@ -623,6 +625,9 @@ func userIDFrom(ctx context.Context) int64 {
 	if v, ok := ctx.Value(ctxUserID{}).(int64); ok {
 		return v
 	}
+	if v, ok := adminauth.UserIDFrom(ctx); ok {
+		return v
+	}
 	return 0
 }
 
@@ -652,9 +657,7 @@ func writeErr(w http.ResponseWriter, code int, message string) {
 	case 429:
 		status = http.StatusTooManyRequests
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": message})
+	apperr.Write(w, apperr.New(status, code, message))
 }
 
 // ---- 通用小工具（导出/埋点共用）----

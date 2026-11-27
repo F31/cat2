@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"catcube/internal/kernel/adminauth"
+	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -96,15 +97,15 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPut, Path: "/api/mp/v1/users/me", Handler: m.auth(m.handleUpdateMe)},
 		module.Route{Method: http.MethodPut, Path: "/api/mp/v1/users/me/identity", Handler: m.auth(m.handleUpdateIdentity)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/users/me/deactivate", Handler: m.auth(m.handleDeactivate)},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/users", Handler: m.auth(m.handleAdminUsers), Admin: true, Perm: "governance:user:read"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/users/brief", Handler: m.auth(m.handleAdminUsersBrief), Admin: true, Perm: "governance:user:read"},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/users/{id}", Handler: m.auth(m.handleAdminUserDetail), Admin: true, Perm: "governance:user:read"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/users", Handler: m.auth(m.handleAdminCreateUser), Admin: true, Perm: "governance:user:restrict"},
-		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/users/{id}", Handler: m.auth(m.handleAdminUpdateUser), Admin: true, Perm: "governance:user:restrict"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/users/{id}/ban", Handler: m.auth(m.handleAdminBan), Admin: true, Perm: "governance:user:restrict"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/users/{id}/unban", Handler: m.auth(m.handleAdminUnban), Admin: true, Perm: "governance:user:restrict"},
-		module.Route{Method: http.MethodDelete, Path: "/api/admin/v1/users/{id}", Handler: m.auth(m.handleAdminDeleteUser), Admin: true, Perm: "governance:user:restrict"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/sms/test", Handler: m.auth(m.handleSMSTest), Admin: true, Perm: "ops:settings:set"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/users", Handler: m.handleAdminUsers, Admin: true, Perm: "governance:user:read"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/users/brief", Handler: m.handleAdminUsersBrief, Admin: true, Perm: "governance:user:read"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/users/{id}", Handler: m.handleAdminUserDetail, Admin: true, Perm: "governance:user:read"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/users", Handler: m.handleAdminCreateUser, Admin: true, Perm: "governance:user:restrict"},
+		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/users/{id}", Handler: m.handleAdminUpdateUser, Admin: true, Perm: "governance:user:restrict"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/users/{id}/ban", Handler: m.handleAdminBan, Admin: true, Perm: "governance:user:restrict"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/users/{id}/unban", Handler: m.handleAdminUnban, Admin: true, Perm: "governance:user:restrict"},
+		module.Route{Method: http.MethodDelete, Path: "/api/admin/v1/users/{id}", Handler: m.handleAdminDeleteUser, Admin: true, Perm: "governance:user:restrict"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/sms/test", Handler: m.handleSMSTest, Admin: true, Perm: "ops:settings:set"},
 	)
 	// CapabilityProvider：账号状态（实名能力在 verify 注册，此处恒 false）
 	r.AuditPoints = append(r.AuditPoints,
@@ -611,6 +612,9 @@ func userIDFrom(ctx context.Context) int64 {
 	if v, ok := ctx.Value(ctxUserID{}).(int64); ok {
 		return v
 	}
+	if v, ok := adminauth.UserIDFrom(ctx); ok {
+		return v
+	}
 	return 0
 }
 
@@ -681,9 +685,7 @@ func httpStatus(code int) int {
 }
 
 func writeErr(w http.ResponseWriter, code int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(httpStatus(code))
-	_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": message})
+	apperr.Write(w, apperr.New(httpStatus(code), code, message))
 }
 
 // ---- 后台管理（RBAC 细化在 p4；此阶段经登录态鉴权 + Admin 路由标记）----
