@@ -696,6 +696,23 @@ export interface SearchParams {
   cursor?: string
 }
 
+export interface ContentKindField {
+  key: string
+  type: string
+  required: boolean
+  max_len: number
+  max_items: number
+  member: boolean
+}
+
+export interface ContentKindSchema {
+  kind: string
+  card_fields: string[]
+  detail_fields: string[]
+  member_fields: string[]
+  fields: ContentKindField[]
+}
+
 export interface ClientOptions {
   baseUrl: string // 如 https://api.example.com/api/mp/v1
   getToken?: () => string | null
@@ -923,6 +940,9 @@ export function createClient(opts: ClientOptions) {
     },
     getContent(id: string) {
       return call<Record<string, unknown>>('GET', `/contents/${id}`)
+    },
+    contentKinds() {
+      return call<{ items: ContentKindSchema[] }>('GET', '/content-kinds')
     },
     myContents(kind?: string) {
       return call<{ items: Record<string, unknown>[] }>('GET', `/contents/mine${qs({ kind })}`)
