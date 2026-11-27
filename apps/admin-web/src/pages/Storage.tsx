@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Card, Col, Descriptions, Form, Input, Row, Select, Space, Statistic, Tag, Typography, message } from 'antd'
+import { Button, Card, Col, Descriptions, Form, Input, Row, Select, Space, Statistic, Tag, Typography, message } from 'antd'
 import { settingsApi, type SettingItem } from '../api/settings'
 import { storageApi, type StorageStatus, type StorageUsage } from '../api/storage'
 
@@ -134,8 +134,6 @@ export default function Storage() {
   const secretRules = (key: string) =>
     byKey.get(key)?.value === MASK ? [] : [{ required: true, message: '请填写' }]
 
-  const currentLabel = status ? (status.configured ? providerLabel(status.provider) : '未配置') : '加载中'
-
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Card
@@ -146,12 +144,6 @@ export default function Storage() {
           </Tag>
         }
       >
-        <Alert
-          type={status?.connected ? 'success' : status?.configured ? 'warning' : 'error'}
-          showIcon
-          message={`当前存储：${currentLabel}`}
-          description={status?.message || (status ? '当前存储尚未启用，请选择存储方式并保存配置。' : '正在读取存储状态…')}
-        />
         <Descriptions column={2} size="small" style={{ marginTop: 16 }}>
           <Descriptions.Item label="存储方式">{providerLabel(status?.provider)}</Descriptions.Item>
           {status?.provider === 'local' ? (
