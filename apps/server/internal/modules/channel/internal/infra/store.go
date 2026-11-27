@@ -46,6 +46,30 @@ func (s *Store) GetOperatorStatus(ctx context.Context, id int64) (int16, error) 
 	return status, err
 }
 
+func (s *Store) FindAttribution(ctx context.Context, userID int64) (contract.Attribution, bool, error) {
+	var a contract.Attribution
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, user_id, operator_id, region_code, source, EXTRACT(EPOCH FROM bound_at)::bigint
+		FROM chn_attribution WHERE user_id=$1 AND unbind_at IS NULL`, userID).
+		Scan(&a.ID, &a.UserID, &a.OperatorID, &a.RegionCode, &a.Source, &a.BoundAt)
+	if err != nil {
+		return contract.Attribution{}, false, nil
+	}
+	return a, true, nil
+}
+
+func (s *Store) LinkByCode(ctx context.Context, code string) (operatorID int64, region string, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT operator_id, region_code FROM chn_link WHERE code=$1 AND status=0`, code).Scan(&operatorID, &region)
+	return
+}
+
+func (s *Store) CreateAttribution(ctx context.Context, id, userID, operatorID int64, region, code string) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO chn_attribution (id, user_id, operator_id, region_code, source, source_ref)
+		VALUES ($1,$2,$3,$4,3,$5)`, id, userID, operatorID, region, code)
+	return err
+}
+
 func (s *Store) FindOperatorByUser(ctx context.Context, userID int64) (contract.Operator, bool, error) {
 	var o contract.Operator
 	var opened *time.Time

@@ -357,15 +357,7 @@ func (m *Module) publishStatus(ctx context.Context, operatorID int64, from, to i
 
 // AttributionOf 有效归属。
 func (m *Module) AttributionOf(ctx context.Context, userID int64) (contract.Attribution, bool, error) {
-	var a contract.Attribution
-	err := m.deps.Pool.QueryRow(ctx, `
-		SELECT id, user_id, operator_id, region_code, source, EXTRACT(EPOCH FROM bound_at)::bigint
-		FROM chn_attribution WHERE user_id=$1 AND unbind_at IS NULL`, userID).
-		Scan(&a.ID, &a.UserID, &a.OperatorID, &a.RegionCode, &a.Source, &a.BoundAt)
-	if err != nil {
-		return contract.Attribution{}, false, nil
-	}
-	return a, true, nil
+	return infra.NewStore(m.deps.Pool).FindAttribution(ctx, userID)
 }
 
 // BindAttribution 绑定归属（按推广码；幂等，单一有效）。
@@ -374,10 +366,9 @@ func (m *Module) BindAttribution(ctx context.Context, userID int64, code string)
 	if code == "" {
 		return contract.Attribution{}, errBadInput
 	}
-	var operatorID int64
-	var region string
-	if err := m.deps.Pool.QueryRow(ctx, `
-		SELECT operator_id, region_code FROM chn_link WHERE code=$1 AND status=0`, code).Scan(&operatorID, &region); err != nil {
+	st := infra.NewStore(m.deps.Pool)
+	operatorID, region, err := st.LinkByCode(ctx, code)
+	if err != nil {
 		return contract.Attribution{}, errBadInput
 	}
 	if cur, ok, _ := m.attributionOf(ctx, userID); ok {
@@ -386,9 +377,7 @@ func (m *Module) BindAttribution(ctx context.Context, userID int64, code string)
 		}
 		return contract.Attribution{}, errAlreadyAttributed
 	}
-	if _, err := m.deps.Pool.Exec(ctx, `
-		INSERT INTO chn_attribution (id, user_id, operator_id, region_code, source, source_ref)
-		VALUES ($1,$2,$3,$4,3,$5)`, int64(ids.New()), userID, operatorID, region, code); err != nil {
+	if err := st.CreateAttribution(ctx, int64(ids.New()), userID, operatorID, region, code); err != nil {
 		return contract.Attribution{}, err
 	}
 	a, _, err := m.attributionOf(ctx, userID)
