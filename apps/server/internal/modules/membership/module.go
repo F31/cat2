@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"catcube/internal/kernel/adminauth"
+	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -66,11 +68,11 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/membership/sub-accounts", Handler: m.auth(m.handleSubs)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/membership/sub-accounts", Handler: m.auth(m.handleInvite)},
 		module.Route{Method: http.MethodDelete, Path: "/api/mp/v1/membership/sub-accounts/{subUserID}", Handler: m.auth(m.handleRemove)},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/members", Handler: m.auth(m.handleAdminMembers), Admin: true, Perm: "governance:user:read"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/members", Handler: m.handleAdminMembers, Admin: true, Perm: "governance:user:read"},
 		// 代操作（p4 §4.4；前后值快照入审计；双人复核待 RBAC #13）
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/memberships/{id}/transfer-master", Handler: m.auth(m.handleTransferMaster), Admin: true, Perm: "membership:member:adjust"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/memberships/sub-accounts/remove", Handler: m.auth(m.handleForceRemoveSub), Admin: true, Perm: "membership:member:adjust"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/memberships/{id}/adjust", Handler: m.auth(m.handleAdjustMember), Admin: true, Perm: "membership:member:adjust"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/memberships/{id}/transfer-master", Handler: m.handleTransferMaster, Admin: true, Perm: "membership:member:adjust"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/memberships/sub-accounts/remove", Handler: m.handleForceRemoveSub, Admin: true, Perm: "membership:member:adjust"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/memberships/{id}/adjust", Handler: m.handleAdjustMember, Admin: true, Perm: "membership:member:adjust"},
 	)
 	r.AuditPoints = append(r.AuditPoints,
 		audit.Point{Action: "membership:master:transfer", Path: "/api/admin/v1/memberships/{id}/transfer-master", Required: true, LogFailed: true, Module: "membership"},
@@ -354,6 +356,9 @@ func userIDFrom(ctx context.Context) int64 {
 	if v, ok := ctx.Value(ctxUserID{}).(int64); ok {
 		return v
 	}
+	if v, ok := adminauth.UserIDFrom(ctx); ok {
+		return v
+	}
 	return 0
 }
 
@@ -410,9 +415,7 @@ func writeData(w http.ResponseWriter, data any) {
 }
 
 func writeErr(w http.ResponseWriter, code int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(httpStatus(code))
-	_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": message})
+	apperr.Write(w, apperr.New(httpStatus(code), code, message))
 }
 
 var (
