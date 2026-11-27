@@ -4,6 +4,7 @@ import Taro, { useRouter, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button, Image } from '@tarojs/components'
 import type { Card } from '@catcube/api-client'
 import { api } from '../../services/request'
+import { ensureLogin } from '../../services/auth'
 import StateView from '../../components/StateView'
 import { useMediaURL } from '../../hooks/useMediaURL'
 import { getToken } from '../../utils/token'
@@ -24,6 +25,8 @@ export default function CardShow() {
   const [myPhone, setMyPhone] = useState('')
   const [revealed, setRevealed] = useState('')
   const [contactBusy, setContactBusy] = useState(false)
+  const [following, setFollowing] = useState(false)
+  const [followBusy, setFollowBusy] = useState(false)
   const [works, setWorks] = useState<Array<{ id: string; kind: string; title: string }>>([])
   const avatarURL = useMediaURL(card?.avatar_file_id || '')
   const [avatarFailed, setAvatarFailed] = useState(false)
@@ -71,6 +74,7 @@ export default function CardShow() {
       const c = d.card
       if (!c) throw new Error('card not found')
       setCard(c)
+      setFollowing(Boolean(d.following))
       setWorks((d.works ?? []).map((w) => ({ id: w.id, kind: w.kind, title: w.title })))
       setError(false)
       void resolveNames('region', c.region_code ? [c.region_code] : [])
@@ -103,7 +107,34 @@ export default function CardShow() {
   useShareAppMessage(() => ({
     title: card?.name ? `${card.name}的名片` : '猫平方名片',
     path: `/pages/card/index?ref=${encodeURIComponent(ref)}`,
+    imageUrl: avatarURL || DEFAULT_AVATAR,
   }))
+
+  const toggleFollow = async () => {
+    if (!loggedIn) {
+      void Taro.navigateTo({ url: '/pages/auth/enter' })
+      return
+    }
+    if (!card?.user_id || followBusy) return
+    setFollowBusy(true)
+    try {
+      await ensureLogin()
+      const target = `user:${card.user_id}`
+      if (following) {
+        await api.unfollow(target)
+        setFollowing(false)
+        Taro.showToast({ title: '已取消关注', icon: 'none' })
+      } else {
+        await api.follow(target)
+        setFollowing(true)
+        Taro.showToast({ title: '关注成功，新发布内容会通知你', icon: 'none' })
+      }
+    } catch {
+      Taro.showToast({ title: '操作失败，请重试', icon: 'none' })
+    } finally {
+      setFollowBusy(false)
+    }
+  }
 
   const revealContact = async () => {
     if (contactBusy) return
@@ -299,6 +330,11 @@ export default function CardShow() {
 
             {loggedIn ? (
               <View className="detail-actions">
+                {!isOwner ? (
+                  <Button className="btn-secondary" loading={followBusy} onClick={() => void toggleFollow()}>
+                    {following ? '取消关注' : '关注'}
+                  </Button>
+                ) : null}
                 <Button className="btn-primary" openType="share">
                   分享名片
                 </Button>

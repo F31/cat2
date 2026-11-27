@@ -1196,17 +1196,30 @@ func summaryOf(fields map[string]any) string {
 }
 
 func metaOf(kind string, fields map[string]any) []byte {
-	keys := map[string][]string{
-		contentcontract.KindProject: {"project_type", "cooperation_mode", "budget_text"},
-		contentcontract.KindProduct: {"category", "brand", "unit_price_text", "supply_cycle"},
-		contentcontract.KindMeeting: {"start_at", "end_at", "location", "host", "participant_count"},
-		contentcontract.KindEvent:   {"start_at", "end_at", "location", "host", "participant_count"},
-	}
 	out := map[string]string{}
-	for _, key := range keys[kind] {
-		if v, ok := fields[key]; ok {
-			if s := strings.TrimSpace(fmt.Sprint(v)); s != "" && s != "<nil>" {
+	for key, v := range fields {
+		// 文件/加密字段不进入检索；其余字段（含正文 intro、优势、需求等）都参与关键词检索。
+		if strings.HasSuffix(key, "_file_id") || strings.HasSuffix(key, "_file_ids") || key == "contact_phone_enc" {
+			continue
+		}
+		switch x := v.(type) {
+		case string:
+			if s := strings.TrimSpace(x); s != "" {
 				out[key] = s
+			}
+		case []string:
+			if s := strings.TrimSpace(strings.Join(x, " ")); s != "" {
+				out[key] = s
+			}
+		case []any:
+			vals := make([]string, 0, len(x))
+			for _, item := range x {
+				if s := strings.TrimSpace(fmt.Sprint(item)); s != "" && s != "<nil>" {
+					vals = append(vals, s)
+				}
+			}
+			if len(vals) > 0 {
+				out[key] = strings.Join(vals, " ")
 			}
 		}
 	}

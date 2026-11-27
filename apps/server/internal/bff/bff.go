@@ -688,7 +688,7 @@ func (a *Aggregator) handleObjectDetail(w http.ResponseWriter, req *http.Request
 		}
 		out.Permissions["can_edit"] = uid > 0 && uid == item.OwnerRef.ID
 		if uid > 0 {
-			out.Following, _ = a.deps.Social.IsFollowing(req.Context(), uid, ref)
+			out.Following, _ = a.deps.Social.IsFollowing(req.Context(), uid, "user:"+strconv.FormatInt(item.OwnerRef.ID, 10))
 		}
 	case "circle":
 		d, err := a.deps.Circle.Detail(req.Context(), uid, id)
@@ -768,6 +768,10 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 	case strings.HasPrefix(typ, "content."):
 		if item, err := a.deps.Content.Get(req.Context(), uid, id); err == nil {
 			out.Content = &item
+			if uid > 0 {
+				// “关注Ta”关注的是发布者本人，而不是这一条内容，后续发布才能触达。
+				out.Following, _ = a.deps.Social.IsFollowing(req.Context(), uid, "user:"+strconv.FormatInt(item.OwnerRef.ID, 10))
+			}
 			if card, err := a.deps.Profile.CardOf(req.Context(), item.OwnerRef.ID); err == nil {
 				if uid == 0 {
 					card = guestCard(card)

@@ -315,7 +315,7 @@ func (s *Store) Search(ctx context.Context, f Filter) ([]Doc, error) {
 		 WHERE active=true
 		   AND ($1='' OR doc_type=$1)
 		   AND ($2='' OR title ILIKE '%'||$2||'%' ESCAPE '\' OR search_text ILIKE '%'||$2||'%' ESCAPE '\')
-		   AND ($3='' OR left(region_code, 2)=left($3, 2))
+		   AND ($3='' OR $3='0' OR left(region_code, 2)=left($3, 2))
 		   AND (cardinality($4::text[])=0 OR industry && $4)
 		   AND (cardinality($5::text[])=0 OR need && $5)
 		   AND (cardinality($6::text[])=0 OR offer && $6)

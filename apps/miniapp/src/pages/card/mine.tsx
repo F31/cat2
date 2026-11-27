@@ -5,6 +5,7 @@ import type { Card } from '@catcube/api-client'
 import { fontClass } from '../../services/font'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
+import { useMediaURL } from '../../hooks/useMediaURL'
 import FormField from '../../components/FormField'
 import TagPicker from '../../components/TagPicker'
 import Uploader from '../../components/Uploader'
@@ -17,11 +18,13 @@ interface Visibility {
 }
 
 const DEFAULT_VISIBILITY: Visibility = { realname: true, tags: true, follow: true }
+const DEFAULT_AVATAR = require('../../assets/default-avatar.png')
 
 // 我的名片·个人：入驻资料保存后展示/编辑，含对外展示开关与分享。
 export default function MyPersonCard() {
   const [card, setCard] = useState<Card | null>(null)
   const [avatar, setAvatar] = useState('')
+  const avatarURL = useMediaURL(avatar)
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [region, setRegion] = useState('')
@@ -88,6 +91,7 @@ export default function MyPersonCard() {
   useShareAppMessage(() => ({
     title: `${card?.name || '我的'} · 猫平方名片`,
     path: `/pages/card/index?ref=${encodeURIComponent(`user:${card?.user_id ?? ''}`)}`,
+    imageUrl: avatarURL || DEFAULT_AVATAR,
   }))
 
   const save = async () => {

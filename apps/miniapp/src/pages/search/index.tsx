@@ -8,6 +8,7 @@ import { parseSearch, isAiUnavailable, AI_SEARCH } from '../../services/ai'
 import AiEntry from '../../ai-entry'
 import ContentCard from '../../components/ContentCard'
 import StateView from '../../components/StateView'
+import TagPicker from '../../components/TagPicker'
 
 const TABS: { label: string; value: string }[] = [
   { label: '全部', value: '' },
@@ -28,6 +29,8 @@ export default function Search() {
   const [error, setError] = useState(false)
   const [nextCursor, setNextCursor] = useState('')
   const [history, setHistory] = useState<string[]>([])
+  const [region, setRegion] = useState('')
+  const [industry, setIndustry] = useState<string[]>([])
 
   const HISTORY_KEY = 'catcube.search.history'
   useEffect(() => {
@@ -77,8 +80,8 @@ export default function Search() {
       const res = await api.search({
         q: parsed.keyword || q,
         type: nextType || undefined,
-        region: parsed.region,
-        industry: parsed.industry,
+        region: parsed.region || region || undefined,
+        industry: parsed.industry ?? (industry.length ? industry : undefined),
         need: parsed.need,
         offer: parsed.offer,
         limit: 20,
@@ -100,10 +103,16 @@ export default function Search() {
     }
   }
 
-  const run = async (nextType = type, keyword = q) => {
+  const run = async (nextType = type, keyword = q, nextRegion = region, nextIndustry = industry) => {
     setLoading(true)
     try {
-      const res = await api.search({ q: keyword, type: nextType || undefined, limit: 20 })
+      const res = await api.search({
+        q: keyword,
+        type: nextType || undefined,
+        region: nextRegion || undefined,
+        industry: nextIndustry.length ? nextIndustry : undefined,
+        limit: 20,
+      })
       setItems(res.items ?? [])
       setNextCursor(res.next_cursor ?? '')
       setError(false)
@@ -120,7 +129,14 @@ export default function Search() {
     if (!nextCursor || loading) return
     setLoading(true)
     try {
-      const res = await api.search({ q, type: type || undefined, limit: 20, cursor: nextCursor })
+      const res = await api.search({
+        q,
+        type: type || undefined,
+        region: region || undefined,
+        industry: industry.length ? industry : undefined,
+        limit: 20,
+        cursor: nextCursor,
+      })
       setItems((prev) => [...(prev ?? []), ...(res.items ?? [])])
       setNextCursor(res.next_cursor ?? '')
     } catch {
@@ -136,7 +152,7 @@ export default function Search() {
         <Input
           className="search-row__input"
           value={q}
-          placeholder="输入名称关键词"
+          placeholder="输入标题或正文关键词"
           confirmType="search"
           onInput={(e) => setQ(e.detail.value)}
           onConfirm={() => void run()}
@@ -152,6 +168,44 @@ export default function Search() {
         validate={() => (q.trim() ? null : '请先描述你要找什么')}
         run={() => runAI()}
       />
+
+      <View className="search-filters">
+        <View className="search-filters__head">
+          <Text className="search-filters__title">筛选</Text>
+          {region || industry.length ? (
+            <Text
+              className="search-filters__clear"
+              onClick={() => {
+                setRegion('')
+                setIndustry([])
+                void run(type, q, '', [])
+              }}
+            >
+              清除筛选
+            </Text>
+          ) : null}
+        </View>
+        <TagPicker
+          label="区域"
+          dimension="region"
+          multiple={false}
+          value={region ? [region] : []}
+          onChange={(v) => {
+            const next = v[0] ?? ''
+            setRegion(next)
+            void run(type, q, next, industry)
+          }}
+        />
+        <TagPicker
+          label="行业（可多选）"
+          dimension="industry"
+          value={industry}
+          onChange={(v) => {
+            setIndustry(v)
+            void run(type, q, region, v)
+          }}
+        />
+      </View>
 
       {items === null ? (
         <View className="search-history">

@@ -3711,3 +3711,32 @@ page {
 .circle-detail .circle-hero__intro {
   word-break: break-word;
 }
+
+/* 搜索筛选：区域/行业 */
+.search-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 18px 0 8px;
+  padding: 20px;
+  background: #FFFFFF;
+  border: 1px solid #EAE7E1;
+  border-radius: 22px;
+}
+.search-filters__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.search-filters__title {
+  color: #211F1C;
+  font-size: 25px;
+  font-weight: 600;
+}
+.search-filters__clear {
+  color: #2563EB;
+  font-size: 23px;
+}
+.search-filters .form-field {
+  margin: 0;
+}

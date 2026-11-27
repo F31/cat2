@@ -248,11 +248,12 @@ export default function ContentDetail() {
     if (!detail) return
     try {
       await ensureLogin()
+      const target = detail.owner?.user_id ? `user:${detail.owner.user_id}` : ref
       if (detail.following) {
-        await api.unfollow(ref)
+        await api.unfollow(target)
         setJustFollowed(false)
       } else {
-        await api.follow(ref)
+        await api.follow(target)
         setJustFollowed(true) // 关注=订阅：提示后续动态通知
       }
       setDetail({ ...detail, following: !detail.following })
