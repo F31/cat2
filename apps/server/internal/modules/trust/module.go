@@ -277,10 +277,7 @@ func (m *Module) Review(ctx context.Context, subjectType string, subjectID int64
 					pending = true
 					continue
 				}
-				if _, err := m.deps.Pool.Exec(ctx, `
-					INSERT INTO trs_media_check (trace_id, subject_type, subject_id, media_id, status)
-					VALUES ($1,$2,$3,$4,0) ON CONFLICT (trace_id) DO NOTHING`,
-					res.TraceID, subjectType, subjectID, fileID); err != nil {
+				if err := infra.NewStore(m.deps.Pool).InsertMediaCheck(ctx, res.TraceID, subjectType, subjectID, fileID); err != nil {
 					_ = m.createTask(ctx, contract.SourceMachine, subjectType, subjectID, 0, 3, "媒体机检记录失败")
 					pending = true
 					continue
@@ -318,10 +315,7 @@ func (m *Module) Report(ctx context.Context, reporterID int64, targetRef, reason
 	tType, tID := parseRef(targetRef)
 	reportID := int64(ids.New())
 	ref, _ := json.Marshal(map[string]any{"target_type": tType, "target_id": tID, "reason_code": reasonCode})
-	if _, err := m.deps.Pool.Exec(ctx,
-		`INSERT INTO trs_report (id, reporter_id, target_ref, reason_code, detail, status, created_at)
-		 VALUES ($1,$2,$3,$4,$5,0,now())`,
-		reportID, reporterID, ref, reasonCode, detail); err != nil {
+	if err := infra.NewStore(m.deps.Pool).CreateReport(ctx, reportID, reporterID, ref, reasonCode, detail); err != nil {
 		return err
 	}
 	return m.createTask(ctx, contract.SourceReport, tType, tID, reporterID, 2, "举报:"+reasonCode)
@@ -449,8 +443,7 @@ func (m *Module) handleAdminRestrict(w http.ResponseWriter, req *http.Request) {
 	}
 	if days == 0 {
 		// 解除：撤销生效中的限制记录
-		if _, err := m.deps.Pool.Exec(req.Context(),
-			`UPDATE trs_restriction SET lifted_at=now() WHERE user_id=$1 AND lifted_at IS NULL AND expires_at > now()`, id); err != nil {
+		if err := infra.NewStore(m.deps.Pool).LiftRestrictions(req.Context(), id); err != nil {
 			writeErr(w, codeInternal, "服务错误")
 			return
 		}
@@ -538,17 +531,11 @@ func (m *Module) loadTask(ctx context.Context, id int64) (contract.ReviewTask, e
 }
 
 func (m *Module) markReportHandled(ctx context.Context, targetType string, targetID int64) error {
-	_, err := m.deps.Pool.Exec(ctx,
-		`UPDATE trs_report SET status=1, handled_at=now()
-		 WHERE status=0 AND target_ref->>'target_type'=$1 AND (target_ref->>'target_id')::bigint=$2`,
-		targetType, targetID)
-	return err
+	return infra.NewStore(m.deps.Pool).MarkReportHandled(ctx, targetType, targetID)
 }
 
 func (m *Module) addViolation(ctx context.Context, task contract.ReviewTask, userID int64) (int, error) {
-	if _, err := m.deps.Pool.Exec(ctx,
-		`INSERT INTO trs_violation_score (user_id, source_task_id, points, created_at) VALUES ($1,$2,1,now())`,
-		userID, task.ID); err != nil {
+	if err := infra.NewStore(m.deps.Pool).AddViolation(ctx, userID, task.ID); err != nil {
 		return 0, err
 	}
 	total, err := m.ViolationPoints(ctx, userID)
@@ -562,11 +549,7 @@ func (m *Module) addViolation(ctx context.Context, task contract.ReviewTask, use
 }
 
 func (m *Module) createTask(ctx context.Context, source int16, subjectType string, subjectID, submitterID int64, risk int16, reason string) error {
-	_, err := m.deps.Pool.Exec(ctx, `
-		INSERT INTO trs_review_task (id, source, subject_type, subject_id, submitter_id, risk_level, status, reason, sla_due_at, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,0,$7,now()+interval '24 hours',now(),now())`,
-		int64(ids.New()), source, subjectType, subjectID, submitterID, risk, reason)
-	return err
+	return infra.NewStore(m.deps.Pool).CreateTask(ctx, int64(ids.New()), source, subjectType, subjectID, submitterID, risk, reason)
 }
 
 func (m *Module) emit(ctx context.Context, e eventbus.Event) error {

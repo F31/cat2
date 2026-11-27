@@ -50,6 +50,49 @@ func (s *Store) IsRestricted(ctx context.Context, userID int64) (bool, error) {
 	return n > 0, err
 }
 
+func (s *Store) InsertMediaCheck(ctx context.Context, traceID, subjectType string, subjectID int64, mediaID string) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO trs_media_check (trace_id, subject_type, subject_id, media_id, status)
+		VALUES ($1,$2,$3,$4,0) ON CONFLICT (trace_id) DO NOTHING`, traceID, subjectType, subjectID, mediaID)
+	return err
+}
+
+func (s *Store) CreateReport(ctx context.Context, id, reporterID int64, targetRef []byte, reasonCode, detail string) error {
+	_, err := s.pool.Exec(ctx,
+		`INSERT INTO trs_report (id, reporter_id, target_ref, reason_code, detail, status, created_at)
+		 VALUES ($1,$2,$3,$4,$5,0,now())`, id, reporterID, targetRef, reasonCode, detail)
+	return err
+}
+
+func (s *Store) LiftRestrictions(ctx context.Context, userID int64) error {
+	_, err := s.pool.Exec(ctx,
+		`UPDATE trs_restriction SET lifted_at=now() WHERE user_id=$1 AND lifted_at IS NULL AND expires_at > now()`, userID)
+	return err
+}
+
+func (s *Store) MarkReportHandled(ctx context.Context, targetType string, targetID int64) error {
+	_, err := s.pool.Exec(ctx,
+		`UPDATE trs_report SET status=1, handled_at=now()
+		 WHERE status=0 AND target_ref->>'target_type'=$1 AND (target_ref->>'target_id')::bigint=$2`,
+		targetType, targetID)
+	return err
+}
+
+func (s *Store) AddViolation(ctx context.Context, userID, taskID int64) error {
+	_, err := s.pool.Exec(ctx,
+		`INSERT INTO trs_violation_score (user_id, source_task_id, points, created_at) VALUES ($1,$2,1,now())`,
+		userID, taskID)
+	return err
+}
+
+func (s *Store) CreateTask(ctx context.Context, id int64, source int16, subjectType string, subjectID, submitterID int64, risk int16, reason string) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO trs_review_task (id, source, subject_type, subject_id, submitter_id, risk_level, status, reason, sla_due_at, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,0,$7,now()+interval '24 hours',now(),now())`,
+		id, source, subjectType, subjectID, submitterID, risk, reason)
+	return err
+}
+
 func (s *Store) ReviewQueuePage(ctx context.Context, limit, offset int, source, risk int16, overdue bool) ([]contract.ReviewTask, int, error) {
 	if limit <= 0 {
 		limit = 50
