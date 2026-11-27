@@ -1,7 +1,9 @@
 import type { adminComponents } from '@catcube/api-client'
 import { getToken, setToken } from '../auth'
 import { ApiError, call, type Envelope } from './http'
+import { ordersApi } from './orders'
 
+export type { AdminOrder } from './orders'
 export { ApiError } from './http'
 
 // DTO 由契约生成（contracts/openapi/admin.yaml → make gen），避免前后端漂移。
@@ -32,8 +34,6 @@ export interface AdminProductInput {
   offer_codes?: string[]
   fields?: Record<string, unknown>
 }
-
-export type AdminOrder = Req<'Order', 'id' | 'biz_type' | 'buyer_id' | 'amount_fen' | 'status' | 'pay_expire_at'>
 
 export type AdminMember = Req<'AdminMember', 'user_id' | 'level' | 'status' | 'started_at' | 'expires_at'>
 
@@ -136,6 +136,7 @@ export interface NoticeTemplate {
 }
 
 export const adminApi = {
+  ...ordersApi,
   // 开发态登录：微信登录适配器以手机号为 code。
   loginPassword(phone: string, password: string) {
     return call<{ user_id: string; tokens: { access_token: string } }>('POST', '/admin/v1/auth/password', {
@@ -353,24 +354,7 @@ export const adminApi = {
     return call<{ id: string }>('POST', `/admin/v1/contents/${id}/undelete`, {})
   },
 
-  orders(params: { status?: number; page?: number; pageSize?: number } = {}) {
-    const qs = new URLSearchParams()
-    if (params.status !== undefined) qs.set('status', String(params.status))
-    const size = params.pageSize ?? 100
-    qs.set('limit', String(size))
-    qs.set('offset', String(((params.page ?? 1) - 1) * size))
-    return call<{ items: AdminOrder[]; total?: number }>('GET', `/admin/v1/orders?${qs.toString()}`)
-  },
-  batchDeleteOrders(ids: string[]) {
-    return call<{ items: Array<{ id: string; ok: boolean; error?: string }>; succeeded: number; failed: number }>(
-      'POST',
-      '/admin/v1/orders/batch-delete',
-      { ids },
-    )
-  },
-  deleteOrder(id: string) {
-    return call<{ deleted: boolean }>('DELETE', `/admin/v1/orders/${id}`)
-  },
+
 
   members(params: { level?: number; status?: number } = {}) {
     const qs = new URLSearchParams()
@@ -548,19 +532,6 @@ export const adminApi = {
         messages: Array<{ id: string; seq: number; sender_id: string; sender_name: string; msg_type: number; content: string; created_at: number }>
       }>
     }>('GET', `/admin/v1/cubes/${id}/chats`)
-  },
-
-  // ---- 退款 / 履约补偿 ----
-  refund(orderId: string, amountFen: number, reason: string, reviewToken?: string) {
-    return call<{ id: string }>(
-      'POST',
-      '/admin/v1/refunds',
-      { order_id: orderId, amount_fen: amountFen, reason },
-      reviewToken ? { 'X-Review-Token': reviewToken } : undefined,
-    )
-  },
-  retryFulfillment(orderId: string) {
-    return call<{ reset: boolean }>('POST', `/admin/v1/fulfillments/${orderId}/retry`)
   },
 
   // ---- 会员代操作 ----
