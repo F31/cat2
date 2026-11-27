@@ -461,9 +461,18 @@ export default function Contents() {
           options={[
             { value: 0, label: '审核中' },
             { value: 1, label: '展示中' },
-            { value: 2, label: '已下架' },
+            { value: 2, label: '已下架（含待恢复）' },
           ]}
         />
+        <Button
+          onClick={() => {
+            setStatus(2)
+            setTrashed(false)
+            setPage(1)
+          }}
+        >
+          恢复审核
+        </Button>
         <Button onClick={() => void reload()}>刷新</Button>
         <Button type={trashed ? 'primary' : 'default'} onClick={() => { setTrashed(!trashed); setPage(1) }}>
           {trashed ? '返回内容列表' : '回收站'}
