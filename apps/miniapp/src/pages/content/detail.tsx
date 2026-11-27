@@ -631,23 +631,25 @@ export default function ContentDetail() {
             <Button
               className="btn-primary"
               style={{ marginTop: '16px' }}
+              disabled={content.pending_action === 'restore'}
               onClick={async () => {
+                if (content.pending_action === 'restore') return
                 const r = await Taro.showModal({
-                  title: '重新上架',
-                  content: '将恢复修改前已审核通过的内容并重新展示。',
-                  confirmText: '恢复上架',
+                  title: '申诉恢复上架',
+                  content: '提交后将由平台重新审核；审核通过后内容会恢复展示。请确认内容已按规范整改。',
+                  confirmText: '提交申诉',
                 })
                 if (!r.confirm) return
                 try {
                   await api.restoreContent(content.id)
-                  Taro.showToast({ title: '已提交恢复审核', icon: 'success' })
-                  setTimeout(() => Taro.navigateBack(), 600)
+                  setDetail((prev) => (prev ? { ...prev, content: { ...prev.content!, pending_action: 'restore' } } : prev))
+                  Taro.showToast({ title: '已提交申诉，等待平台审核', icon: 'success' })
                 } catch {
-                  Taro.showToast({ title: '暂无可恢复内容', icon: 'none' })
+                  Taro.showToast({ title: '提交失败，请稍后重试', icon: 'none' })
                 }
               }}
             >
-              重新上架（修改前内容）
+              {content.pending_action === 'restore' ? '恢复审核中' : '申诉恢复上架'}
             </Button>
           ) : null}
         </>

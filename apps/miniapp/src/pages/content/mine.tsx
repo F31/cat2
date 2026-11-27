@@ -11,6 +11,8 @@ interface MineItem {
   kind: string
   title: string
   status: number
+  reject_reason?: string
+  pending_action?: string
 }
 
 const STATUS_LABEL: Record<number, string> = { 0: '审核中', 1: '展示中', 2: '已下架' }
@@ -27,7 +29,7 @@ export default function MyContents() {
     try {
       await ensureLogin()
       const res = await api.myContents(k || undefined)
-      setItems(((res.items ?? []) as unknown as MineItem[]).filter((it) => it.status !== 2))
+      setItems((res.items ?? []) as unknown as MineItem[])
       setError(false)
     } catch {
       setError(true)
@@ -63,6 +65,22 @@ export default function MyContents() {
       Taro.showToast({ title: '已删除', icon: 'success' })
     } catch (e) {
       Taro.showToast({ title: e instanceof Error ? e.message : '删除失败', icon: 'none' })
+    }
+  }
+
+  const appeal = async (it: MineItem) => {
+    const r = await Taro.showModal({
+      title: '申诉恢复上架',
+      content: '提交后将由平台重新审核；审核通过后内容会恢复展示。请确认内容已按规范整改。',
+      confirmText: '提交申诉',
+    })
+    if (!r.confirm) return
+    try {
+      await api.restoreContent(it.id)
+      setItems((prev) => prev.map((x) => (x.id === it.id ? { ...x, pending_action: 'restore' } : x)))
+      Taro.showToast({ title: '已提交申诉，等待平台审核', icon: 'success' })
+    } catch (e) {
+      Taro.showToast({ title: e instanceof Error ? e.message : '提交失败', icon: 'none' })
     }
   }
 
@@ -105,29 +123,51 @@ export default function MyContents() {
               </View>
               <Text className="mine-card__title">{it.title}</Text>
               <Text className="mine-card__hint">
-                {it.status === 0 ? '审核中，修改后需重新审核' : '展示中，修改后需重新审核'}
+                {it.status === 2
+                  ? it.pending_action === 'restore'
+                    ? '恢复审核中，请等待平台处理'
+                    : `已下架：${it.reject_reason || '如有异议可提交申诉'}`
+                  : it.status === 0
+                    ? '审核中，修改后需重新审核'
+                    : '展示中，修改后需重新审核'}
               </Text>
               <View className="mine-card__actions">
-                <Button
-                  size="mini"
-                  className="btn-secondary mine-card__btn"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    Taro.navigateTo({ url: `/pages/content/publish?id=${it.id}` })
-                  }}
-                >
-                  修改
-                </Button>
-                <Button
-                  size="mini"
-                  className="btn-danger mine-card__btn"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    void remove(it)
-                  }}
-                >
-                  删除
-                </Button>
+                {it.status === 2 ? (
+                  <Button
+                    size="mini"
+                    className="btn-primary mine-card__btn"
+                    disabled={it.pending_action === 'restore'}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      void appeal(it)
+                    }}
+                  >
+                    {it.pending_action === 'restore' ? '恢复审核中' : '申诉恢复'}
+                  </Button>
+                ) : (
+                  <>
+                    <Button
+                      size="mini"
+                      className="btn-secondary mine-card__btn"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        Taro.navigateTo({ url: `/pages/content/publish?id=${it.id}` })
+                      }}
+                    >
+                      修改
+                    </Button>
+                    <Button
+                      size="mini"
+                      className="btn-danger mine-card__btn"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void remove(it)
+                      }}
+                    >
+                      删除
+                    </Button>
+                  </>
+                )}
               </View>
             </View>
           ))}
