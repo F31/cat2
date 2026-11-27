@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Button, Input, InputNumber, Modal, Select, Space, Tag, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { adminApi, type AdminOrder } from '../api/admin'
 import DataTable from '../components/DataTable'
+import { useServerTable } from '../hooks/useServerTable'
 import { fenToYuan } from '@catcube/utils'
 
 const STATUS: Record<number, { text: string; color: string }> = {
@@ -20,8 +21,6 @@ const bizText = (v: string) => BIZ[v] ?? v
 
 // 订单管理（p4 §8.1 trade）：列表 + 退款执行 / 履约补偿重试（均写审计）。
 export default function Orders() {
-  const [rows, setRows] = useState<AdminOrder[]>([])
-  const [loading, setLoading] = useState(false)
   const [status, setStatus] = useState<number | undefined>()
   const [refunding, setRefunding] = useState<AdminOrder | null>(null)
   const [amount, setAmount] = useState(0)
@@ -31,33 +30,20 @@ export default function Orders() {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [ownerInfo, setOwnerInfo] = useState<Record<string, { name: string; phone: string }>>({})
   const [page, setPage] = useState(1)
-  const [total, setTotal] = useState(0)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await adminApi.orders({ status, page, pageSize: 10 })
-      const items = res.items ?? []
-      setRows(items)
-      setTotal(res.total ?? items.length)
-      const ids = Array.from(new Set(items.map((o) => o.buyer_id).filter(Boolean) as string[]))
-      const brief = ids.length ? await adminApi.usersBrief(ids).catch(() => ({ items: [] })) : { items: [] }
-      const byId = new Map(brief.items.map((u) => [u.id, u]))
-      const entries = ids.map((id) => {
-        const u = byId.get(id)
-        return [id, u ? { name: u.real_name || u.nickname || id, phone: u.phone_masked || '未绑定' } : { name: id, phone: '—' }] as const
-      })
-      setOwnerInfo(Object.fromEntries(entries))
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : '加载失败')
-    } finally {
-      setLoading(false)
-    }
+  const { rows, loading, total, reload } = useServerTable<AdminOrder>(async () => {
+    const res = await adminApi.orders({ status, page, pageSize: 10 })
+    const items = res.items ?? []
+    const ids = Array.from(new Set(items.map((o) => o.buyer_id).filter(Boolean) as string[]))
+    const brief = ids.length ? await adminApi.usersBrief(ids).catch(() => ({ items: [] })) : { items: [] }
+    const byId = new Map(brief.items.map((u) => [u.id, u]))
+    const entries = ids.map((id) => {
+      const u = byId.get(id)
+      return [id, u ? { name: u.real_name || u.nickname || id, phone: u.phone_masked || '未绑定' } : { name: id, phone: '—' }] as const
+    })
+    setOwnerInfo(Object.fromEntries(entries))
+    return { items, total: res.total ?? items.length }
   }, [status, page])
-
-  useEffect(() => {
-    void load()
-  }, [load])
 
   const openRefund = (o: AdminOrder) => {
     setRefunding(o)
@@ -76,7 +62,7 @@ export default function Orders() {
       await adminApi.refund(refunding.id, amount, reason, reviewToken.trim() || undefined)
       message.success('退款已执行')
       setRefunding(null)
-      void load()
+      void reload()
     } catch (e) {
       message.error(e instanceof Error ? e.message : '退款失败')
     }
@@ -86,7 +72,7 @@ export default function Orders() {
     try {
       await adminApi.retryFulfillment(o.id)
       message.success('履约补偿已重试')
-      void load()
+      void reload()
     } catch (e) {
       message.error(e instanceof Error ? e.message : '重试失败')
     }
@@ -107,7 +93,7 @@ export default function Orders() {
       }
       setSelected([])
       setDeleteOpen(false)
-      void load()
+      void reload()
     } catch (e) {
       message.error(e instanceof Error ? e.message : '删除失败')
     }
@@ -165,7 +151,7 @@ export default function Orders() {
             { value: 2, label: '已关闭' },
           ]}
         />
-        <Button onClick={() => void load()}>刷新</Button>
+        <Button onClick={() => void reload()}>刷新</Button>
         <Button danger disabled={closedRows.length === 0} onClick={() => setDeleteOpen(true)}>
           批量删除{closedRows.length > 0 ? `（${closedRows.length}）` : ''}
         </Button>
