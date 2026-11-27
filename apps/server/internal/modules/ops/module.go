@@ -25,6 +25,7 @@ import (
 	"catcube/internal/kernel/scheduler"
 	"catcube/internal/kernel/settings"
 	idcontract "catcube/internal/modules/identity/contract"
+	"catcube/internal/modules/ops/internal/infra"
 	"catcube/internal/ports"
 	"catcube/pkg/ids"
 )
@@ -264,24 +265,14 @@ func (m *Module) handleAuditDetail(w http.ResponseWriter, req *http.Request) {
 		writeErr(w, 1, "参数错误")
 		return
 	}
-	var actorID, createdAt int64
-	var actorType, result int16
-	var channel, action, target, ua, rid, hash, prevHash, ip string
-	var detail []byte
-	var archived bool
-	err := m.deps.Pool.QueryRow(req.Context(), `
-		SELECT id, actor_id, actor_type, channel, action, COALESCE(target_ref::text,''), detail, result,
-		       COALESCE(host(ip),''), COALESCE(user_agent,''), COALESCE(request_id,''), btrim(hash), btrim(prev_hash),
-		       EXTRACT(EPOCH FROM created_at)::bigint, archived_at IS NOT NULL
-		FROM sys_audit WHERE id=$1`, id).
-		Scan(&id, &actorID, &actorType, &channel, &action, &target, &detail, &result, &ip, &ua, &rid, &hash, &prevHash, &createdAt, &archived)
+	r, err := infra.NewStore(m.deps.Pool).AuditDetail(req.Context(), id)
 	if err != nil {
 		writeErr(w, 4, "审计记录不存在")
 		return
 	}
-	row := auditRow(id, actorID, actorType, channel, action, target, detail, result, ip, rid, hash, createdAt, archived,
-		m.actorName(req, actorID), auditActionLabel(action))
-	row["prev_hash"] = prevHash
+	row := auditRow(r.ID, r.ActorID, r.ActorType, r.Channel, r.Action, r.Target, r.Detail, r.Result, r.IP, r.RID, r.Hash, r.CreatedAt, r.Archived,
+		m.actorName(req, r.ActorID), auditActionLabel(r.Action))
+	row["prev_hash"] = r.PrevHash
 	writeData(w, row)
 }
 
