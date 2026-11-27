@@ -19,6 +19,7 @@ import { aiApi } from './ai'
 import { cardsApi } from './cards'
 import { orgsApi } from './orgs'
 import { dictApi } from './dict'
+import { noticesApi } from './notices'
 
 export type { AdminUser } from './users'
 export type { AdminContent } from './contents'
@@ -40,6 +41,7 @@ export type { AiPrompt, AiUsage } from './ai'
 export type { AdminCard } from './cards'
 export type { AdminOrg, AdminOrgMember, AdminOrgDetail } from './orgs'
 export type { DictSubjectType, DictOption } from './dict'
+export type { NoticeTemplate } from './notices'
 
 export type { AdminOrder } from './orders'
 export { ApiError } from './http'
@@ -92,15 +94,7 @@ export interface DeadLetter {
   occurred_at: string
 }
 
-export interface NoticeTemplate {
-  code: string
-  module: string
-  title_tpl: string
-  content_tpl: string
-  channels: string[]
-  merge_rule?: string
-  closeable: boolean
-}
+
 
 export const adminApi = {
   ...ordersApi,
@@ -122,6 +116,7 @@ export const adminApi = {
   ...cardsApi,
   ...orgsApi,
   ...dictApi,
+  ...noticesApi,
 
 
   createUser(body: {
@@ -165,12 +160,7 @@ export const adminApi = {
 
 
 
-  noticeTemplates() {
-    return call<{ items: NoticeTemplate[] }>('GET', '/admin/v1/notice-templates')
-  },
-  updateNoticeTemplate(code: string, body: { title_tpl: string; content_tpl: string; channels: string[]; closeable: boolean }) {
-    return call<{ saved: boolean }>('PUT', `/admin/v1/notice-templates/${encodeURIComponent(code)}`, body)
-  },
+
 
   // ---- 字典 / 画像字段模板 ----
 
