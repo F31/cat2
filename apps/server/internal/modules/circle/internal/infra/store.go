@@ -686,3 +686,52 @@ func (s *Store) MarkDemandTransferred(ctx context.Context, demandID int64, ref s
 	_, err := s.pool.Exec(ctx, `UPDATE cir_demand SET transfer_ref=$2 WHERE id=$1`, demandID, ref)
 	return err
 }
+
+type TrendPoint struct {
+	Date  string
+	Count int
+}
+
+type AdminStats struct {
+	Total, Permanent, Temporary int
+	Active, MembersTotal        int
+	DemandTotal, DemandValid    int
+	Trend                       []TrendPoint
+}
+
+func (s *Store) AdminStats(ctx context.Context, days int) (AdminStats, error) {
+	var st AdminStats
+	if err := s.pool.QueryRow(ctx, `
+		SELECT count(1), count(1) FILTER (WHERE type=1), count(1) FILTER (WHERE type=2)
+		FROM cir_circle WHERE created_at >= now() - make_interval(days => $1)`, days).
+		Scan(&st.Total, &st.Permanent, &st.Temporary); err != nil {
+		return st, err
+	}
+	_ = s.pool.QueryRow(ctx, `
+		SELECT count(DISTINCT circle_id) FROM (
+			SELECT circle_id FROM cir_demand WHERE created_at >= now() - make_interval(days => $1)
+			UNION SELECT circle_id FROM cir_feed WHERE created_at >= now() - make_interval(days => $1)
+			UNION SELECT circle_id FROM cir_member WHERE joined_at >= now() - make_interval(days => $1)
+		) x`, days).Scan(&st.Active)
+	_ = s.pool.QueryRow(ctx, `SELECT count(1) FROM cir_member WHERE status=0`).Scan(&st.MembersTotal)
+	_ = s.pool.QueryRow(ctx, `
+		SELECT count(1), count(1) FILTER (WHERE expire_at > now() AND status <> 2)
+		FROM cir_demand WHERE created_at >= now() - make_interval(days => $1)`, days).
+		Scan(&st.DemandTotal, &st.DemandValid)
+	rows, err := s.pool.Query(ctx, `
+		SELECT to_char(date_trunc('day', joined_at), 'YYYY-MM-DD'), count(1) FROM cir_member
+		WHERE status=0 AND joined_at >= now() - make_interval(days => $1)
+		GROUP BY 1 ORDER BY 1`, days)
+	if err != nil {
+		return st, nil
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p TrendPoint
+		if err := rows.Scan(&p.Date, &p.Count); err != nil {
+			return st, err
+		}
+		st.Trend = append(st.Trend, p)
+	}
+	return st, rows.Err()
+}

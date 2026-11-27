@@ -607,44 +607,18 @@ func (m *Module) handleAdminStats(w http.ResponseWriter, req *http.Request) {
 	if days <= 0 || days > 90 {
 		days = 30
 	}
-	var total, permanent, temporary int
-	_ = m.deps.Pool.QueryRow(req.Context(), `
-		SELECT count(1), count(1) FILTER (WHERE type=1), count(1) FILTER (WHERE type=2)
-		FROM cir_circle WHERE created_at >= now() - make_interval(days => $1)`, days).Scan(&total, &permanent, &temporary)
-	var active, membersTotal int
-	_ = m.deps.Pool.QueryRow(req.Context(), `
-		SELECT count(DISTINCT circle_id) FROM (
-			SELECT circle_id FROM cir_demand WHERE created_at >= now() - make_interval(days => $1)
-			UNION SELECT circle_id FROM cir_feed WHERE created_at >= now() - make_interval(days => $1)
-			UNION SELECT circle_id FROM cir_member WHERE joined_at >= now() - make_interval(days => $1)
-		) x`, days).Scan(&active)
-	_ = m.deps.Pool.QueryRow(req.Context(), `SELECT count(1) FROM cir_member WHERE status=0`).Scan(&membersTotal)
-	var demandTotal, demandValid int
-	_ = m.deps.Pool.QueryRow(req.Context(), `
-		SELECT count(1), count(1) FILTER (WHERE expire_at > now() AND status <> 2)
-		FROM cir_demand WHERE created_at >= now() - make_interval(days => $1)`, days).Scan(&demandTotal, &demandValid)
+	st, _ := infra.NewStore(m.deps.Pool).AdminStats(req.Context(), days)
 	rate := 0.0
-	if demandTotal > 0 {
-		rate = float64(demandValid) * 100 / float64(demandTotal)
+	if st.DemandTotal > 0 {
+		rate = float64(st.DemandValid) * 100 / float64(st.DemandTotal)
 	}
 	trend := []map[string]any{}
-	rows, err := m.deps.Pool.Query(req.Context(), `
-		SELECT to_char(date_trunc('day', joined_at), 'YYYY-MM-DD'), count(1) FROM cir_member
-		WHERE status=0 AND joined_at >= now() - make_interval(days => $1)
-		GROUP BY 1 ORDER BY 1`, days)
-	if err == nil {
-		defer rows.Close()
-		for rows.Next() {
-			var d string
-			var n int
-			if rows.Scan(&d, &n) == nil {
-				trend = append(trend, map[string]any{"date": d, "new_members": n})
-			}
-		}
+	for _, p := range st.Trend {
+		trend = append(trend, map[string]any{"date": p.Date, "new_members": p.Count})
 	}
-	writeData(w, map[string]any{"days": days, "new_total": total, "new_permanent": permanent,
-		"new_temporary": temporary, "active_circles": active, "members_total": membersTotal,
-		"demands_total": demandTotal, "demand_valid_rate": rate, "member_trend": trend})
+	writeData(w, map[string]any{"days": days, "new_total": st.Total, "new_permanent": st.Permanent,
+		"new_temporary": st.Temporary, "active_circles": st.Active, "members_total": st.MembersTotal,
+		"demands_total": st.DemandTotal, "demand_valid_rate": rate, "member_trend": trend})
 }
 
 func (m *Module) handleAdminRemoveDemand(w http.ResponseWriter, req *http.Request) {
