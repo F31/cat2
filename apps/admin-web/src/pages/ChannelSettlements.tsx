@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, Form, Input, InputNumber, Modal, Space, Table, Tag, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { adminApi, type ChannelSettlementRow } from '../api/admin'
 import StateTimeline from '../components/StateTimeline'
+import { useServerTable } from '../hooks/useServerTable'
 
 const STATUS: Record<number, { text: string; color: string }> = {
   0: { text: '待结算', color: 'gold' },
@@ -17,8 +18,10 @@ function yuan(fen: number) {
 
 // 渠道结算（p4 §2.4）：生成 → 复核 → 打款（复核≠执行，同一人不可既复核又打款）。
 export default function ChannelSettlements() {
-  const [rows, setRows] = useState<ChannelSettlementRow[]>([])
-  const [loading, setLoading] = useState(false)
+  const { rows, loading, error, reload } = useServerTable<ChannelSettlementRow>(async () => {
+    const res = await adminApi.channelSettlements()
+    return { items: res.items ?? [] }
+  }, [])
   const [genOpen, setGenOpen] = useState(false)
   const [paying, setPaying] = useState<ChannelSettlementRow | null>(null)
   const [rejecting, setRejecting] = useState<ChannelSettlementRow | null>(null)
@@ -26,21 +29,9 @@ export default function ChannelSettlements() {
   const [payForm] = Form.useForm()
   const [rejectForm] = Form.useForm()
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await adminApi.channelSettlements()
-      setRows(res.items ?? [])
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : '加载失败')
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
   useEffect(() => {
-    void load()
-  }, [load])
+    if (error) message.error(error.message || '加载失败')
+  }, [error])
 
   const generate = async () => {
     const v = await genForm.validateFields()
@@ -49,7 +40,7 @@ export default function ChannelSettlements() {
       message.success('已生成')
       setGenOpen(false)
       genForm.resetFields()
-      void load()
+      void reload()
     } catch (e) {
       message.error(e instanceof Error ? e.message : '生成失败')
     }
@@ -66,7 +57,7 @@ export default function ChannelSettlements() {
     try {
       await adminApi.channelReviewSettlement(String(r.id))
       message.success('已复核')
-      void load()
+      void reload()
     } catch (e) {
       message.error(e instanceof Error ? e.message : '复核失败')
     }
@@ -80,7 +71,7 @@ export default function ChannelSettlements() {
       message.success('已驳回')
       setRejecting(null)
       rejectForm.resetFields()
-      void load()
+      void reload()
     } catch (e) {
       message.error(e instanceof Error ? e.message : '驳回失败')
     }
@@ -102,7 +93,7 @@ export default function ChannelSettlements() {
       message.success('已打款')
       setPaying(null)
       payForm.resetFields()
-      void load()
+      void reload()
     } catch (e) {
       message.error(e instanceof Error ? e.message : '打款失败（复核≠执行）')
     }
@@ -154,7 +145,7 @@ export default function ChannelSettlements() {
   return (
     <>
       <Space style={{ marginBottom: 16 }}>
-        <Button onClick={() => void load()}>刷新</Button>
+        <Button onClick={() => void reload()}>刷新</Button>
         <Button type="primary" onClick={() => setGenOpen(true)}>
           生成结算单
         </Button>
