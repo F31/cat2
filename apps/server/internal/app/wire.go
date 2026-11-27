@@ -20,7 +20,6 @@ import (
 	"catcube/internal/adapters/local"
 	"catcube/internal/adapters/moderation"
 	"catcube/internal/adapters/ocr"
-	"catcube/internal/adapters/oss"
 	"catcube/internal/adapters/pay"
 	"catcube/internal/adapters/pg"
 	"catcube/internal/adapters/realname"
@@ -66,6 +65,7 @@ import (
 	"catcube/internal/modules/trust"
 	"catcube/internal/modules/verify"
 	"catcube/internal/ports"
+	"catcube/internal/shared/blobstore"
 	"catcube/internal/shared/dict"
 	"catcube/internal/shared/entityref"
 	"catcube/internal/shared/media"
@@ -190,12 +190,26 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 	identityDeps.WeChat = wechatClient
 	identityDeps.PhoneCode = wechatClient
 	var miniCoder ports.MiniProgramCoder = wechatClient
-	storage := oss.NewClient(cfg.OSSEndpoint, cfg.OSSBucket, cfg.CDNHost, cfg.OSSAK, cfg.OSSSK)
-	if cfg.IsProduction() && strings.TrimSpace(cfg.OSSEndpoint) == "" {
-		// 生产未配置对象存储：fail-closed，禁止再返回开发态占位直传地址
-		slog.Warn("生产未配置对象存储，上传/媒体访问将明确失败（禁止开发态占位）")
-		storage = oss.NewDisabledClient()
+	// 统一存储：默认生产 OSS、开发本地目录；后台「系统设置 → 存储」可切换并热加载。
+	defaultProvider := "local"
+	if cfg.IsProduction() {
+		defaultProvider = "oss"
 	}
+	storage := blobstore.New(settingsReg, blobstore.Options{
+		DefaultProvider: defaultProvider,
+		LocalPath:       cfg.MediaLocalPath,
+		PublicBase:      cfg.PublicBaseURL,
+		OSSEndpoint:     cfg.OSSEndpoint,
+		OSSBucket:       cfg.OSSBucket,
+		OSS_AK:          cfg.OSSAK,
+		OSS_SK:          cfg.OSSSK,
+		OSSCDNHost:      cfg.CDNHost,
+		COSSecretID:     cfg.COSSecretID,
+		COSSecretKey:    cfg.COSSecretKey,
+		COSBucket:       cfg.COSBucket,
+		COSRegion:       cfg.COSRegion,
+		COSDomain:       cfg.COSDomain,
+	})
 
 	// 微信支付：商户配置齐全时启用 V3 真实适配器；未配置才回退开发态。
 	var payClient ports.Pay = pay.NewDevClient()

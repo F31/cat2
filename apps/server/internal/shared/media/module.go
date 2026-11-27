@@ -24,6 +24,7 @@ import (
 	"catcube/internal/kernel/module"
 	"catcube/internal/kernel/settings"
 	"catcube/internal/ports"
+	"catcube/internal/shared/blobstore"
 	"catcube/internal/shared/media/contract"
 	"catcube/pkg/ids"
 )
@@ -137,6 +138,7 @@ func (m *Module) Register(r *module.Registry) error {
 		settings.Schema{Key: settingURLTTLSeconds, Type: settings.TypeInt, Default: strconv.Itoa(defaultUserURLTTLSecond),
 			Description: "媒体签名 URL 有效期（秒）"},
 	)
+	r.Settings = append(r.Settings, blobstore.Schemas()...)
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/media/uploads", Handler: m.auth(m.handleUpload)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/media/upload", Handler: m.auth(m.handleUserUpload)},
@@ -150,6 +152,10 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/media/upload", Handler: m.handleAdminMultipartUpload, Admin: true},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/media/{id}", Handler: m.handleAdminURL, Admin: true},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/media/{id}/raw", Handler: m.handleAdminRaw, Admin: true},
+		// 后台：统一存储配置状态、连接测试与用量
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/storage/status", Handler: m.handleStorageStatus, Admin: true, Perm: "ops:settings:read"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/storage/usage", Handler: m.handleStorageUsage, Admin: true, Perm: "ops:settings:read"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/storage/test", Handler: m.handleStorageTest, Admin: true, Perm: "ops:settings:read"},
 	)
 	// 孤儿文件定时清理（引用计数归零且超保留期 → 删对象 + 删行）
 	r.Jobs = append(r.Jobs, module.JobDef{Name: "media.purge_orphans", Interval: 6 * time.Hour, Run: m.PurgeOrphans})
@@ -232,7 +238,21 @@ func (m *Module) URL(ctx context.Context, fileID int64, spec string) (string, er
 	if err := m.pool.QueryRow(ctx, `SELECT bucket, object_key FROM med_file WHERE id=$1`, fileID).Scan(&bucket, &key); err != nil {
 		return "", err
 	}
+	if mon, ok := m.storage.(ports.StorageMonitor); ok && mon.IsLocal(ctx) {
+		return m.localMediaURL(ctx, fileID), nil
+	}
 	return m.storage.URL(ctx, bucket, key, sp.ProviderOps)
+}
+
+// localMediaURL 本地目录走本站 file_id 签名路由，避免暴露磁盘路径。
+func (m *Module) localMediaURL(ctx context.Context, fileID int64) string {
+	exp := time.Now().Add(m.mediaURLTTL(ctx)).Unix()
+	path := fmt.Sprintf("/api/mp/v1/media/%d/raw?exp=%d&sig=%s", fileID, exp, m.signMediaURL(fileID, exp))
+	var base string
+	if p, ok := m.storage.(interface{ PublicBase(context.Context) string }); ok {
+		base = strings.TrimRight(p.PublicBase(ctx), "/")
+	}
+	return base + path
 }
 
 // Bind 引用计数 +1（owner_ref 为 jsonb：以 {"ref":"type:id"} 结构存储，兼容 EntityRef）。
@@ -639,6 +659,65 @@ func (m *Module) handleAdminURL(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	writeMediaData(w, map[string]any{"url": url})
+}
+
+type localUsageProvider interface {
+	LocalUsage(ctx context.Context) (bytes, objects int64, ok bool)
+}
+
+type publicBaseProvider interface {
+	PublicBase(ctx context.Context) string
+}
+
+func (m *Module) handleStorageStatus(w http.ResponseWriter, req *http.Request) {
+	mon, ok := m.storage.(ports.StorageMonitor)
+	if !ok {
+		writeMediaErr(w, http.StatusNotImplemented, 9, "当前存储不支持状态检测")
+		return
+	}
+	writeMediaData(w, m.storagePayload(req.Context(), mon.Status(req.Context())))
+}
+
+func (m *Module) handleStorageTest(w http.ResponseWriter, req *http.Request) {
+	mon, ok := m.storage.(ports.StorageMonitor)
+	if !ok {
+		writeMediaErr(w, http.StatusNotImplemented, 9, "当前存储不支持连接测试")
+		return
+	}
+	writeMediaData(w, m.storagePayload(req.Context(), mon.Test(req.Context())))
+}
+
+func (m *Module) handleStorageUsage(w http.ResponseWriter, req *http.Request) {
+	var totalBytes, activeBytes int64
+	var totalCount, activeCount int64
+	_ = m.pool.QueryRow(req.Context(), `
+		SELECT COALESCE(sum(size_bytes),0), count(*),
+		       COALESCE(sum(size_bytes) FILTER (WHERE status=1),0),
+		       count(*) FILTER (WHERE status=1)
+		FROM med_file`).Scan(&totalBytes, &totalCount, &activeBytes, &activeCount)
+	payload := map[string]any{
+		"platform_bytes": totalBytes, "platform_files": totalCount,
+		"active_bytes": activeBytes, "active_files": activeCount,
+	}
+	if up, ok := m.storage.(localUsageProvider); ok {
+		if b, n, ok := up.LocalUsage(req.Context()); ok {
+			payload["local_bytes"] = b
+			payload["local_files"] = n
+		}
+	}
+	writeMediaData(w, payload)
+}
+
+func (m *Module) storagePayload(ctx context.Context, st ports.StorageStatus) map[string]any {
+	out := map[string]any{
+		"provider": st.Provider, "bucket": st.Bucket, "region": st.Region, "root": st.Root,
+		"connected": st.Connected, "configured": st.Configured, "message": st.Message,
+		"latency_ms": st.LatencyMS, "checked_at": st.CheckedAt,
+	}
+	if p, ok := m.storage.(publicBaseProvider); ok {
+		out["public_base_url"] = p.PublicBase(ctx)
+	}
+	return out
 }
 
 func writeMediaData(w http.ResponseWriter, data any) {

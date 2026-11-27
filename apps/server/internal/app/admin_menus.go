@@ -74,6 +74,7 @@ func defaultAdminMenus() []menu.Item {
 		system("ops.ai_gateway_settings", "system.config", "AI 网关", "/ai-gateway-settings", "ops", 3),
 		system("system.miniapp", "system.config", "小程序设置", "/miniapp-settings", "ops", 4),
 		system("ops.ocr_settings", "system.config", "OCR 接入", "/ocr-settings", "ops", 5),
+		system("ops.storage", "system.config", "存储设置", "/storage", "ops", 6),
 		system("ops.feedback", "system.ops", "用户反馈", "/feedback", "ops", 5),
 		system("system.ops", "", "运维工具", "/m/system/ops", "ops", 3),
 		system("ops.audits", "system.ops", "日志审计", "/audits", "ops", 1),
@@ -91,6 +92,8 @@ func defaultAdminMenus() []menu.Item {
 			items[i].SuperOnly = true
 		case "ops.ocr_settings":
 			items[i].SuperOnly = true
+		case "ops.storage":
+			items[i].RequiredPerm = "ops:settings:set"
 		case "operation.orgs":
 			items[i].RequiredPerm = "governance:org:manage"
 		case "profile.identity_changes":

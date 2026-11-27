@@ -41,6 +41,27 @@ type Storage interface {
 	Delete(ctx context.Context, bucket, objectKey string) error
 }
 
+// StorageStatus 存储连接与配置摘要（后台监控用，不含密钥）。
+type StorageStatus struct {
+	Provider   string    `json:"provider"` // local/oss/cos
+	Bucket     string    `json:"bucket,omitempty"`
+	Region     string    `json:"region,omitempty"`
+	Root       string    `json:"root,omitempty"`
+	Connected  bool      `json:"connected"`
+	Configured bool      `json:"configured"`
+	Message    string    `json:"message,omitempty"`
+	LatencyMS  int64     `json:"latency_ms"`
+	CheckedAt  time.Time `json:"checked_at"`
+}
+
+// StorageMonitor 可选能力：后台测试连接与读取当前存储状态。
+type StorageMonitor interface {
+	Status(ctx context.Context) StorageStatus
+	Test(ctx context.Context) StorageStatus
+	// IsLocal 当前是否本地目录存储（媒体访问走本站签名路由）。
+	IsLocal(ctx context.Context) bool
+}
+
 // PayRequest 支付下单参数。
 type PayRequest struct {
 	OutTradeNo string

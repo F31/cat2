@@ -47,6 +47,15 @@ type Config struct {
 	OSSAK       string
 	OSSSK       string
 
+	// 统一存储：本地目录 / 腾讯云 COS（后台可覆盖）
+	MediaLocalPath string
+	PublicBaseURL  string
+	COSSecretID    string
+	COSSecretKey   string
+	COSBucket      string
+	COSRegion      string
+	COSDomain      string
+
 	// Moderation 内容安全实现：空=禁用（不机检）/dev=开发演练实现（含降级开关）
 	Moderation string
 	// ModerationCallbackToken 媒体异步机检回调 URL token（可选；配置后微信回调需带 ?token=）
@@ -103,6 +112,13 @@ func FromEnv() Config {
 		CDNHost:                 getenv("CATCUBE_CDN_HOST", ""),
 		OSSAK:                   getenv("CATCUBE_OSS_AK", ""),
 		OSSSK:                   getenv("CATCUBE_OSS_SK", ""),
+		MediaLocalPath:          getenv("CATCUBE_MEDIA_LOCAL_PATH", ""),
+		PublicBaseURL:           getenv("CATCUBE_PUBLIC_BASE_URL", ""),
+		COSSecretID:             getenv("CATCUBE_COS_SECRET_ID", ""),
+		COSSecretKey:            getenv("CATCUBE_COS_SECRET_KEY", ""),
+		COSBucket:               getenv("CATCUBE_COS_BUCKET", ""),
+		COSRegion:               getenv("CATCUBE_COS_REGION", ""),
+		COSDomain:               getenv("CATCUBE_COS_DOMAIN", ""),
 		WeChatAppID:             getenv("CATCUBE_WECHAT_APPID", ""),
 		WeChatAppSecret:         getenv("CATCUBE_WECHAT_SECRET", ""),
 		WeChatPayMchID:          getenv("CATCUBE_WECHAT_PAY_MCHID", ""),
