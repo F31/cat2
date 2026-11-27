@@ -177,7 +177,22 @@ export default function Login() {
             </div>
           </div>
 
-          <Modal
+          <ConfigProvider
+            theme={{
+              algorithm: theme.darkAlgorithm,
+              token: {
+                colorPrimary: '#22d3ee',
+                colorInfo: '#22d3ee',
+                colorBgElevated: '#0c1526',
+                colorBgContainer: '#0a1424',
+                colorText: '#dbeafe',
+                colorTextSecondary: '#8fa9c9',
+                colorBorder: '#1d3554',
+                borderRadius: 10,
+              },
+            }}
+          >
+            <Modal
             className="login-reset-modal"
             title="找回密码"
             open={forgotOpen}
@@ -263,6 +278,7 @@ export default function Login() {
               </Form.Item>
             </Form>
           </Modal>
+          </ConfigProvider>
         </ConfigProvider>
       </section>
     </div>
