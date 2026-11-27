@@ -322,9 +322,8 @@ func (m *Module) securityMonitor(ctx context.Context) error {
 			threshold = v
 		}
 	}
-	var denied int64
-	if err := m.deps.Pool.QueryRow(ctx, `
-		SELECT count(1) FROM sys_audit WHERE result=1 AND created_at > now() - interval '5 minutes'`).Scan(&denied); err != nil {
+	denied, err := infra.NewStore(m.deps.Pool).DeniedLast5m(ctx)
+	if err != nil {
 		return err
 	}
 	obs.Default().SetGauge("catcube_audit_denied_5m", float64(denied))
@@ -342,32 +341,19 @@ func (m *Module) archiveAudits(ctx context.Context) error {
 			days = v // 0 = 立即归档（演练用）
 		}
 	}
-	var lastID int64
-	var boundary string
-	var n int64
-	err := m.deps.Pool.QueryRow(ctx, `
-		SELECT COALESCE(max(id),0) FROM sys_audit WHERE created_at < now() - ($1 || ' days')::interval AND archived_at IS NULL`,
-		strconv.FormatInt(days, 10)).Scan(&lastID)
+	st := infra.NewStore(m.deps.Pool)
+	lastID, boundary, err := st.ArchiveBoundary(ctx, strconv.FormatInt(days, 10))
 	if err != nil || lastID == 0 {
 		return err
 	}
-	if err := m.deps.Pool.QueryRow(ctx, `SELECT btrim(hash) FROM sys_audit WHERE id=$1`, lastID).Scan(&boundary); err != nil {
-		return err
-	}
-	tag, err := m.deps.Pool.Exec(ctx, `
-		UPDATE sys_audit SET archived_at=now()
-		WHERE id <= $1 AND created_at < now() - ($2 || ' days')::interval AND archived_at IS NULL`,
-		lastID, strconv.FormatInt(days, 10))
+	n, err := st.ArchiveAudits(ctx, lastID, strconv.FormatInt(days, 10))
 	if err != nil {
 		return err
 	}
-	n = tag.RowsAffected()
 	if n == 0 {
 		return nil
 	}
-	if _, err := m.deps.Pool.Exec(ctx, `
-		INSERT INTO sys_audit_archive (id, boundary_hash, last_audit_id, rows_archived, archived_at)
-		VALUES ($1,$2,$3,$4,now())`, int64(ids.New()), boundary, lastID, n); err != nil {
+	if err := st.InsertAuditArchive(ctx, int64(ids.New()), boundary, lastID, n); err != nil {
 		return err
 	}
 	obs.Default().Add("catcube_audit_archived_total", float64(n))
