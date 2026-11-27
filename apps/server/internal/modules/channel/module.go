@@ -23,6 +23,7 @@ import (
 	"catcube/internal/kernel/statemachine"
 	"catcube/internal/modules/channel/contract"
 	"catcube/internal/modules/channel/domain"
+	"catcube/internal/modules/channel/internal/infra"
 	cubecontract "catcube/internal/modules/cube/contract"
 	dictcontract "catcube/internal/shared/dict/contract"
 	"catcube/pkg/ids"
@@ -660,17 +661,10 @@ func (m *Module) handleMyLink(w http.ResponseWriter, req *http.Request) {
 		writeErr(w, codeNoOperator, "非已开通运营商")
 		return
 	}
-	var code string
-	if err := m.deps.Pool.QueryRow(req.Context(), `
-		SELECT code FROM chn_link WHERE operator_id=$1 AND channel='invite_code' AND status=0
-		ORDER BY created_at DESC LIMIT 1`, op.ID).Scan(&code); err != nil {
-		code = "inv" + strconv.FormatInt(int64(ids.New()), 36)
-		if _, err := m.deps.Pool.Exec(req.Context(), `
-			INSERT INTO chn_link (id, operator_id, channel, code, region_code, status)
-			VALUES ($1,$2,'invite_code',$3,$4,0)`, int64(ids.New()), op.ID, code, op.RegionCode); err != nil {
-			writeErr(w, codeInternal, "服务错误")
-			return
-		}
+	code, err := infra.NewStore(m.deps.Pool).EnsureInviteCode(req.Context(), op.ID, op.RegionCode)
+	if err != nil {
+		writeErr(w, codeInternal, "服务错误")
+		return
 	}
 	writeData(w, map[string]any{
 		"code": code, "path": "/pages/channel/join?code=" + code, "region_code": op.RegionCode,
