@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"catcube/internal/kernel/adminauth"
+	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -77,20 +78,20 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPut, Path: "/api/mp/v1/contents/{id}", Handler: m.auth(m.handleUpdate)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/contents/{id}/close", Handler: m.auth(m.handleClose)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/contents/{id}/restore", Handler: m.auth(m.handleRestore)},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/contents", Handler: m.auth(m.handleAdminList), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/products", Handler: m.auth(m.handleAdminCreateProduct), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/batch", Handler: m.auth(m.handleAdminBatch), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/contents/{id}", Handler: m.auth(m.handleAdminGet), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/contents/{id}/previous", Handler: m.auth(m.handleAdminPrevious), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/contents/{id}/signups", Handler: m.auth(m.handleAdminSignups), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/review", Handler: m.auth(m.handleAdminReview), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/takedown", Handler: m.auth(m.handleAdminTakedown), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/restore", Handler: m.auth(m.handleAdminRestore), Admin: true, Perm: "content:restore:decide"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/restore/request", Handler: m.auth(m.handleAdminRequestRestore), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/restore/reject", Handler: m.auth(m.handleAdminRejectRestore), Admin: true, Perm: "content:restore:decide"},
-		module.Route{Method: http.MethodDelete, Path: "/api/admin/v1/contents/{id}", Handler: m.auth(m.handleAdminDelete), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodDelete, Path: "/api/admin/v1/contents/{id}/purge", Handler: m.auth(m.handleAdminPurge), Admin: true, Perm: "content:moderation:decide"},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/undelete", Handler: m.auth(m.handleAdminUndelete), Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/contents", Handler: m.handleAdminList, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/products", Handler: m.handleAdminCreateProduct, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/batch", Handler: m.handleAdminBatch, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/contents/{id}", Handler: m.handleAdminGet, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/contents/{id}/previous", Handler: m.handleAdminPrevious, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/contents/{id}/signups", Handler: m.handleAdminSignups, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/review", Handler: m.handleAdminReview, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/takedown", Handler: m.handleAdminTakedown, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/restore", Handler: m.handleAdminRestore, Admin: true, Perm: "content:restore:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/restore/request", Handler: m.handleAdminRequestRestore, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/restore/reject", Handler: m.handleAdminRejectRestore, Admin: true, Perm: "content:restore:decide"},
+		module.Route{Method: http.MethodDelete, Path: "/api/admin/v1/contents/{id}", Handler: m.handleAdminDelete, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodDelete, Path: "/api/admin/v1/contents/{id}/purge", Handler: m.handleAdminPurge, Admin: true, Perm: "content:moderation:decide"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/contents/{id}/undelete", Handler: m.handleAdminUndelete, Admin: true, Perm: "content:moderation:decide"},
 	)
 	if m.deps.EntityRegistry != nil {
 		for _, k := range []string{contentcontract.KindProject, contentcontract.KindProduct, contentcontract.KindMeeting, contentcontract.KindEvent} {
@@ -750,6 +751,9 @@ func userIDFrom(ctx context.Context) int64 {
 	if v, ok := ctx.Value(ctxUserID{}).(int64); ok {
 		return v
 	}
+	if v, ok := adminauth.UserIDFrom(ctx); ok {
+		return v
+	}
 	return 0
 }
 
@@ -824,9 +828,7 @@ func writeData(w http.ResponseWriter, data any) {
 }
 
 func writeErr(w http.ResponseWriter, code int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(httpStatus(code))
-	_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": message})
+	apperr.Write(w, apperr.New(httpStatus(code), code, message))
 }
 
 var (
