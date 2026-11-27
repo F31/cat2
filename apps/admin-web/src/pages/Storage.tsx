@@ -72,6 +72,12 @@ export default function Storage() {
       form.setFieldsValue(vals)
       setUsage(u)
       setStatus(st)
+      if (st?.configured && !st.connected) {
+        void storageApi
+          .test()
+          .then((next) => setStatus(next))
+          .catch(() => undefined)
+      }
     } catch (e) {
       message.error(e instanceof Error ? e.message : '加载失败')
     } finally {
