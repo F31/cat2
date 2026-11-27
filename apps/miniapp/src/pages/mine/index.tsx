@@ -10,11 +10,13 @@ import { getToken } from '../../utils/token'
 import StateView from '../../components/StateView'
 import NavBar from '../../components/NavBar'
 import { useRegionName } from '../../hooks/useRegionName'
+import { useAuthGate } from '../../hooks/useAuthGate'
 
 const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员', 3: '企业版' }
 
 // 我的 Tab：名片摘要 + 会员状态 + 完善资料 + 收藏/发布/关注入口。
 export default function Mine() {
+  const authed = useAuthGate()
   const [card, setCard] = useState<Card | null>(null)
   const [member, setMember] = useState<{ member: Member; active: boolean } | null>(null)
   const [completion, setCompletion] = useState<Completion | null>(null)
@@ -129,6 +131,14 @@ export default function Mine() {
   const memberActive = member?.active ?? false
 
 
+
+  if (!authed) {
+    return (
+      <View className={`page ${fontClass()}`}>
+        <StateView loading />
+      </View>
+    )
+  }
 
   return (
     <>

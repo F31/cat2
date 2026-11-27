@@ -308,6 +308,17 @@ func (m *Module) UpdateNickname(ctx context.Context, userID int64, nickname stri
 	return m.UserBrief(ctx, userID)
 }
 
+// SetIdentityType 平台审核通过后切换身份；同步递增授权版本，旧令牌立即失效。
+func (m *Module) SetIdentityType(ctx context.Context, userID int64, identityType int16) error {
+	if identityType != 1 && identityType != 2 {
+		return errIdentityInvalid
+	}
+	if err := m.store.UpdateIdentity(ctx, userID, identityType); err != nil {
+		return err
+	}
+	return m.store.BumpAuthz(ctx, userID)
+}
+
 // OpenID 返回用户当前微信 openid（支付 JSAPI 使用）。
 func (m *Module) OpenID(ctx context.Context, userID int64) (string, error) {
 	u, err := m.store.UserByID(ctx, userID)
@@ -382,6 +393,7 @@ const (
 )
 
 var errNicknameInvalid = errors.New("identity: 昵称需 1-20 个字符")
+var errIdentityInvalid = errors.New("identity: 身份类型非法")
 
 type loginReq struct {
 	Code          string `json:"code"`

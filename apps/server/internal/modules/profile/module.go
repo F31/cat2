@@ -86,9 +86,13 @@ func (m *Module) Register(r *module.Registry) error {
 		// 后台：组织名片维护（运营管理 → 组织管理）
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/users/{id}/card", Handler: m.handleAdminCard, Admin: true, Perm: "governance:user:read"},
 		module.Route{Method: http.MethodPut, Path: "/api/admin/v1/users/{id}/card", Handler: m.handleAdminPutCard, Admin: true, Perm: "governance:user:restrict"},
+		// 后台：个人/组织身份变更审核
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/profile/identity-changes", Handler: m.handleAdminIdentityChanges, Admin: true, Perm: "governance:user:restrict"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/profile/identity-changes/{id}/review", Handler: m.handleAdminReviewIdentityChange, Admin: true, Perm: "governance:user:restrict"},
 	)
 	r.AuditPoints = append(r.AuditPoints,
 		audit.Point{Action: "profile:identity:modify:denied", Path: "/api/mp/v1/cards/me", Required: true, LogFailed: true, Module: "profile"},
+		audit.Point{Action: "profile:identity:review", Path: "/api/admin/v1/profile/identity-changes/{id}/review", Required: true, LogFailed: true, Module: "profile"},
 		audit.Point{Action: "profile:contact:view", Path: "/api/mp/v1/aggregate/contact", Required: true, LogFailed: false, Module: "profile"},
 	)
 	// 订阅注册事件：建默认名片（第一层画像）
@@ -279,6 +283,55 @@ func (m *Module) handleAdminPutCard(w http.ResponseWriter, req *http.Request) {
 		})
 	}
 	writeData(w, card)
+}
+
+func (m *Module) handleAdminIdentityChanges(w http.ResponseWriter, req *http.Request) {
+	status := int16(0)
+	if v := req.URL.Query().Get("status"); v != "" {
+		n, _ := strconv.Atoi(v)
+		status = int16(n)
+	}
+	limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
+	items, err := m.svc.ListIdentityChanges(req.Context(), status, limit)
+	if err != nil {
+		writeErr(w, codeInternal, "服务错误")
+		return
+	}
+	writeData(w, map[string]any{"items": items})
+}
+
+func (m *Module) handleAdminReviewIdentityChange(w http.ResponseWriter, req *http.Request) {
+	id, _ := strconv.ParseInt(req.PathValue("id"), 10, 64)
+	var body struct {
+		Pass   bool   `json:"pass"`
+		Reason string `json:"reason"`
+	}
+	if id == 0 || json.NewDecoder(req.Body).Decode(&body) != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	err := m.svc.ResolveIdentityChange(req.Context(), id, userIDFrom(req.Context()), body.Pass, strings.TrimSpace(body.Reason))
+	if err != nil {
+		if m.deps.Audit != nil {
+			_ = m.deps.Audit.Record(req.Context(), nil, audit.Entry{
+				ActorID: userIDFrom(req.Context()), ActorType: audit.ActorAdmin, Channel: "admin",
+				Action: "profile:identity:review", TargetRef: fmt.Sprintf(`{"type":"identity_change","id":"%d"}`, id),
+				Detail: map[string]any{"pass": body.Pass, "reason": body.Reason, "err": err.Error()}, Result: audit.ResultFailed,
+				IP: audit.ClientIP(req), UserAgent: req.UserAgent(), RequestID: audit.RequestIDOf(req.Context()),
+			})
+		}
+		writeErr(w, codeInternal, "处理失败，可能已被处理")
+		return
+	}
+	if m.deps.Audit != nil {
+		_ = m.deps.Audit.Record(req.Context(), nil, audit.Entry{
+			ActorID: userIDFrom(req.Context()), ActorType: audit.ActorAdmin, Channel: "admin",
+			Action: "profile:identity:review", TargetRef: fmt.Sprintf(`{"type":"identity_change","id":"%d"}`, id),
+			Detail: map[string]any{"pass": body.Pass, "reason": body.Reason}, Result: audit.ResultOK,
+			IP: audit.ClientIP(req), UserAgent: req.UserAgent(), RequestID: audit.RequestIDOf(req.Context()),
+		})
+	}
+	writeData(w, map[string]any{"reviewed": true})
 }
 
 func (m *Module) handleCompletion(w http.ResponseWriter, req *http.Request) {

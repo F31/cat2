@@ -91,6 +91,9 @@ export interface Card {
   has_contact?: boolean
   contact_phone?: string
   realname_required?: boolean
+  pending_identity_type?: number
+  pending_identity_status?: number
+  pending_identity_reason?: string
   visibility_settings?: Record<string, boolean>
 }
 

@@ -41,4 +41,19 @@ ALTER TABLE prf_card ADD COLUMN IF NOT EXISTS company varchar(128) NOT NULL DEFA
 ALTER TABLE prf_card ADD COLUMN IF NOT EXISTS job_title varchar(128) NOT NULL DEFAULT '';
 ALTER TABLE prf_card ADD COLUMN IF NOT EXISTS association varchar(128) NOT NULL DEFAULT '';
 ALTER TABLE prf_card ADD COLUMN IF NOT EXISTS identity_tag varchar(64) NOT NULL DEFAULT '';
+
+-- 个人/组织身份变更申请：保存资料时不直接切换 identity_type，由平台后台审核。
+CREATE TABLE IF NOT EXISTS prf_identity_change (
+	id bigint PRIMARY KEY,
+	user_id bigint NOT NULL,
+	from_type smallint NOT NULL,
+	to_type smallint NOT NULL,
+	status smallint NOT NULL DEFAULT 0, -- 0待审核/1已通过/2已拒绝
+	reason varchar(500) NOT NULL DEFAULT '',
+	reviewer_id bigint,
+	created_at timestamptz NOT NULL DEFAULT now(),
+	reviewed_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS idx_prf_identity_change_status ON prf_identity_change(status, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_prf_identity_change_pending ON prf_identity_change(user_id) WHERE status=0;
 `

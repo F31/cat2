@@ -199,7 +199,7 @@ func round2(f float64) float64 {
 	return float64(int(f*100+0.5)) / 100
 }
 
-// SortCandidates 稳定排序：分数高→会员等级高→近期活跃；rank 从 1 起。
+// SortCandidates 稳定排序：严格按匹配分高→低；同分只按近期活跃，会员等级不参与排序。
 type Ranked struct {
 	Ref         string
 	Score       float64
@@ -213,10 +213,10 @@ func SortCandidates(list []Ranked) {
 		if list[i].Score != list[j].Score {
 			return list[i].Score > list[j].Score
 		}
-		if list[i].MemberLevel != list[j].MemberLevel {
-			return list[i].MemberLevel > list[j].MemberLevel
+		if list[i].LastActive != list[j].LastActive {
+			return list[i].LastActive > list[j].LastActive
 		}
-		return list[i].LastActive > list[j].LastActive
+		return list[i].Ref < list[j].Ref
 	})
 }
 

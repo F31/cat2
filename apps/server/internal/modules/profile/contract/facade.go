@@ -1,7 +1,10 @@
 // Package contract profile 对外契约：名片、画像完成度、组织摘要。
 package contract
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Card 名片对外只读 DTO（不含证件号；联系方式仅公开名片分享所需的手机号）。
 type Card struct {
@@ -31,6 +34,22 @@ type Card struct {
 	ContactPhone     string   `json:"contact_phone,omitempty"`     // 名片分享展示用；仅 PublicCard 填充
 	HasContact       bool     `json:"has_contact"`                 // 是否已配置联系方式（明文永不下发）
 	RealnameRequired bool     `json:"realname_required,omitempty"` // 姓名变更后需重新实名
+	// 身份变更审核状态（个人/组织切换需后台审核）
+	PendingIdentityType   int16  `json:"pending_identity_type,omitempty"`
+	PendingIdentityStatus int16  `json:"pending_identity_status,omitempty"`
+	PendingIdentityReason string `json:"pending_identity_reason,omitempty"`
+}
+
+// IdentityChange 个人/组织身份变更申请。
+type IdentityChange struct {
+	ID        int64     `json:"id,string"`
+	UserID    int64     `json:"user_id,string"`
+	UserName  string    `json:"user_name,omitempty"`
+	FromType  int16     `json:"from_type"`
+	ToType    int16     `json:"to_type"`
+	Status    int16     `json:"status"`
+	Reason    string    `json:"reason,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // AdminOrgInput 后台维护组织名片字段（不触碰联系方式/资质材料，避免误清空）。

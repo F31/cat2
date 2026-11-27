@@ -252,7 +252,7 @@ func (s *Store) ListCandidates(ctx context.Context, userID int64, limit, offset 
 		  FROM dsc_match_candidates c
 		  JOIN dsc_search_doc d ON d.doc_ref=c.candidate_ref
 		 WHERE c.user_id=$1 AND d.active=true
-		 ORDER BY c.rank ASC, c.score DESC
+		 ORDER BY c.score DESC, c.rank ASC, c.candidate_ref ASC
 		 LIMIT $2 OFFSET $3`, userID, limit, offset)
 	if err != nil {
 		return nil, err
@@ -279,7 +279,7 @@ func (s *Store) ListCandidatesFiltered(ctx context.Context, userID int64, typ st
 		  FROM dsc_match_candidates c
 		  JOIN dsc_search_doc d ON d.doc_ref=c.candidate_ref
 		 WHERE c.user_id=$1 AND d.active=true AND ($4='' OR d.doc_type=$4)
-		 ORDER BY c.rank ASC, c.score DESC
+		 ORDER BY c.score DESC, c.rank ASC, c.candidate_ref ASC
 		 LIMIT $2 OFFSET $3`, userID, limit, offset, typ)
 	if err != nil {
 		return nil, err

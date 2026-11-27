@@ -8,9 +8,11 @@ import { ensureLogin } from '../../services/auth'
 import { consumeAuthBack } from '../../utils/authBack'
 import { getToken } from '../../utils/token'
 import CursorList from '../../components/CursorList'
+import StateView from '../../components/StateView'
 import SubscribeAsk from '../../components/SubscribeAsk'
 import NavBar from '../../components/NavBar'
 import { askSubscribe } from '../../services/subscribe'
+import { useAuthGate } from '../../hooks/useAuthGate'
 
 function formatSessionTime(value?: string | null): string {
   if (!value) return ''
@@ -37,6 +39,7 @@ function readState(s: Session): string {
 }
 
 export default function Messages() {
+  const authed = useAuthGate()
   const [refreshKey, setRefreshKey] = useState(0)
   const [noticeUnread, setNoticeUnread] = useState(0)
   const [noticeLatestAt, setNoticeLatestAt] = useState('')
@@ -83,6 +86,14 @@ export default function Messages() {
     void Taro.navigateTo({
       url: `/pages/msg/chat?session=${encodeURIComponent(s.id)}&peer=${encodeURIComponent(title)}`,
     })
+  }
+
+  if (!authed) {
+    return (
+      <View className={`page ${fontClass()}`}>
+        <StateView loading />
+      </View>
+    )
   }
 
   return (

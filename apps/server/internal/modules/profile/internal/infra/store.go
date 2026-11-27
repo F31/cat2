@@ -5,12 +5,25 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"catcube/internal/kernel/db"
 	"catcube/internal/modules/profile/internal/domain"
 )
+
+// IdentityChange 身份变更申请。
+type IdentityChange struct {
+	ID        int64
+	UserID    int64
+	UserName  string
+	FromType  int16
+	ToType    int16
+	Status    int16
+	Reason    string
+	CreatedAt time.Time
+}
 
 // ErrNotFound 记录不存在。
 var ErrNotFound = errors.New("infra: 名片不存在")
@@ -118,6 +131,83 @@ func (s *Store) SetLockedFields(ctx context.Context, userID int64, fields []stri
 		`UPDATE prf_card SET locked_fields=$2, version=version+1, updated_at=now() WHERE user_id=$1`,
 		userID, raw)
 	return err
+}
+
+// UpsertIdentityChange 创建/覆盖待审核身份变更（同一用户只保留一条待审）。
+func (s *Store) UpsertIdentityChange(ctx context.Context, tx db.Tx, id, userID int64, fromType, toType int16) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM prf_identity_change WHERE user_id=$1 AND status=0`, userID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO prf_identity_change (id, user_id, from_type, to_type, status, created_at)
+		VALUES ($1,$2,$3,$4,0,now())`, id, userID, fromType, toType)
+	return err
+}
+
+// PendingIdentityChange 当前用户的待审身份变更。
+func (s *Store) PendingIdentityChange(ctx context.Context, userID int64) (IdentityChange, error) {
+	var c IdentityChange
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, user_id, COALESCE((SELECT name FROM prf_card WHERE user_id=prf_identity_change.user_id),''),
+		       from_type, to_type, status, reason, created_at
+		FROM prf_identity_change WHERE user_id=$1 AND status=0
+		ORDER BY created_at DESC LIMIT 1`, userID).
+		Scan(&c.ID, &c.UserID, &c.UserName, &c.FromType, &c.ToType, &c.Status, &c.Reason, &c.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return c, ErrNotFound
+	}
+	return c, err
+}
+
+// ListIdentityChanges 后台身份变更列表（status<0 全部）。
+func (s *Store) ListIdentityChanges(ctx context.Context, status int16, limit int) ([]IdentityChange, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT c.id, c.user_id, COALESCE((SELECT name FROM prf_card WHERE user_id=c.user_id),''),
+		       c.from_type, c.to_type, c.status, c.reason, c.created_at
+		FROM prf_identity_change c
+		WHERE ($1 < 0 OR c.status=$1)
+		ORDER BY c.status, c.created_at DESC LIMIT $2`, status, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []IdentityChange
+	for rows.Next() {
+		var c IdentityChange
+		if err := rows.Scan(&c.ID, &c.UserID, &c.UserName, &c.FromType, &c.ToType, &c.Status, &c.Reason, &c.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ReviewIdentityChange 标记审核结果（仅待审可处理）。
+func (s *Store) ReviewIdentityChange(ctx context.Context, tx db.Tx, id, reviewerID int64, status int16, reason string) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		UPDATE prf_identity_change SET status=$3, reason=$4, reviewer_id=$5, reviewed_at=now()
+		WHERE id=$1 AND status=0`, id, reviewerID, status, reason)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// GetIdentityChange 读取单条申请。
+func (s *Store) GetIdentityChange(ctx context.Context, id int64) (IdentityChange, error) {
+	var c IdentityChange
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, user_id, COALESCE((SELECT name FROM prf_card WHERE user_id=prf_identity_change.user_id),''),
+		       from_type, to_type, status, reason, created_at
+		FROM prf_identity_change WHERE id=$1`, id).
+		Scan(&c.ID, &c.UserID, &c.UserName, &c.FromType, &c.ToType, &c.Status, &c.Reason, &c.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return c, ErrNotFound
+	}
+	return c, err
 }
 
 // Save 保存名片（存在则更新并递增 version/search_doc_version）。

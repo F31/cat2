@@ -9,11 +9,13 @@ import { consumeAuthBack } from '../../utils/authBack'
 import { getToken } from '../../utils/token'
 import StateView from '../../components/StateView'
 import NavBar from '../../components/NavBar'
+import { useAuthGate } from '../../hooks/useAuthGate'
 
 // 猫立方 Tab：空态（创建/输入邀请码）或立方列表；点开进入详情。
 const CUBE_CAT = require('../../assets/cube-cat.png')
 
 export default function CubeTab() {
+  const authed = useAuthGate()
   const [cubes, setCubes] = useState<Cube[]>([])
   const [quota, setQuota] = useState<CubeQuota | null>(null)
   const [loading, setLoading] = useState(true)
@@ -87,6 +89,14 @@ export default function CubeTab() {
 
   const PLAN: Record<number, string> = { 1: '基础档', 2: '进阶档', 3: '高阶档' }
   const visible = tab === 'created' ? cubes.filter((c) => c.leader_id === myId) : cubes
+
+  if (!authed) {
+    return (
+      <View className={`page ${fontClass()}`}>
+        <StateView loading />
+      </View>
+    )
+  }
 
   return (
     <>

@@ -5,13 +5,13 @@ import "context"
 
 // UserBrief 用户摘要（供其他模块展示）。
 type UserBrief struct {
-	ID           int64  `json:"id,string"`
-	Nickname     string `json:"nickname"`
-	AvatarID     int64  `json:"avatar_file_id,string,omitempty"`
-	Status       int16  `json:"status"`        // 0正常/1限制/2封禁/3已注销
-	IdentityType int16  `json:"identity_type"` // 1个人/2组织
-	AuthzVer     int    `json:"authz_ver"`     // 授权版本（供外部中间件比对陈旧窗口）
-	RealnameStatus int16 `json:"realname_status"`
+	ID             int64  `json:"id,string"`
+	Nickname       string `json:"nickname"`
+	AvatarID       int64  `json:"avatar_file_id,string,omitempty"`
+	Status         int16  `json:"status"`        // 0正常/1限制/2封禁/3已注销
+	IdentityType   int16  `json:"identity_type"` // 1个人/2组织
+	AuthzVer       int    `json:"authz_ver"`     // 授权版本（供外部中间件比对陈旧窗口）
+	RealnameStatus int16  `json:"realname_status"`
 	// PhoneMasked 掩码手机号（本人视图用；未绑定为空）。
 	PhoneMasked string `json:"phone_masked,omitempty"`
 }
@@ -72,6 +72,8 @@ type Facade interface {
 	UserBrief(ctx context.Context, userID int64) (UserBrief, error)
 	// UpdateNickname 本人修改昵称（1–20 字），返回更新后的摘要。
 	UpdateNickname(ctx context.Context, userID int64, nickname string) (UserBrief, error)
+	// SetIdentityType 平台审核通过后切换个人/组织身份（仅后台流程调用）。
+	SetIdentityType(ctx context.Context, userID int64, identityType int16) error
 	// OpenID 返回用户当前微信 openid（支付 JSAPI 使用；空表示未绑定）。
 	OpenID(ctx context.Context, userID int64) (string, error)
 	// Deactivate 注销并匿名化（发布 identity.UserDeactivated，各模块自行处理本模块数据）。

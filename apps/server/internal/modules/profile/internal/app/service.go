@@ -27,6 +27,11 @@ type Repo interface {
 	CreateDefault(ctx context.Context, tx db.Tx, userID int64, identityType int16, name string) error
 	Save(ctx context.Context, tx db.Tx, c infra.Card) error
 	SetLockedFields(ctx context.Context, userID int64, fields []string) error
+	UpsertIdentityChange(ctx context.Context, tx db.Tx, id, userID int64, fromType, toType int16) error
+	PendingIdentityChange(ctx context.Context, userID int64) (infra.IdentityChange, error)
+	ListIdentityChanges(ctx context.Context, status int16, limit int) ([]infra.IdentityChange, error)
+	ReviewIdentityChange(ctx context.Context, tx db.Tx, id, reviewerID int64, status int16, reason string) (bool, error)
+	GetIdentityChange(ctx context.Context, id int64) (infra.IdentityChange, error)
 }
 
 // UpdateInput 名片更新入参（PUT 全量覆盖；联系方式为明文，服务端加密）。
@@ -174,7 +179,104 @@ func (s *Service) GetMyCard(ctx context.Context, userID int64) (prfcontract.Card
 	if err != nil {
 		return prfcontract.Card{}, err
 	}
-	return toContract(c), nil
+	return s.withPending(ctx, c), nil
+}
+
+// withPending 附加身份变更审核状态（不改变当前生效身份）。
+func (s *Service) withPending(ctx context.Context, c infra.Card) prfcontract.Card {
+	out := toContract(c)
+	if ch, err := s.repo.PendingIdentityChange(ctx, c.UserID); err == nil {
+		out.PendingIdentityType = ch.ToType
+		out.PendingIdentityStatus = 1
+		out.PendingIdentityReason = ch.Reason
+	}
+	return out
+}
+
+func identityTypeOf(subjectType string) int16 {
+	switch subjectType {
+	case "person":
+		return 1
+	case "organ":
+		return 2
+	default:
+		return 0
+	}
+}
+
+// ListIdentityChanges 后台身份变更申请列表。
+func (s *Service) ListIdentityChanges(ctx context.Context, status int16, limit int) ([]prfcontract.IdentityChange, error) {
+	rows, err := s.repo.ListIdentityChanges(ctx, status, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]prfcontract.IdentityChange, 0, len(rows))
+	for _, c := range rows {
+		out = append(out, prfcontract.IdentityChange{
+			ID: c.ID, UserID: c.UserID, UserName: c.UserName, FromType: c.FromType,
+			ToType: c.ToType, Status: c.Status, Reason: c.Reason, CreatedAt: c.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
+// ResolveIdentityChange 后台审核个人/组织身份切换。
+func (s *Service) ResolveIdentityChange(ctx context.Context, id, reviewerID int64, pass bool, reason string) error {
+	ch, err := s.repo.GetIdentityChange(ctx, id)
+	if err != nil {
+		return err
+	}
+	if ch.Status != 0 {
+		return domain.ErrFieldLocked
+	}
+	if !pass {
+		return s.pool.InTx(ctx, func(tx db.Tx) error {
+			ok, err := s.repo.ReviewIdentityChange(ctx, tx, id, reviewerID, 2, reason)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return domain.ErrFieldLocked
+			}
+			return nil
+		})
+	}
+
+	// 先落身份事实源，再更新名片投影；失败时申请仍保持待审核。
+	if s.identity != nil {
+		if err := s.identity.SetIdentityType(ctx, ch.UserID, ch.ToType); err != nil {
+			return err
+		}
+	}
+	return s.pool.InTx(ctx, func(tx db.Tx) error {
+		card, err := s.repo.GetByUserID(ctx, ch.UserID)
+		if err != nil {
+			return err
+		}
+		card.IdentityType = ch.ToType
+		if ch.ToType == 2 {
+			card.SubjectTypeCode = "organ"
+		} else {
+			card.SubjectTypeCode = "person"
+		}
+		card.SearchDocVersion++
+		if err := s.repo.Save(ctx, tx, card); err != nil {
+			return err
+		}
+		if s.bus != nil {
+			if err := s.bus.Publish(ctx, tx, buildEvent(card)); err != nil {
+				return err
+			}
+		}
+		ok, err := s.repo.ReviewIdentityChange(ctx, tx, id, reviewerID, 1, reason)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return domain.ErrFieldLocked
+		}
+		return nil
+	})
 }
 
 // AdminCardOf 后台读取完整名片（不做对外展示过滤）。
@@ -254,7 +356,15 @@ func (s *Service) UpdateCard(ctx context.Context, userID int64, in UpdateInput) 
 	}
 
 	next := cur
-	next.SubjectTypeCode = in.SubjectTypeCode
+	targetIdentity := identityTypeOf(in.SubjectTypeCode)
+	identityChange := targetIdentity != 0 && targetIdentity != cur.IdentityType
+	if identityChange {
+		// 身份切换不立即生效：保留当前个人/组织身份，提交后台审核。
+		next.SubjectTypeCode = cur.SubjectTypeCode
+		next.IdentityType = cur.IdentityType
+	} else {
+		next.SubjectTypeCode = in.SubjectTypeCode
+	}
 	next.Name = strings.TrimSpace(in.Name)
 	next.AvatarFileID = int64(in.AvatarFileID)
 	next.RegionCode = in.RegionCode
@@ -354,6 +464,11 @@ func (s *Service) UpdateCard(ctx context.Context, userID int64, in UpdateInput) 
 		if err := s.repo.Save(ctx, tx, next); err != nil {
 			return err
 		}
+		if identityChange {
+			if err := s.repo.UpsertIdentityChange(ctx, tx, int64(ids.New()), userID, cur.IdentityType, targetIdentity); err != nil {
+				return err
+			}
+		}
 		if s.bus == nil {
 			return nil
 		}
@@ -372,7 +487,7 @@ func (s *Service) UpdateCard(ctx context.Context, userID int64, in UpdateInput) 
 			return prfcontract.Card{}, err
 		}
 	}
-	res := toContract(next)
+	res := s.withPending(ctx, next)
 	res.RealnameRequired = realnameRequired
 	return res, nil
 }

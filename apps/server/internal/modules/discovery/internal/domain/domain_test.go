@@ -57,7 +57,8 @@ func TestSortCandidates(t *testing.T) {
 		{Ref: "d", Score: 80, MemberLevel: 0, LastActive: 10},
 	}
 	SortCandidates(list)
-	want := []string{"d", "c", "b", "a"}
+	// 会员等级不参与排序；同分只按近期活跃。
+	want := []string{"d", "a", "c", "b"}
 	for i, ref := range want {
 		if list[i].Ref != ref {
 			t.Fatalf("排序不符：位置 %d 期望 %s 得 %s（%+v）", i, ref, list[i].Ref, list)

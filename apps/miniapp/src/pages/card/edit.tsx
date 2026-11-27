@@ -65,6 +65,7 @@ export default function CardEdit() {
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
+  const [pendingIdentity, setPendingIdentity] = useState('')
   const set = <K extends keyof FormState>(key: K, v: FormState[K]) => setForm((f) => ({ ...f, [key]: v }))
 
   const load = () => {
@@ -102,6 +103,7 @@ export default function CardEdit() {
           intro: c.intro ?? '',
           contact_phone: phone,
         })
+        setPendingIdentity(c.pending_identity_status === 1 ? (c.pending_identity_type === 2 ? '企业/机构' : '个人') : '')
       } catch {
         setError(true)
       } finally {
@@ -162,6 +164,16 @@ export default function CardEdit() {
         Taro.showToast({ title: '姓名未保存，请重试', icon: 'none' })
         return
       }
+      if (updated.pending_identity_status === 1) {
+        await Taro.showModal({
+          title: '身份变更已提交审核',
+          content: `当前身份保持不变；审核通过后将切换为${updated.pending_identity_type === 2 ? '企业/机构' : '个人'}。`,
+          showCancel: false,
+          confirmText: '知道了',
+        })
+        void Taro.navigateBack()
+        return
+      }
       if (updated.realname_required) {
         const r = await Taro.showModal({
           title: '姓名已保存',
@@ -211,6 +223,12 @@ export default function CardEdit() {
           组织
         </Text>
       </View>
+      {pendingIdentity ? (
+        <View className="detail-block">
+          <Text className="detail-block__title">身份变更审核中</Text>
+          <Text className="detail-block__body">申请切换为{pendingIdentity}，审核通过前仍按当前身份展示。</Text>
+        </View>
+      ) : null}
 
       <AiEntry
         flag={AI_ONBOARD}
