@@ -687,6 +687,87 @@ func (s *Store) MarkDemandTransferred(ctx context.Context, demandID int64, ref s
 	return err
 }
 
+type AdminDemandRow struct {
+	ID, AuthorID   int64
+	Title, Content string
+	Status         int16
+	Created        time.Time
+}
+
+type AdminFeedRow struct {
+	ID, AuthorID int64
+	Text         string
+	Announcement bool
+	Status       int16
+	Created      time.Time
+}
+
+type AdminMountRow struct {
+	ID                          int64
+	Ref, Title                  string
+	MountType, Approval, Status int16
+	Created                     time.Time
+}
+
+func (s *Store) AdminDemands(ctx context.Context, circleID int64) ([]AdminDemandRow, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, author_id, title, content, status, created_at FROM cir_demand
+		WHERE circle_id=$1 AND status<>2 ORDER BY created_at DESC LIMIT 50`, circleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AdminDemandRow{}
+	for rows.Next() {
+		var r AdminDemandRow
+		if err := rows.Scan(&r.ID, &r.AuthorID, &r.Title, &r.Content, &r.Status, &r.Created); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) AdminFeeds(ctx context.Context, circleID int64) ([]AdminFeedRow, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, author_id, COALESCE(text,''), is_announcement, status, created_at FROM cir_feed
+		WHERE circle_id=$1 AND status<>2 ORDER BY created_at DESC LIMIT 50`, circleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AdminFeedRow{}
+	for rows.Next() {
+		var r AdminFeedRow
+		if err := rows.Scan(&r.ID, &r.AuthorID, &r.Text, &r.Announcement, &r.Status, &r.Created); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) AdminMounts(ctx context.Context, circleID int64) ([]AdminMountRow, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT m.id, m.item_ref, COALESCE(c.title,''), m.mount_type, m.approval_status, m.status, m.created_at
+		FROM cir_mount m
+		LEFT JOIN cnt_item c ON c.id::text = split_part(m.item_ref, ':', 2)
+		WHERE m.circle_id=$1 AND m.status=0 ORDER BY m.created_at DESC LIMIT 50`, circleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AdminMountRow{}
+	for rows.Next() {
+		var r AdminMountRow
+		if err := rows.Scan(&r.ID, &r.Ref, &r.Title, &r.MountType, &r.Approval, &r.Status, &r.Created); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 type CircleDetailRow struct {
 	Name, Intro, Region string
 	Type, Status        int16

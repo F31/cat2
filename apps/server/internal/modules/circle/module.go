@@ -507,78 +507,39 @@ func (m *Module) handleAdminDetail(w http.ResponseWriter, req *http.Request) {
 }
 
 func (m *Module) adminDemands(ctx context.Context, circleID int64) []map[string]any {
-	rows, err := m.deps.Pool.Query(ctx, `
-		SELECT id, author_id, title, content, status, created_at FROM cir_demand
-		WHERE circle_id=$1 AND status<>2 ORDER BY created_at DESC LIMIT 50`, circleID)
-	if err != nil {
-		return []map[string]any{}
-	}
-	defer rows.Close()
+	rows, _ := infra.NewStore(m.deps.Pool).AdminDemands(ctx, circleID)
 	out := []map[string]any{}
-	for rows.Next() {
-		var id, author int64
-		var title, content string
-		var status int16
-		var created time.Time
-		if rows.Scan(&id, &author, &title, &content, &status, &created) == nil {
-			nick := ""
-			if b, err := m.deps.Identity.UserBrief(ctx, author); err == nil {
-				nick = b.Nickname
-			}
-			out = append(out, map[string]any{"id": strconv.FormatInt(id, 10), "author_id": strconv.FormatInt(author, 10),
-				"author_name": nick, "title": title, "content": content, "status": status, "created_at": created.Unix()})
+	for _, r := range rows {
+		nick := ""
+		if b, err := m.deps.Identity.UserBrief(ctx, r.AuthorID); err == nil {
+			nick = b.Nickname
 		}
+		out = append(out, map[string]any{"id": strconv.FormatInt(r.ID, 10), "author_id": strconv.FormatInt(r.AuthorID, 10),
+			"author_name": nick, "title": r.Title, "content": r.Content, "status": r.Status, "created_at": r.Created.Unix()})
 	}
 	return out
 }
 
 func (m *Module) adminFeeds(ctx context.Context, circleID int64) []map[string]any {
-	rows, err := m.deps.Pool.Query(ctx, `
-		SELECT id, author_id, COALESCE(text,''), is_announcement, status, created_at FROM cir_feed
-		WHERE circle_id=$1 AND status<>2 ORDER BY created_at DESC LIMIT 50`, circleID)
-	if err != nil {
-		return []map[string]any{}
-	}
-	defer rows.Close()
+	rows, _ := infra.NewStore(m.deps.Pool).AdminFeeds(ctx, circleID)
 	out := []map[string]any{}
-	for rows.Next() {
-		var id, author int64
-		var text string
-		var announce bool
-		var status int16
-		var created time.Time
-		if rows.Scan(&id, &author, &text, &announce, &status, &created) == nil {
-			nick := ""
-			if b, err := m.deps.Identity.UserBrief(ctx, author); err == nil {
-				nick = b.Nickname
-			}
-			out = append(out, map[string]any{"id": strconv.FormatInt(id, 10), "author_id": strconv.FormatInt(author, 10),
-				"author_name": nick, "text": text, "is_announcement": announce, "status": status, "created_at": created.Unix()})
+	for _, r := range rows {
+		nick := ""
+		if b, err := m.deps.Identity.UserBrief(ctx, r.AuthorID); err == nil {
+			nick = b.Nickname
 		}
+		out = append(out, map[string]any{"id": strconv.FormatInt(r.ID, 10), "author_id": strconv.FormatInt(r.AuthorID, 10),
+			"author_name": nick, "text": r.Text, "is_announcement": r.Announcement, "status": r.Status, "created_at": r.Created.Unix()})
 	}
 	return out
 }
 
 func (m *Module) adminMounts(ctx context.Context, circleID int64) []map[string]any {
-	rows, err := m.deps.Pool.Query(ctx, `
-		SELECT m.id, m.item_ref, COALESCE(c.title,''), m.mount_type, m.approval_status, m.status, m.created_at
-		FROM cir_mount m
-		LEFT JOIN cnt_item c ON c.id::text = split_part(m.item_ref, ':', 2)
-		WHERE m.circle_id=$1 AND m.status=0 ORDER BY m.created_at DESC LIMIT 50`, circleID)
-	if err != nil {
-		return []map[string]any{}
-	}
-	defer rows.Close()
+	rows, _ := infra.NewStore(m.deps.Pool).AdminMounts(ctx, circleID)
 	out := []map[string]any{}
-	for rows.Next() {
-		var id int64
-		var ref, title string
-		var mountType, approval, status int16
-		var created time.Time
-		if rows.Scan(&id, &ref, &title, &mountType, &approval, &status, &created) == nil {
-			out = append(out, map[string]any{"id": strconv.FormatInt(id, 10), "item_ref": ref, "item_title": title,
-				"mount_type": mountType, "approval_status": approval, "status": status, "created_at": created.Unix()})
-		}
+	for _, r := range rows {
+		out = append(out, map[string]any{"id": strconv.FormatInt(r.ID, 10), "item_ref": r.Ref, "item_title": r.Title,
+			"mount_type": r.MountType, "approval_status": r.Approval, "status": r.Status, "created_at": r.Created.Unix()})
 	}
 	return out
 }
