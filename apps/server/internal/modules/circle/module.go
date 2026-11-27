@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -1100,27 +1101,29 @@ func pathID(req *http.Request, name string) int64 {
 func writeCircleErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
-		writeErr(w, codeNotFound, err.Error())
+		apperr.Write(w, apperr.NotFound(codeNotFound, "圈子不存在或不可见"))
 	case errors.Is(err, domain.ErrNotRealname):
-		writeErr(w, codeNotRealname, err.Error())
-	case errors.Is(err, domain.ErrNoPermission), errors.Is(err, domain.ErrEnded):
-		writeErr(w, codeNoPermission, err.Error())
+		apperr.Write(w, apperr.BadRequest(codeNotRealname, "请先完成实名认证"))
+	case errors.Is(err, domain.ErrNoPermission):
+		apperr.Write(w, apperr.Forbidden(codeNoPermission, "无权操作该圈子"))
+	case errors.Is(err, domain.ErrEnded):
+		apperr.Write(w, apperr.Forbidden(codeNoPermission, "圈子已结束"))
 	case errors.Is(err, domain.ErrDuration):
-		writeErr(w, codeDuration, err.Error())
+		apperr.Write(w, apperr.BadRequest(codeDuration, "圈子时长不合法"))
 	case errors.Is(err, domain.ErrCircleLimit):
-		writeErr(w, codeCircleLimit, err.Error())
+		apperr.Write(w, apperr.TooManyRequests(codeCircleLimit, "建圈数量已达上限"))
 	case errors.Is(err, domain.ErrInviteInvalid):
-		writeErr(w, codeInviteBad, err.Error())
+		apperr.Write(w, apperr.BadRequest(codeInviteBad, "邀请码无效或已失效"))
 	case errors.Is(err, domain.ErrPostQuota):
-		writeErr(w, codePostQuota, err.Error())
+		apperr.Write(w, apperr.TooManyRequests(codePostQuota, "今日发布额度已满"))
 	case errors.Is(err, domain.ErrAnnounceQuota):
-		writeErr(w, codeAnnounceQuota, err.Error())
+		apperr.Write(w, apperr.TooManyRequests(codeAnnounceQuota, "公告额度已满"))
 	case errors.Is(err, domain.ErrMountLimit):
-		writeErr(w, codeMountLimit, err.Error())
+		apperr.Write(w, apperr.TooManyRequests(codeMountLimit, "该圈挂载已满"))
 	case errors.Is(err, domain.ErrInvalidInput):
-		writeErr(w, codeInvalidInput, err.Error())
+		apperr.Write(w, apperr.BadRequest(codeInvalidInput, "参数错误"))
 	default:
-		writeErr(w, codeInternal, "服务错误")
+		apperr.Write(w, apperr.Internal(err))
 	}
 }
 
