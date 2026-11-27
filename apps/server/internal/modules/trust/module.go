@@ -477,12 +477,7 @@ func (m *Module) handleSuggestion(w http.ResponseWriter, req *http.Request) {
 		writeErr(w, codeParamInvalid, "参数错误")
 		return
 	}
-	var subjectType string
-	var subjectID int64
-	var reason string
-	err := m.deps.Pool.QueryRow(req.Context(), `
-		SELECT subject_type, subject_id, COALESCE(reason,'') FROM trs_review_task WHERE id=$1`, id).
-		Scan(&subjectType, &subjectID, &reason)
+	subjectType, subjectID, reason, err := infra.NewStore(m.deps.Pool).TaskSuggestion(req.Context(), id)
 	if err != nil {
 		writeErr(w, codeNotFound, "审核任务不存在")
 		return
@@ -504,12 +499,8 @@ func (m *Module) handleSuggestion(w http.ResponseWriter, req *http.Request) {
 func (m *Module) SLAMetrics(ctx context.Context) (contract.SLAMetric, error) {
 	var s contract.SLAMetric
 	var avg *float64
-	err := m.deps.Pool.QueryRow(ctx, `
-		SELECT
-			count(1) FILTER (WHERE status=0),
-			count(1) FILTER (WHERE status=0 AND sla_due_at < now()),
-			avg(EXTRACT(EPOCH FROM (reviewed_at - created_at))) FILTER (WHERE reviewed_at IS NOT NULL)
-		FROM trs_review_task`).Scan(&s.Pending, &s.Overdue, &avg)
+	pending, overdue, avg, err := infra.NewStore(m.deps.Pool).ReviewStats(ctx)
+	s.Pending, s.Overdue = pending, overdue
 	if avg != nil {
 		s.AvgReviewSeconds = int(*avg)
 	}

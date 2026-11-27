@@ -13,6 +13,26 @@ type Store struct{ pool *db.Pool }
 
 func NewStore(pool *db.Pool) *Store { return &Store{pool: pool} }
 
+func (s *Store) TaskSuggestion(ctx context.Context, id int64) (string, int64, string, error) {
+	var subjectType string
+	var subjectID int64
+	var reason string
+	err := s.pool.QueryRow(ctx,
+		`SELECT subject_type, subject_id, COALESCE(reason,'') FROM trs_review_task WHERE id=$1`, id).
+		Scan(&subjectType, &subjectID, &reason)
+	return subjectType, subjectID, reason, err
+}
+
+func (s *Store) ReviewStats(ctx context.Context) (pending, overdue int, avg *float64, err error) {
+	err = s.pool.QueryRow(ctx, `
+		SELECT
+			count(1) FILTER (WHERE status=0),
+			count(1) FILTER (WHERE status=0 AND sla_due_at < now()),
+			avg(EXTRACT(EPOCH FROM (reviewed_at - created_at))) FILTER (WHERE reviewed_at IS NOT NULL)
+		FROM trs_review_task`).Scan(&pending, &overdue, &avg)
+	return
+}
+
 func (s *Store) UpsertSensitiveWord(ctx context.Context, word, category string) error {
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO trs_sensitive_word (word, category, status) VALUES ($1,$2,1)
