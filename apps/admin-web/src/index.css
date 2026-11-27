@@ -119,6 +119,48 @@ body::after {
   border-bottom-color: rgba(34, 211, 238, 0.12);
 }
 
+/* 内容展示中：与右侧协作卡片同宽的状态条 */
+.dashboard-published {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 18px;
+  border: 1px solid rgba(34, 211, 238, 0.16);
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(34, 211, 238, 0.12), rgba(12, 21, 38, 0.86) 55%);
+  box-shadow: 0 8px 26px rgba(1, 6, 16, 0.45);
+}
+
+.dashboard-published__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  color: #a8c7e8;
+  font-size: 13px;
+  letter-spacing: 0.4px;
+}
+
+.dashboard-published__label .anticon {
+  color: #22d3ee;
+  filter: drop-shadow(0 0 6px rgba(34, 211, 238, 0.4));
+}
+
+.dashboard-published__value {
+  color: #67e8f9;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 18px rgba(34, 211, 238, 0.28);
+}
+
+.dashboard-published__unit {
+  color: #8fa9c9;
+  font-size: 12px;
+}
+
 /* 指标卡 */
 .dashboard-stat {
   position: relative;

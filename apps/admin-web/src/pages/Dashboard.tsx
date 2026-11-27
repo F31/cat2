@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Card, Col, Row, Statistic, message, Tag } from 'antd'
+import { Card, Col, Row, Statistic, message } from 'antd'
 import {
   AimOutlined,
   AppstoreOutlined,
@@ -11,6 +11,7 @@ import {
   ExperimentOutlined,
   EyeOutlined,
   FieldTimeOutlined,
+  FileTextOutlined,
   GlobalOutlined,
   MoneyCollectOutlined,
   PhoneOutlined,
@@ -189,10 +190,18 @@ export default function Dashboard() {
             {funnel.length === 0 ? <span>暂无埋点数据</span> : null}
           </Card>
         </Col>
-        <Col span={12}>
+        <Col span={12} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="dashboard-published">
+            <span className="dashboard-published__label">
+              <FileTextOutlined />
+              内容展示中
+            </span>
+            <span className="dashboard-published__value">{core.contents_published ?? 0}</span>
+            <span className="dashboard-published__unit">条</span>
+          </div>
           <Card
             title="协作 / 资金（实时）"
-            style={{ height: '100%' }}
+            style={{ flex: 1 }}
             styles={{ body: { padding: 20, minHeight: 220 } }}
           >
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, alignContent: 'space-between', height: '100%' }}>
@@ -208,18 +217,6 @@ export default function Dashboard() {
           </Card>
         </Col>
       </Row>
-
-      <div
-        style={{
-          marginTop: 16,
-          paddingTop: 12,
-          borderTop: '1px solid rgba(34,211,238,.12)',
-          display: 'flex',
-          justifyContent: 'flex-end',
-        }}
-      >
-        <Tag>内容展示中 {core.contents_published ?? 0}</Tag>
-      </div>
     </>
   )
 }
