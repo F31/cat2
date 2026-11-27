@@ -9,6 +9,7 @@ import { settingsApi } from './settings'
 import { circlesApi } from './circles'
 import { cubesApi } from './cubes'
 import { channelsApi } from './channels'
+import { membershipApi } from './membership'
 
 export type { AdminUser } from './users'
 export type { AdminContent } from './contents'
@@ -21,6 +22,7 @@ export type {
   ChannelFees,
   ChannelGuaranteeRow,
 } from './channels'
+export type { AdminMember } from './membership'
 
 export type { AdminOrder } from './orders'
 export { ApiError } from './http'
@@ -38,8 +40,6 @@ export interface AdminProductInput {
   offer_codes?: string[]
   fields?: Record<string, unknown>
 }
-
-export type AdminMember = Req<'AdminMember', 'user_id' | 'level' | 'status' | 'started_at' | 'expires_at'>
 
 export interface FeedbackItem {
   id: string
@@ -132,6 +132,7 @@ export const adminApi = {
   ...circlesApi,
   ...cubesApi,
   ...channelsApi,
+  ...membershipApi,
   // 开发态登录：微信登录适配器以手机号为 code。
   loginPassword(phone: string, password: string) {
     return call<{ user_id: string; tokens: { access_token: string } }>('POST', '/admin/v1/auth/password', {
@@ -259,13 +260,7 @@ export const adminApi = {
 
 
 
-  members(params: { level?: number; status?: number } = {}) {
-    const qs = new URLSearchParams()
-    if (params.level !== undefined) qs.set('level', String(params.level))
-    if (params.status !== undefined) qs.set('status', String(params.status))
-    qs.set('limit', '100')
-    return call<{ items: AdminMember[] }>('GET', `/admin/v1/members?${qs.toString()}`)
-  },
+
 
   reviewTasks(page = 1, pageSize = 20, filters: { source?: number; risk?: number; overdue?: boolean } = {}) {
     const qs = new URLSearchParams()
@@ -331,14 +326,7 @@ export const adminApi = {
   // ---- 猫立方 / 圈子管理 ----
 
 
-  // ---- 会员代操作 ----
-  forceRemoveSub(masterId: string, subUserId: string, reason: string) {
-    return call<{ removed: boolean }>('POST', '/admin/v1/memberships/sub-accounts/remove', {
-      master_id: masterId,
-      sub_user_id: subUserId,
-      reason,
-    })
-  },
+
 
   menus(group?: string) {
     const qs = group ? `?group=${encodeURIComponent(group)}` : ''
@@ -439,21 +427,7 @@ export const adminApi = {
       reason,
     })
   },
-  adjustMember(userId: string, level: number, reason: string, expireAt?: string, reviewToken?: string) {
-    return call<{ adjusted: boolean }>(
-      'POST',
-      `/admin/v1/memberships/${userId}/adjust`,
-      { level, expire_at: expireAt, reason },
-      reviewToken ? { 'X-Review-Token': reviewToken } : undefined,
-    )
-  },
-  transferMaster(userId: string, toUserId: string, reason: string) {
-    return call<{ transferred: boolean; sub_accounts_moved: number }>(
-      'POST',
-      `/admin/v1/memberships/${userId}/transfer-master`,
-      { to_user_id: toUserId, reason },
-    )
-  },
+
   overdueAffiliations(days = 7) {
     return call<{ items: Array<{ id: string; user_id: string; org_id: string; role?: string }> }>(
       'GET',
