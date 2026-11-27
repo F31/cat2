@@ -16,6 +16,7 @@ import { rbacApi } from './rbac'
 import { menuApi } from './menu'
 import { authApi } from './auth'
 import { aiApi } from './ai'
+import { cardsApi, type AdminCard } from './cards'
 
 export type { AdminUser } from './users'
 export type { AdminContent } from './contents'
@@ -34,6 +35,7 @@ export type { FeedbackItem } from './feedback'
 export type { ReviewTask, ReviewDetail, ReviewMetrics, ReviewSuggestion } from './reviews'
 export type { AdminMenu } from './menu'
 export type { AiPrompt, AiUsage } from './ai'
+export type { AdminCard } from './cards'
 
 export type { AdminOrder } from './orders'
 export { ApiError } from './http'
@@ -113,6 +115,7 @@ export const adminApi = {
   ...menuApi,
   ...authApi,
   ...aiApi,
+  ...cardsApi,
 
 
   createUser(body: {
@@ -138,27 +141,7 @@ export const adminApi = {
   deleteUser(id: string) {
     return call<{ deleted: boolean }>('DELETE', `/admin/v1/users/${id}`)
   },
-  adminCard(id: string) {
-    return call<AdminCard>('GET', `/admin/v1/users/${id}/card`)
-  },
-  adminUpdateOrgCard(id: string, body: {
-    org_type_code: string
-    name: string
-    region_code: string
-    industry_codes: string[]
-    need_codes: string[]
-    offer_codes: string[]
-    core_strength: string
-    org_honor?: string
-    org_delivery?: string
-    company?: string
-    job_title?: string
-    association?: string
-    identity_tag?: string
-    intro: string
-  }) {
-    return call<AdminCard>('PUT', `/admin/v1/users/${id}/card`, body)
-  },
+
   orgs(f: { q?: string; category?: string; status?: number; limit?: number } = {}, signal?: AbortSignal) {
     const qs = new URLSearchParams()
     Object.entries(f).forEach(([k, v]) => {
@@ -387,32 +370,7 @@ export interface ProfileTemplate {
   fields: Array<{ field: string; label: string; value_type: string; required: boolean; sort: number }>
 }
 
-export interface AdminCard {
-  user_id: string
-  subject_type_code?: string
-  org_type_code?: string
-  identity_type: number
-  name: string
-  avatar_file_id?: string
-  region_code?: string
-  industry_codes?: string[]
-  need_codes?: string[]
-  offer_codes?: string[]
-  advantage_field?: string
-  background?: string
-  target_customers?: string
-  target_channels?: string
-  core_strength?: string
-  org_honor?: string
-  org_delivery?: string
-  company?: string
-  job_title?: string
-  association?: string
-  identity_tag?: string
-  intro?: string
-  profile_tier: number
-  has_contact: boolean
-}
+
 
 
 
