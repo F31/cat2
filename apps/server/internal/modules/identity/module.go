@@ -534,19 +534,8 @@ func (m *Module) handleUpdateIdentity(w http.ResponseWriter, req *http.Request) 
 		writeErr(w, codeParamInvalid, "参数错误")
 		return
 	}
-	if err := m.store.UpdateIdentity(req.Context(), userIDFrom(req.Context()), body.IdentityType); err != nil {
-		writeErr(w, codeInternal, "服务错误")
-		return
-	}
-	if m.deps.Bus != nil {
-		payload, _ := json.Marshal(map[string]any{
-			"user_id": strconv.FormatInt(userIDFrom(req.Context()), 10), "identity_type": body.IdentityType,
-		})
-		_ = m.deps.Bus.Publish(req.Context(), nil, eventbus.Event{
-			ID: ids.New().String(), Topic: "identity.IdentityTypeChanged.v1", Payload: payload, SpaceID: 1,
-		})
-	}
-	writeData(w, map[string]any{"identity_type": body.IdentityType})
+	// 入驻后切换个人/组织身份不再即时生效，统一走资料页提交 + 后台审核。
+	writeErr(w, codeForbidden, "身份变更需在资料页提交后台审核")
 }
 
 func (m *Module) handleDeactivate(w http.ResponseWriter, req *http.Request) {
