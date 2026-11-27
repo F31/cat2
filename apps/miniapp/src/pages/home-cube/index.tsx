@@ -6,7 +6,6 @@ import type { Cube, CubeQuota } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { consumeAuthBack } from '../../utils/authBack'
-import { getToken } from '../../utils/token'
 import StateView from '../../components/StateView'
 import NavBar from '../../components/NavBar'
 import { useAuthGate } from '../../hooks/useAuthGate'
@@ -46,10 +45,7 @@ export default function CubeTab() {
   }
 
   useDidShow(() => {
-    if (consumeAuthBack() && !getToken()) {
-      void Taro.switchTab({ url: '/pages/discover/index' }).catch(() => undefined)
-      return
-    }
+    consumeAuthBack()
     void load()
   })
 

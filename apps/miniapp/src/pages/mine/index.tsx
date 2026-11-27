@@ -6,7 +6,6 @@ import type { Card, Completion, Member, Me } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { consumeAuthBack } from '../../utils/authBack'
-import { getToken } from '../../utils/token'
 import StateView from '../../components/StateView'
 import NavBar from '../../components/NavBar'
 import { useRegionName } from '../../hooks/useRegionName'
@@ -112,10 +111,7 @@ export default function Mine() {
   }
 
   useDidShow(() => {
-    if (consumeAuthBack() && !getToken()) {
-      void Taro.switchTab({ url: '/pages/discover/index' }).catch(() => undefined)
-      return
-    }
+    consumeAuthBack()
     void load()
     void Taro.showShareMenu({ withShareTicket: true }).catch(() => undefined)
   })

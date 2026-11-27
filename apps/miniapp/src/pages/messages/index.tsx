@@ -6,7 +6,6 @@ import type { Session } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { consumeAuthBack } from '../../utils/authBack'
-import { getToken } from '../../utils/token'
 import CursorList from '../../components/CursorList'
 import StateView from '../../components/StateView'
 import SubscribeAsk from '../../components/SubscribeAsk'
@@ -64,10 +63,7 @@ export default function Messages() {
   }, [noticeUnread, sessionUnread])
 
   useDidShow(() => {
-    if (consumeAuthBack() && !getToken()) {
-      void Taro.switchTab({ url: '/pages/discover/index' }).catch(() => undefined)
-      return
-    }
+    consumeAuthBack()
     setRefreshKey((k) => k + 1)
     void ensureLogin()
       .then(() => api.listNotices(false, 1))
