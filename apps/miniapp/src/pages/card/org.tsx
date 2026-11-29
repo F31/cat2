@@ -3,7 +3,7 @@ import Taro, { useDidShow, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button, Switch, Picker } from '@tarojs/components'
 import type { Card } from '@catcube/api-client'
 import { fontClass } from '../../services/font'
-import { api } from '../../services/request'
+import { api, uploadMedia } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import FormField from '../../components/FormField'
 import TagPicker from '../../components/TagPicker'
@@ -23,6 +23,7 @@ const ORG_TYPES = ['企业', '商协会', '校友会', '高校科研', '服务�
 export default function MyOrgCard() {
   const [card, setCard] = useState<Card | null>(null)
   const [avatar, setAvatar] = useState('')
+  const [avatarBusy, setAvatarBusy] = useState(false)
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [region, setRegion] = useState('')
@@ -87,6 +88,22 @@ export default function MyOrgCard() {
     path: `/pages/card/index?ref=${encodeURIComponent(`org:${card?.user_id ?? ''}`)}`,
   }))
 
+  const chooseWechatAvatar = async (e: { detail?: { avatarUrl?: string } }) => {
+    const url = e.detail?.avatarUrl
+    if (!url) return
+    setAvatarBusy(true)
+    try {
+      const fileID = await uploadMedia(url)
+      await api.setMyAvatar(fileID)
+      setAvatar(fileID)
+      Taro.showToast({ title: '微信头像已保存', icon: 'success' })
+    } catch {
+      Taro.showToast({ title: '头像保存失败，请重试', icon: 'none' })
+    } finally {
+      setAvatarBusy(false)
+    }
+  }
+
   const save = async () => {
     if (!card) return
     if (!name.trim() || !delivery.trim() || !intro.trim()) {
@@ -136,6 +153,15 @@ export default function MyOrgCard() {
 
       <StateView loading={loading} error={error} onRetry={() => void load()}>
         <Uploader label="企业 Logo（上传后展示在广场卡片与名片详情）" max={1} value={avatar ? [avatar] : []} onChange={(v) => setAvatar(v[0] ?? '')} />
+      <Button
+        className="btn-secondary"
+        openType="chooseAvatar"
+        loading={avatarBusy}
+        onChooseAvatar={chooseWechatAvatar as never}
+        style={{ marginBottom: '16px' }}
+      >
+        使用微信头像作为 Logo
+      </Button>
         <FormField label="组织名称" required value={name} onChange={setName} placeholder="组织全称" />
         <FormField label="手机号" value={phone} onChange={setPhone} placeholder="联系方式，仅会员可查看" />
         <TagPicker label="所在区域" dimension="region" multiple={false} value={region ? [region] : []} onChange={(v) => setRegion(v[0] ?? '')} />
