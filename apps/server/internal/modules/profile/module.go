@@ -412,31 +412,10 @@ func (m *Module) handlePublicCard(w http.ResponseWriter, req *http.Request) {
 		writeErr(w, codeParamInvalid, "参数错误")
 		return
 	}
-	viewerID := int64(0)
-	if token := bearer(req); token != "" {
-		if uid, ver, aerr := m.deps.Identity.Authenticate(req.Context(), token); aerr == nil {
-			if brief, berr := m.deps.Identity.UserBrief(req.Context(), uid); berr == nil &&
-				brief.AuthzVer == ver && (brief.Status == 0 || brief.Status == 1) {
-				viewerID = uid
-			}
-		}
-	}
 	card, err := m.svc.PublicCard(req.Context(), id)
 	if err != nil {
 		writeCardErr(w, err)
 		return
-	}
-	if viewerID == 0 {
-		// 游客仅看摘要：供需、优势、背景、核心能力等完整资料需登录。
-		card.NeedCodes = nil
-		card.OfferCodes = nil
-		card.AdvantageField = ""
-		card.Background = ""
-		card.TargetCustomers = ""
-		card.TargetChannels = ""
-		card.CoreStrength = ""
-		card.OrgHonor = ""
-		card.OrgDelivery = ""
 	}
 	writeData(w, card)
 }

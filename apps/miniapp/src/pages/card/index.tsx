@@ -221,16 +221,6 @@ export default function CardShow() {
               </View>
             ) : null}
 
-            {!loggedIn ? (
-              <View className="detail-lock">
-                <Text className="detail-lock__title">登录后查看完整资料</Text>
-                <Text className="detail-lock__desc">合作需求、合作供给、优势领域、背景与核心能力仅登录用户可见。</Text>
-                <Button className="btn-primary detail-lock__btn" onClick={() => void Taro.navigateTo({ url: '/pages/auth/enter' })}>
-                  去登录
-                </Button>
-              </View>
-            ) : null}
-
             {card.core_strength ? (
               <View className="detail-block">
                 <Text className="detail-block__title">核心优势</Text>

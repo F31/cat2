@@ -162,9 +162,6 @@ func (a *Aggregator) handleCircleDetail(w http.ResponseWriter, req *http.Request
 	out := CircleDetailData{Circle: d, MemberCount: d.MemberCount, Joined: d.Joined}
 	// 非成员裁剪：仅「关于本圈」+加入状态，不返回动态/需求/成员明细
 	if card, err := a.deps.Profile.CardOf(req.Context(), d.OwnerUserID); err == nil {
-		if uid == 0 {
-			card = guestCard(card)
-		}
 		out.Owner = &card
 	}
 	writeData(w, out)
@@ -234,20 +231,7 @@ func (a *Aggregator) enrichCardOwners(ctx context.Context, cards []discoverycont
 	}
 }
 
-// guestCard 游客视角只保留摘要字段，避免聚合接口绕过名片公开权限。
-func guestCard(card profilecontract.Card) profilecontract.Card {
-	card.NeedCodes = nil
-	card.OfferCodes = nil
-	card.AdvantageField = ""
-	card.Background = ""
-	card.TargetCustomers = ""
-	card.TargetChannels = ""
-	card.CoreStrength = ""
-	card.OrgHonor = ""
-	card.OrgDelivery = ""
-	return card
-}
-
+// withoutSelf 排除自己。
 func withoutSelf(cards []discoverycontract.Card, uid int64) []discoverycontract.Card {
 	if uid == 0 {
 		return cards
@@ -735,9 +719,6 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 	switch {
 	case typ == "user" || typ == "org":
 		if card, err := a.deps.Profile.CardOf(req.Context(), id); err == nil {
-			if uid == 0 {
-				card = guestCard(card)
-			}
 			out.Card = &card
 		}
 		if badges, err := a.deps.Verify.BadgesOf(req.Context(), entityref.Ref{Type: typ, ID: id}); err == nil {
@@ -773,9 +754,6 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 				out.Following, _ = a.deps.Social.IsFollowing(req.Context(), uid, "user:"+strconv.FormatInt(item.OwnerRef.ID, 10))
 			}
 			if card, err := a.deps.Profile.CardOf(req.Context(), item.OwnerRef.ID); err == nil {
-				if uid == 0 {
-					card = guestCard(card)
-				}
 				out.Owner = &card
 			}
 		}
