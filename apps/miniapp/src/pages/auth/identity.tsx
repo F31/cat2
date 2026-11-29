@@ -2,13 +2,31 @@ import { useState } from 'react'
 import Taro from '@tarojs/taro'
 import { View, Text, Button, Image } from '@tarojs/components'
 import { fontClass } from '../../services/font'
-import { api } from '../../services/request'
+import { api, uploadMedia } from '../../services/request'
 
 const CAT = require('../../assets/default-avatar.png')
 
 // 注册/登录成功后选择入驻身份。一个账号一张名片，二选一。
 export default function IdentityChoose() {
   const [busy, setBusy] = useState<0 | 1 | 2>(0)
+  const [avatarUrl, setAvatarUrl] = useState('')
+  const [avatarBusy, setAvatarBusy] = useState(false)
+
+  const chooseAvatar = async (e: { detail?: { avatarUrl?: string } }) => {
+    const url = e.detail?.avatarUrl
+    if (!url) return
+    setAvatarUrl(url)
+    setAvatarBusy(true)
+    try {
+      const fileID = await uploadMedia(url)
+      await api.setMyAvatar(fileID)
+      Taro.showToast({ title: '头像已保存', icon: 'success' })
+    } catch {
+      Taro.showToast({ title: '头像保存失败，请重试', icon: 'none' })
+    } finally {
+      setAvatarBusy(false)
+    }
+  }
 
   const choose = async (type: 1 | 2) => {
     if (busy) return
@@ -34,10 +52,17 @@ export default function IdentityChoose() {
 
       <View className="identity-welcome">
         <View className="identity-welcome__head">
-          <Image className="identity-welcome__cat" src={CAT} mode="aspectFill" />
+          <Button
+            className="identity-welcome__avatar"
+            openType="chooseAvatar"
+            loading={avatarBusy}
+            onChooseAvatar={chooseAvatar as never}
+          >
+            <Image className="identity-welcome__cat" src={avatarUrl || CAT} mode="aspectFill" />
+          </Button>
           <View className="identity-welcome__body">
             <Text className="identity-welcome__title">欢迎加入猫平方</Text>
-            <Text className="identity-welcome__sub">请选择你的入驻身份</Text>
+            <Text className="identity-welcome__sub">点击头像，选择你的微信头像</Text>
           </View>
         </View>
         <Text className="identity-welcome__note">

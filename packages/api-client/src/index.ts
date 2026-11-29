@@ -815,6 +815,9 @@ export function createClient(opts: ClientOptions) {
     updateMyCard(patch: Partial<Card> & { visibility_settings?: Record<string, boolean>; contact_phone?: string }) {
       return call<Card>('PUT', '/cards/me', patch)
     },
+    setMyAvatar(avatarFileID: string) {
+      return call<Card>('PUT', '/cards/me/avatar', { avatar_file_id: avatarFileID })
+    },
     getCard(ref: string) {
       return call<Card>('GET', `/cards/${encodeURIComponent(ref)}`)
     },

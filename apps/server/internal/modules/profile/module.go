@@ -88,6 +88,7 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cards/me", Handler: m.auth(m.handleGetMe)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cards/me/contact", Handler: m.auth(m.handleMyContact)},
 		module.Route{Method: http.MethodPut, Path: "/api/mp/v1/cards/me", Handler: m.auth(m.handlePutMe)},
+		module.Route{Method: http.MethodPut, Path: "/api/mp/v1/cards/me/avatar", Handler: m.auth(m.handlePutAvatar)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cards/me/completion", Handler: m.auth(m.handleCompletion)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/cards/me/share", Handler: m.auth(m.handleShare)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cards/{ref}", Handler: m.handlePublicCard},
@@ -223,6 +224,27 @@ func (m *Module) handlePutMe(w http.ResponseWriter, req *http.Request) {
 				IP: audit.ClientIP(req), RequestID: audit.RequestIDOf(req.Context()),
 			})
 		}
+		writeCardErr(w, err)
+		return
+	}
+	writeData(w, card)
+}
+
+func (m *Module) handlePutAvatar(w http.ResponseWriter, req *http.Request) {
+	var body struct {
+		AvatarFileID string `json:"avatar_file_id"`
+	}
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil || body.AvatarFileID == "" {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	fileID, _ := strconv.ParseInt(body.AvatarFileID, 10, 64)
+	if fileID <= 0 {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	card, err := m.svc.SetAvatar(req.Context(), userIDFrom(req.Context()), fileID)
+	if err != nil {
 		writeCardErr(w, err)
 		return
 	}

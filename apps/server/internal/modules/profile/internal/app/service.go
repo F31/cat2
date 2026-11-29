@@ -280,6 +280,34 @@ func (s *Service) ResolveIdentityChange(ctx context.Context, id, reviewerID int6
 }
 
 // AdminCardOf 后台读取完整名片（不做对外展示过滤）。
+// SetAvatar 仅更新头像，不清空名片其他字段（首次登录选择微信头像使用）。
+func (s *Service) SetAvatar(ctx context.Context, userID, fileID int64) (prfcontract.Card, error) {
+	cur, err := s.repo.GetByUserID(ctx, userID)
+	if errors.Is(err, infra.ErrNotFound) {
+		if _, e := s.EnsureCard(ctx, userID); e != nil {
+			return prfcontract.Card{}, e
+		}
+		cur, err = s.repo.GetByUserID(ctx, userID)
+	}
+	if err != nil {
+		return prfcontract.Card{}, err
+	}
+	cur.AvatarFileID = fileID
+	cur.SearchDocVersion++
+	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
+		if err := s.repo.Save(ctx, tx, cur); err != nil {
+			return err
+		}
+		if s.bus != nil {
+			return s.bus.Publish(ctx, tx, buildEvent(cur))
+		}
+		return nil
+	}); err != nil {
+		return prfcontract.Card{}, err
+	}
+	return toContract(cur), nil
+}
+
 func (s *Service) AdminCardOf(ctx context.Context, userID int64) (prfcontract.Card, error) {
 	return s.GetMyCard(ctx, userID)
 }
