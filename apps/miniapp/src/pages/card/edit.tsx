@@ -3,7 +3,7 @@ import { useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
 import type { Card } from '@catcube/api-client'
-import { api } from '../../services/request'
+import { api, uploadMedia } from '../../services/request'
 import { draftOnboard, AI_ONBOARD } from '../../services/ai'
 import { ensureLogin } from '../../services/auth'
 import AiEntry from '../../ai-entry'
@@ -65,6 +65,7 @@ export default function CardEdit() {
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
+  const [avatarBusy, setAvatarBusy] = useState(false)
   const [pendingIdentity, setPendingIdentity] = useState('')
   const set = <K extends keyof FormState>(key: K, v: FormState[K]) => setForm((f) => ({ ...f, [key]: v }))
 
@@ -113,6 +114,22 @@ export default function CardEdit() {
   }
 
   useDidShow(() => load())
+
+  const chooseWechatAvatar = async (e: { detail?: { avatarUrl?: string } }) => {
+    const url = e.detail?.avatarUrl
+    if (!url) return
+    setAvatarBusy(true)
+    try {
+      const fileID = await uploadMedia(url)
+      await api.setMyAvatar(fileID)
+      set('avatar_file_id', fileID)
+      Taro.showToast({ title: '微信头像已保存', icon: 'success' })
+    } catch {
+      Taro.showToast({ title: '头像保存失败，请重试', icon: 'none' })
+    } finally {
+      setAvatarBusy(false)
+    }
+  }
 
   const save = async () => {
     if (!form.name.trim()) {
@@ -259,6 +276,15 @@ export default function CardEdit() {
         value={form.avatar_file_id ? [form.avatar_file_id] : []}
         onChange={(v) => set('avatar_file_id', v[0] ?? '')}
       />
+      <Button
+        className="btn-secondary"
+        openType="chooseAvatar"
+        loading={avatarBusy}
+        onChooseAvatar={chooseWechatAvatar as never}
+        style={{ marginBottom: '16px' }}
+      >
+        使用微信头像
+      </Button>
       <TagPicker label="区域" required dimension="region" multiple={false} value={form.region_code ? [form.region_code] : []} onChange={(v) => set('region_code', v[0] ?? '')} />
       <TagPicker label="行业" required dimension="industry" value={form.industry_codes} onChange={(v) => set('industry_codes', v)} />
       <TagPicker label="合作需求" required dimension="cooperation_demand" value={form.need_codes} onChange={(v) => set('need_codes', v)} />
