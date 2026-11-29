@@ -1,6 +1,6 @@
 import { fontClass } from '../../services/font'
 import { useEffect, useState } from 'react'
-import Taro, { useDidShow, usePullDownRefresh, useReachBottom } from '@tarojs/taro'
+import Taro, { useDidShow, usePullDownRefresh, useReachBottom, useShareAppMessage } from '@tarojs/taro'
 import { View, Text } from '@tarojs/components'
 import type { HomeFeedData } from '@catcube/api-client'
 import { api } from '../../services/request'
@@ -26,7 +26,7 @@ function dedupeCards<T extends { ref: string }>(list: T[], seen: Set<string>): T
 export default function Square() {
   const [data, setData] = useState<HomeFeedData | null>(null)
   const [offset, setOffset] = useState(0)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [errorText, setErrorText] = useState('')
   const [hasMore, setHasMore] = useState(true)
@@ -81,6 +81,11 @@ export default function Square() {
     Taro.stopPullDownRefresh()
   })
 
+  useShareAppMessage(() => ({
+    title: '猫平方 · 找对人，办成事',
+    path: '/pages/discover/index',
+  }))
+
   const openCard = (card: HomeFeedData['latest'][number]) => {
     void api.trackMatchClick(card.ref).catch(() => undefined)
     const url =
@@ -132,7 +137,7 @@ export default function Square() {
         loading={loading && !data}
         error={error}
         errorText={errorText ? `加载失败：${errorText}` : '加载失败，点击重试'}
-        empty={!error && recommended.length === 0 && latest.length === 0}
+        empty={!error && !loading && recommended.length === 0 && latest.length === 0}
         emptyText={getToken() ? '暂无公开内容' : '暂无公开内容，登录后可获得匹配推荐'}
         onRetry={() => void load(0, false)}
       >

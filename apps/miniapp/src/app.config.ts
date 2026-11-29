@@ -31,7 +31,7 @@ export default defineAppConfig({
   { root: 'pages/join', pages: ['person', 'org'] },
     { root: 'pages/verify', pages: ['index', 'person', 'qualification', 'person-enterprise', 'enterprise', 'institution', 'progress'] },
     { root: 'pages/cube', pages: ['create', 'detail', 'edit', 'project', 'project-detail', 'task', 'report', 'plan'] },
-    { root: 'pages/circle', pages: ['create', 'detail', 'applications', 'publish', 'settings', 'mounts'] },
+    { root: 'pages/circle', pages: ['index', 'create', 'detail', 'applications', 'publish', 'settings', 'mounts'] },
     { root: 'pages/support', pages: ['index'] },
     { root: 'pages/channel', pages: ['index', 'join'] },
   ],
