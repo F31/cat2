@@ -162,6 +162,9 @@ func (a *Aggregator) handleCircleDetail(w http.ResponseWriter, req *http.Request
 	out := CircleDetailData{Circle: d, MemberCount: d.MemberCount, Joined: d.Joined}
 	// 非成员裁剪：仅「关于本圈」+加入状态，不返回动态/需求/成员明细
 	if card, err := a.deps.Profile.CardOf(req.Context(), d.OwnerUserID); err == nil {
+		if uid == 0 {
+			card = guestCard(card)
+		}
 		out.Owner = &card
 	}
 	writeData(w, out)
@@ -228,6 +231,16 @@ func (a *Aggregator) enrichCardOwners(ctx context.Context, cards []discoverycont
 		if p.AvatarFileID != 0 {
 			cards[i].Avatar = strconv.FormatInt(p.AvatarFileID, 10)
 		}
+	}
+}
+
+// guestCard 游客只保留名称与简介，其他资料需登录查看。
+func guestCard(card profilecontract.Card) profilecontract.Card {
+	return profilecontract.Card{
+		UserID:       card.UserID,
+		IdentityType: card.IdentityType,
+		Name:         card.Name,
+		Intro:        card.Intro,
 	}
 }
 
@@ -719,29 +732,32 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 	switch {
 	case typ == "user" || typ == "org":
 		if card, err := a.deps.Profile.CardOf(req.Context(), id); err == nil {
+			if uid == 0 {
+				card = guestCard(card)
+			}
 			out.Card = &card
 		}
-		if badges, err := a.deps.Verify.BadgesOf(req.Context(), entityref.Ref{Type: typ, ID: id}); err == nil {
-			out.Badges = badges
-		}
-		if m, active, err := a.deps.Membership.Me(req.Context(), id); err == nil && active {
-			out.Member = &m
-		}
-		// 关联展示该个人/企业已发布的内容（只取展示中，最多 8 条）。
-		if items, err := a.deps.Content.ListByOwner(req.Context(), id, ""); err == nil {
-			works := make([]contentcontract.Item, 0, 8)
-			for _, it := range items {
-				if it.Status != 1 {
-					continue
-				}
-				works = append(works, it)
-				if len(works) >= 8 {
-					break
-				}
-			}
-			out.Works = works
-		}
 		if uid > 0 {
+			if badges, err := a.deps.Verify.BadgesOf(req.Context(), entityref.Ref{Type: typ, ID: id}); err == nil {
+				out.Badges = badges
+			}
+			if m, active, err := a.deps.Membership.Me(req.Context(), id); err == nil && active {
+				out.Member = &m
+			}
+			// 关联展示该个人/企业已发布的内容（只取展示中，最多 8 条）。
+			if items, err := a.deps.Content.ListByOwner(req.Context(), id, ""); err == nil {
+				works := make([]contentcontract.Item, 0, 8)
+				for _, it := range items {
+					if it.Status != 1 {
+						continue
+					}
+					works = append(works, it)
+					if len(works) >= 8 {
+						break
+					}
+				}
+				out.Works = works
+			}
 			if following, err := a.deps.Social.IsFollowing(req.Context(), uid, ref); err == nil {
 				out.Following = following
 			}
@@ -754,6 +770,9 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 				out.Following, _ = a.deps.Social.IsFollowing(req.Context(), uid, "user:"+strconv.FormatInt(item.OwnerRef.ID, 10))
 			}
 			if card, err := a.deps.Profile.CardOf(req.Context(), item.OwnerRef.ID); err == nil {
+				if uid == 0 {
+					card = guestCard(card)
+				}
 				out.Owner = &card
 			}
 		}

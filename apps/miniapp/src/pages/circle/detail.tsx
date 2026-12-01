@@ -201,6 +201,25 @@ export default function CircleDetail() {
     Taro.navigateTo({ url: `/pages/content/detail?ref=${encodeURIComponent(m.item_ref)}` })
   }
 
+  const dissolveCircle = async () => {
+    const r = await Taro.showModal({
+      title: '解散圈子',
+      content: '解散后成员将收到通知，圈子内容不可恢复。确定解散吗？',
+      confirmText: '确认解散',
+      confirmColor: '#C2410C',
+    }).catch(() => null)
+    if (!r?.confirm) return
+    try {
+      await api.dissolveCircle(id)
+      Taro.showToast({ title: '圈子已解散', icon: 'success' })
+      setTimeout(() => {
+        void Taro.navigateBack().catch(() => Taro.switchTab({ url: '/pages/home-circle/index' }))
+      }, 600)
+    } catch {
+      Taro.showToast({ title: '仅圈主可解散', icon: 'none' })
+    }
+  }
+
   const decideMount = async (m: CircleMount, approve: boolean) => {
     try {
       await api.decideCircleMount(m.id, approve)
@@ -417,9 +436,14 @@ export default function CircleDetail() {
             </Button>
           </View>
           {isOwner ? (
-            <Button className="btn-secondary" onClick={() => Taro.navigateTo({ url: `/pages/circle/settings?id=${id}` })}>
-              圈设置
-            </Button>
+            <>
+              <Button className="btn-secondary" onClick={() => Taro.navigateTo({ url: `/pages/circle/settings?id=${id}` })}>
+                圈设置
+              </Button>
+              <Button className="btn-danger" style={{ marginTop: '16px' }} onClick={() => void dissolveCircle()}>
+                解散圈子
+              </Button>
+            </>
           ) : null}
         </>
       )}

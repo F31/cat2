@@ -162,7 +162,9 @@ func (s *Store) GetCircle(ctx context.Context, id int64) (Circle, error) {
 // ListByUser 我加入/创建的圈子。
 func (s *Store) ListByUser(ctx context.Context, userID int64) ([]Circle, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+circleCols+` FROM cir_circle c
-		WHERE (c.owner_user_id=$1 OR EXISTS (SELECT 1 FROM cir_member m WHERE m.circle_id=c.id AND m.user_ref=$1 AND m.status=0))
+		WHERE (c.owner_user_id=$1
+		  OR EXISTS (SELECT 1 FROM cir_member m WHERE m.circle_id=c.id AND m.user_ref=$1 AND m.status=0)
+		  OR EXISTS (SELECT 1 FROM cir_apply a WHERE a.circle_id=c.id AND a.applicant_id=$1 AND a.status=1))
 		  AND c.status NOT IN (3,4)
 		ORDER BY c.created_at DESC`, userID)
 	if err != nil {

@@ -53,6 +53,8 @@ type CircleBrief struct {
 	OwnerUserID int64      `json:"owner_user_id,string"`
 	MemberCount int        `json:"member_count"`
 	EndAt       *time.Time `json:"end_at,omitempty"`
+	MyRole      int16      `json:"my_role,omitempty"`      // 0非成员/1圈主/2成员（我的圈子列表）
+	ApplyStatus int16      `json:"apply_status,omitempty"` // 1待审核（申请中）
 }
 
 // CircleDetail 圈子详情。

@@ -3342,6 +3342,7 @@ page {
 .circle-card__meta { display:block; color:#8A857C; font-size:22px; margin-top:8px; }
 .circle-card__status { font-size:21px; padding:5px 12px; border-radius:999px; flex:0 0 auto; }
 .circle-card__status--active { background:#EAF7EF; color:#15803D; }
+.circle-card__status--pending { background:#FFF7E6; color:#B45309; }
 .circle-card__status--closed { background:#F2F0EC; color:#8A857C; }
 .circle-card__intro { display:block; color:#6B6760; font-size:23px; line-height:1.55; margin-top:14px; }
 .circle-section { margin-top:22px; }

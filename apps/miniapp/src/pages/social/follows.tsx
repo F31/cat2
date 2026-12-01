@@ -9,7 +9,16 @@ import StateView from '../../components/StateView'
 
 type TabKey = 'following' | 'followers'
 
-// 关注与粉丝：两个 Tab；点击进对方详情；不设互相关注统计。
+const GROUPS: Array<{ label: string; types: string[] }> = [
+  { label: '个人', types: ['user'] },
+  { label: '企业 / 机构', types: ['org'] },
+  { label: '项目', types: ['content.project'] },
+  { label: '产品', types: ['content.product'] },
+  { label: '活动', types: ['content.event'] },
+  { label: '会议', types: ['content.meeting'] },
+]
+
+// 关注与粉丝：两个 Tab；关注列表按个人/企业/项目/产品等分类展示。
 export default function Follows() {
   const [tab, setTab] = useState<TabKey>('following')
   const [items, setItems] = useState<FollowItem[]>([])
@@ -35,6 +44,22 @@ export default function Follows() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab])
 
+  const openTarget = (it: FollowItem) => {
+    const ref = `${it.target.type}:${it.target.id}`
+    const url =
+      it.target.type === 'user' || it.target.type === 'org'
+        ? `/pages/card/index?ref=${encodeURIComponent(ref)}`
+        : `/pages/content/detail?ref=${encodeURIComponent(ref)}`
+    void Taro.navigateTo({ url })
+  }
+
+  const groups = GROUPS.map((g) => ({
+    ...g,
+    items: items
+      .filter((it) => g.types.includes(it.target.type))
+      .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')),
+  })).filter((g) => g.items.length > 0)
+
   return (
     <View className={`page ${fontClass()}`}>
       <View className="tabs">
@@ -53,21 +78,22 @@ export default function Follows() {
         emptyText={tab === 'following' ? '还没有关注的人' : '还没有粉丝'}
         onRetry={() => void load(tab)}
       >
-        <View className="menu">
-          {items.map((it, i) => (
-            <View
-              key={`${it.follower_id}-${it.target.type}-${it.target.id}-${i}`}
-              className="menu__item"
-              onClick={() =>
-                Taro.navigateTo({
-                  url: `/pages/content/detail?ref=${encodeURIComponent(`${it.target.type}:${it.target.id}`)}`,
-                })
-              }
-            >
-              <Text>{it.title || `${it.target.type}:${it.target.id}`}</Text>
+        {groups.map((g) => (
+          <View key={g.label} className="follow-group">
+            <Text className="section-title">{g.label}</Text>
+            <View className="menu">
+              {g.items.map((it, i) => (
+                <View
+                  key={`${it.follower_id}-${it.target.type}-${it.target.id}-${i}`}
+                  className="menu__item"
+                  onClick={() => openTarget(it)}
+                >
+                  <Text>{it.title || `${it.target.type}:${it.target.id}`}</Text>
+                </View>
+              ))}
             </View>
-          ))}
-        </View>
+          </View>
+        ))}
       </StateView>
     </View>
   )

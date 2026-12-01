@@ -239,7 +239,15 @@ func (s *Service) ListMine(ctx context.Context, userID int64) ([]contract.Circle
 	}
 	out := make([]contract.CircleBrief, 0, len(rows))
 	for _, c := range rows {
-		out = append(out, toBrief(c))
+		b := toBrief(c)
+		if c.OwnerUserID == userID {
+			b.MyRole = 1
+		} else if joined, err := s.repo.IsMember(ctx, c.ID, userID); err == nil && joined {
+			b.MyRole = 2
+		} else if st, found, err := s.repo.ApplicationStatus(ctx, c.ID, userID); err == nil && found && st == 1 {
+			b.ApplyStatus = 1
+		}
+		out = append(out, b)
 	}
 	return out, nil
 }

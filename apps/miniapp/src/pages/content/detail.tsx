@@ -133,6 +133,8 @@ export default function ContentDetail() {
   const [contactOpen, setContactOpen] = useState(false)
   const [phone, setPhone] = useState<string | null>(null)
   const [justFollowed, setJustFollowed] = useState(false)
+  const [favorited, setFavorited] = useState(false)
+  const [favoriteBusy, setFavoriteBusy] = useState(false)
   const [signup, setSignup] = useState<SignupState | null>(null)
   const [myUserId, setMyUserId] = useState('')
   const [regionNames, setRegionNames] = useState<Record<string, string>>({})
@@ -218,6 +220,25 @@ export default function ContentDetail() {
     void loadMounts()
   }, [detail?.content?.id, loggedIn])
 
+  useEffect(() => {
+    if (!detail?.content || !loggedIn) {
+      setFavorited(false)
+      return
+    }
+    let alive = true
+    const targetType = detail.ref.slice(0, detail.ref.lastIndexOf(':'))
+    void api
+      .favorites(detail.content.kind)
+      .then((res) => {
+        if (!alive) return
+        setFavorited((res.items ?? []).some((it) => it.target.type === targetType && it.target.id === detail.content?.id))
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [detail?.content?.id, detail?.ref, loggedIn])
+
   useShareAppMessage(() => {
     const fc = detail?.from_circle
     const base = `/pages/content/detail?ref=${encodeURIComponent(ref)}`
@@ -259,6 +280,28 @@ export default function ContentDetail() {
       setDetail({ ...detail, following: !detail.following })
     } catch {
       Taro.showToast({ title: '操作失败', icon: 'none' })
+    }
+  }
+
+  const toggleFavorite = async () => {
+    if (!detail?.content || favoriteBusy) return
+    setFavoriteBusy(true)
+    try {
+      await ensureLogin()
+      const target = detail.ref
+      if (favorited) {
+        await api.unfavorite(target)
+        setFavorited(false)
+        Taro.showToast({ title: '已取消收藏', icon: 'none' })
+      } else {
+        await api.favorite(target)
+        setFavorited(true)
+        Taro.showToast({ title: '已收藏', icon: 'success' })
+      }
+    } catch {
+      Taro.showToast({ title: '操作失败，请重试', icon: 'none' })
+    } finally {
+      setFavoriteBusy(false)
     }
   }
 
@@ -665,6 +708,11 @@ export default function ContentDetail() {
         <Button className="btn-secondary" onClick={() => void toggleFollow()}>
           {detail.following ? '已关注' : '关注Ta'}
         </Button>
+        {detail.content ? (
+          <Button className="btn-secondary" loading={favoriteBusy} onClick={() => void toggleFavorite()}>
+            {favorited ? '已收藏' : '收藏'}
+          </Button>
+        ) : null}
         <Button className="btn-primary" onClick={() => void revealContact()}>
           联系Ta（会员）
         </Button>

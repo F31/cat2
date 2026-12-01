@@ -136,8 +136,8 @@ export default function CircleChannel({ refreshKey = 0 }: { refreshKey?: number 
             {'owner_name' in c && c.owner_name ? ` · 圈主 ${c.owner_name}` : ''}
           </Text>
         </View>
-        <Text className={`circle-card__status circle-card__status--${c.status === 0 ? 'active' : 'closed'}`}>
-          {STATUS_LABEL[c.status] ?? '查看'}
+        <Text className={`circle-card__status circle-card__status--${c.apply_status === 1 ? 'pending' : c.status === 0 ? 'active' : 'closed'}`}>
+          {c.apply_status === 1 ? '待审核' : (STATUS_LABEL[c.status] ?? '查看')}
         </Text>
       </View>
       <Text className="circle-card__intro">{c.intro || '暂无简介'}</Text>

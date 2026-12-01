@@ -417,6 +417,22 @@ func (m *Module) handlePublicCard(w http.ResponseWriter, req *http.Request) {
 		writeCardErr(w, err)
 		return
 	}
+	// 游客仅返回名称与简介；其余资料需登录。
+	viewerID := int64(0)
+	if token := bearer(req); token != "" {
+		if uid, ver, aerr := m.deps.Identity.Authenticate(req.Context(), token); aerr == nil {
+			if brief, berr := m.deps.Identity.UserBrief(req.Context(), uid); berr == nil &&
+				brief.AuthzVer == ver && (brief.Status == 0 || brief.Status == 1) {
+				viewerID = uid
+			}
+		}
+	}
+	if viewerID == 0 {
+		card = contract.Card{
+			UserID: card.UserID, IdentityType: card.IdentityType,
+			Name: card.Name, Intro: card.Intro,
+		}
+	}
 	writeData(w, card)
 }
 
