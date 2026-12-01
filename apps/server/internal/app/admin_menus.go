@@ -64,6 +64,7 @@ func defaultAdminMenus() []menu.Item {
 		operation("ops.governance", "operation.tools", "代操作", "/governance", "ops", 1),
 		operation("ai.prompts", "operation.tools", "AI 提示词与用量", "/ai-prompts", "ai", 2),
 		operation("trust.violations", "operation.tools", "用户违规记录", "/violations", "trust", 3),
+		operation("profile.identity_changes_ops", "operation.tools", "身份变更审核", "/identity-review", "profile", 4),
 
 		// 系统管理 → 权限管理 / 系统配置 / 运维工具
 		system("system.authority", "", "权限管理", "/m/system/authority", "ops", 1),
@@ -99,6 +100,8 @@ func defaultAdminMenus() []menu.Item {
 		case "channel.ops":
 			items[i].RequiredPerm = "channel:operator:review"
 		case "trust.violations":
+			items[i].RequiredPerm = "governance:user:read"
+		case "profile.identity_changes_ops":
 			items[i].RequiredPerm = "governance:user:read"
 		case "operation.orgs":
 			items[i].RequiredPerm = "governance:org:manage"

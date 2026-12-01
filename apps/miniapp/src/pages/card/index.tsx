@@ -1,12 +1,13 @@
 import { fontClass } from '../../services/font'
 import { useEffect, useState } from 'react'
 import Taro, { useRouter, useShareAppMessage } from '@tarojs/taro'
-import { View, Text, Button, Image } from '@tarojs/components'
+import { View, Text, Button, Image, Canvas } from '@tarojs/components'
 import type { Card } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import StateView from '../../components/StateView'
 import { useMediaURL } from '../../hooks/useMediaURL'
+import { useShareCover } from '../../hooks/useShareCover'
 import { getToken } from '../../utils/token'
 
 const IDENTITY: Record<number, string> = { 1: '个人', 2: '企业/机构' }
@@ -29,6 +30,7 @@ export default function CardShow() {
   const [followBusy, setFollowBusy] = useState(false)
   const [works, setWorks] = useState<Array<{ id: string; kind: string; title: string }>>([])
   const avatarURL = useMediaURL(card?.avatar_file_id || '')
+  const shareCover = useShareCover('cardShowShareCover', avatarURL, card?.name || '猫平方名片')
   const [avatarFailed, setAvatarFailed] = useState(false)
   useEffect(() => setAvatarFailed(false), [avatarURL])
   const loggedIn = Boolean(getToken())
@@ -107,7 +109,7 @@ export default function CardShow() {
   useShareAppMessage(() => ({
     title: card?.name ? `${card.name}的名片` : '猫平方名片',
     path: `/pages/card/index?ref=${encodeURIComponent(ref)}`,
-    imageUrl: avatarURL || DEFAULT_AVATAR,
+    imageUrl: shareCover || avatarURL || DEFAULT_AVATAR,
   }))
 
   const toggleFollow = async () => {
@@ -170,6 +172,7 @@ export default function CardShow() {
 
   return (
     <View className={`page ${fontClass()}`}>
+      <Canvas canvasId="cardShowShareCover" style={{ position: 'fixed', left: '-2000px', top: 0, width: '500px', height: '400px' }} />
       <StateView loading={loading} error={error} empty={!card} onRetry={() => void load()}>
         {card ? (
           <>

@@ -25,11 +25,12 @@ type FollowPayload struct {
 
 // FolloweePublishedPayload 被关注者发布内容（供 notice 消费为系统通知）。
 type FolloweePublishedPayload struct {
-	UserID   int64  `json:"user_id,string"`   // 接收者（关注者）
-	AuthorID int64  `json:"author_id,string"` // 发布者
-	ItemID   int64  `json:"item_id,string"`
-	Kind     string `json:"kind"`
-	Title    string `json:"title"`
+	UserID     int64  `json:"user_id,string"`   // 接收者（关注者）
+	AuthorID   int64  `json:"author_id,string"` // 发布者
+	ItemID     int64  `json:"item_id,string"`
+	Kind       string `json:"kind"`
+	Title      string `json:"title"`
+	AuthorName string `json:"author_name,omitempty"`
 }
 
 func newEvent(id, topic string, p any) eventbus.Event {

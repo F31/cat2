@@ -10,7 +10,7 @@ func TestDefaultPermissionMatrix(t *testing.T) {
 			PermOrderRead, PermCommissionSet, PermOperatorFeeSet, PermExportCreate, PermAuditRead, PermSettingsRead,
 			PermSettingsSet, PermJobRun, PermDashboardRead, PermRBACManage, PermOrgManage,
 		),
-		RoleAuditor: setOf(PermUserRead, PermModeration, PermCertReview, PermDashboardRead),
+		RoleAuditor: setOf(PermUserRead, PermModeration, PermRestore, PermCertReview, PermDashboardRead),
 		RoleFinance: setOf(
 			PermUserRead, PermMemberAdjust, PermOrderRead, PermRefundApprove, PermCommissionSet, PermOperatorFeeSet,
 			PermSettleReview, PermSettlePay, PermExportCreate, PermAuditRead, PermDashboardRead,

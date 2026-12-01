@@ -1,7 +1,7 @@
 import { fontClass } from '../../services/font'
 import { useRef, useState } from 'react'
 import Taro, { useDidShow, useShareAppMessage } from '@tarojs/taro'
-import { View, Text, Button, Input } from '@tarojs/components'
+import { View, Text, Button, Input, Canvas } from '@tarojs/components'
 import type { Card, Completion, Member, Me } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
@@ -9,6 +9,8 @@ import { consumeAuthBack } from '../../utils/authBack'
 import StateView from '../../components/StateView'
 import NavBar from '../../components/NavBar'
 import { useRegionName } from '../../hooks/useRegionName'
+import { useMediaURL } from '../../hooks/useMediaURL'
+import { useShareCover } from '../../hooks/useShareCover'
 import { useAuthGate } from '../../hooks/useAuthGate'
 
 const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员', 3: '企业版' }
@@ -39,6 +41,8 @@ export default function Mine() {
   const maskPhone = (p: string) => p.replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2')
   const phoneDisplay = contactPhone ? maskPhone(contactPhone) : phoneMasked
   const regionName = useRegionName(card?.region_code)
+  const avatarURL = useMediaURL(card?.avatar_file_id || '')
+  const shareCover = useShareCover('mineShareCover', avatarURL, displayName || '猫平方名片')
 
   const load = async () => {
     setLoading(true)
@@ -121,6 +125,7 @@ export default function Mine() {
     return {
       title: displayName ? `${displayName}的名片` : '猫平方名片',
       path: uid ? `/pages/card/index?ref=${encodeURIComponent(`user:${uid}`)}` : '/pages/discover/index',
+      imageUrl: shareCover || avatarURL || undefined,
     }
   })
 
@@ -138,6 +143,7 @@ export default function Mine() {
 
   return (
     <>
+      <Canvas canvasId="mineShareCover" style={{ position: 'fixed', left: '-2000px', top: 0, width: '500px', height: '400px' }} />
       <NavBar
         title="我的"
         actions={[{ label: '设置', onClick: () => Taro.navigateTo({ url: '/pages/settings/index' }) }]}

@@ -116,6 +116,7 @@ export default function App() {
           <Route path="verify-enterprise" element={<VerifyCerts fixedType={4} />} />
           <Route path="affiliations" element={<Affiliations />} />
           <Route path="identity-changes" element={<IdentityChanges />} />
+          <Route path="identity-review" element={<IdentityChanges />} />
           <Route path="storage" element={<Storage />} />
           <Route path="feedback" element={<Feedback />} />
           <Route path="dict" element={<DictPage />} />

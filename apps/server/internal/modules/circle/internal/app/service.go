@@ -117,18 +117,27 @@ func (s *Service) Create(ctx context.Context, userID int64, in contract.CreateIn
 	if err := s.requireRealname(ctx, userID); err != nil {
 		return contract.CircleBrief{}, err
 	}
+	// 普通用户仅支持 30 天内临时圈；VIP 可建常设圈、更长周期并获得更多建圈额度。
+	member := s.hasCap(ctx, userID, "member.active")
+	if !member && (in.Type != 2 || in.DurationDays > 30) {
+		return contract.CircleBrief{}, domain.ErrMemberOnly
+	}
+	dailyLimit, ownedLimit := 1, 3
+	if member {
+		dailyLimit, ownedLimit = 3, 5
+	}
 	n, err := s.repo.CountCreatedToday(ctx, userID)
 	if err != nil {
 		return contract.CircleBrief{}, err
 	}
-	if n >= 1 {
+	if n >= dailyLimit {
 		return contract.CircleBrief{}, domain.ErrCircleLimit
 	}
 	owned, err := s.repo.CountOwned(ctx, userID)
 	if err != nil {
 		return contract.CircleBrief{}, err
 	}
-	if owned >= 3 {
+	if owned >= ownedLimit {
 		return contract.CircleBrief{}, domain.ErrCircleLimit
 	}
 	c := infra.Circle{

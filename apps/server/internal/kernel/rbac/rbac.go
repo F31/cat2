@@ -83,7 +83,7 @@ var defaultPerms = map[string][]string{
 		PermOrderRead, PermCommissionSet, PermOperatorFeeSet, PermExportCreate, PermAuditRead, PermSettingsRead, PermSettingsSet,
 		PermJobRun, PermDashboardRead, PermRBACManage, PermOrgManage,
 	},
-	RoleAuditor: {PermUserRead, PermModeration, PermCertReview, PermDashboardRead},
+	RoleAuditor: {PermUserRead, PermModeration, PermRestore, PermCertReview, PermDashboardRead},
 	RoleFinance: {
 		PermUserRead, PermMemberAdjust, PermOrderRead, PermRefundApprove, PermCommissionSet, PermOperatorFeeSet,
 		PermSettleReview, PermSettlePay, PermExportCreate, PermAuditRead, PermDashboardRead,
@@ -157,6 +157,11 @@ CREATE TABLE IF NOT EXISTS sys_admin_role_permission (
 -- 数据范围（D5/§3.11）：多区域 + 含子区域
 ALTER TABLE sys_admin_role ADD COLUMN IF NOT EXISTS region_codes text[];
 ALTER TABLE sys_admin_role ADD COLUMN IF NOT EXISTS include_subtree boolean NOT NULL DEFAULT false;
+
+-- 审核员可执行恢复上架审核；已存在的内置角色补授权。
+INSERT INTO sys_admin_role_permission (role_id, perm)
+SELECT id, 'content:restore:decide' FROM sys_admin_role WHERE code='auditor'
+ON CONFLICT DO NOTHING;
 `
 
 // Store RBAC 存储与解析。

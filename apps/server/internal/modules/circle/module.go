@@ -74,6 +74,7 @@ const (
 	codeAnnounceQuota = 140009
 	codeMountLimit    = 140010
 	codeEnded         = 140012
+	codeMemberOnly    = 140013
 )
 
 func (m *Module) Register(r *module.Registry) error {
@@ -1081,6 +1082,8 @@ func writeCircleErr(w http.ResponseWriter, err error) {
 		apperr.Write(w, apperr.Forbidden(codeNoPermission, "圈子已结束"))
 	case errors.Is(err, domain.ErrDuration):
 		apperr.Write(w, apperr.BadRequest(codeDuration, "圈子时长不合法"))
+	case errors.Is(err, domain.ErrMemberOnly):
+		apperr.Write(w, apperr.Forbidden(codeMemberOnly, "普通用户仅支持 30 天内临时圈，请开通 VIP"))
 	case errors.Is(err, domain.ErrCircleLimit):
 		apperr.Write(w, apperr.TooManyRequests(codeCircleLimit, "建圈数量已达上限"))
 	case errors.Is(err, domain.ErrInviteInvalid):

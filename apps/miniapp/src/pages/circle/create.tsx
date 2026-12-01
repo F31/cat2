@@ -22,7 +22,16 @@ export default function CircleCreate() {
   const [region, setRegion] = useState('')
   const [type, setType] = useState(2)
   const [days, setDays] = useState(30)
+  const [vip, setVip] = useState(false)
   const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    if (!getToken()) return
+    void api
+      .myMembership()
+      .then((r) => setVip(Boolean(r.active)))
+      .catch(() => undefined)
+  }, [])
 
   const submit = async () => {
     if (!name.trim()) {
@@ -39,10 +48,27 @@ export default function CircleCreate() {
       const code = e && typeof e === 'object' && 'code' in e ? (e as { code: number }).code : 0
       const msg = e instanceof Error ? e.message : ''
       if (code === 140003) {
-        Taro.showToast({ title: msg || '需先完成实名认证', icon: 'none' })
-        void Taro.navigateTo({ url: '/pages/verify/index' })
+        Taro.showModal({
+          title: '请先完成实名认证',
+          content: '创建圈子需要先完成实名认证。认证后可正常创建圈子并参与圈子互动。',
+          confirmText: '去认证',
+          cancelText: '稍后',
+          success: (r) => {
+            if (r.confirm) void Taro.navigateTo({ url: '/pages/verify/index' })
+          },
+        })
       } else if (code === 140005) {
-        Taro.showToast({ title: '建圈已达上限（1/日、最多 3 个）', icon: 'none' })
+        Taro.showToast({ title: vip ? '建圈数量已达上限' : '建圈已达上限（1/日、最多 3 个）', icon: 'none' })
+      } else if (code === 140013) {
+        Taro.showModal({
+          title: '普通用户建圈限制',
+          content: '普通用户仅支持创建 30 天内的临时圈。开通 VIP 可创建常设圈、90/180 天圈子，并获得更多建圈额度。',
+          confirmText: '去开通',
+          cancelText: '稍后',
+          success: (r) => {
+            if (r.confirm) void Taro.navigateTo({ url: '/pages/member/open' })
+          },
+        })
       } else {
         Taro.showToast({ title: msg || '创建失败', icon: 'none' })
       }
@@ -57,19 +83,24 @@ export default function CircleCreate() {
         <Text className={type === 2 ? 'tabs__item tabs__item--active' : 'tabs__item'} onClick={() => setType(2)}>
           临时圈
         </Text>
-        <Text className={type === 1 ? 'tabs__item tabs__item--active' : 'tabs__item'} onClick={() => setType(1)}>
-          常设圈
-        </Text>
+        {vip ? (
+          <Text className={type === 1 ? 'tabs__item tabs__item--active' : 'tabs__item'} onClick={() => setType(1)}>
+            常设圈
+          </Text>
+        ) : null}
       </View>
       {type === 2 ? (
         <View className="tabs">
-          {DURATIONS.map((d) => (
+          {(vip ? DURATIONS : [7, 30]).map((d) => (
             <Text key={d} className={days === d ? 'tabs__item tabs__item--active' : 'tabs__item'} onClick={() => setDays(d)}>
               {d} 天
             </Text>
           ))}
         </View>
       ) : null}
+      <Text className="form-field__hint">
+        {vip ? 'VIP 会员可创建常设圈、90/180 天临时圈，并拥有更多建圈额度。' : '普通用户仅支持 30 天内临时圈；开通 VIP 可创建常设圈和更长周期圈子。'}
+      </Text>
       <FormField label="圈名" required value={name} onChange={setName} />
       <FormField label="简介" value={intro} onChange={setIntro} />
       <TagPicker label="区域" dimension="region" multiple={false} value={region ? [region] : []} onChange={(v) => setRegion(v[0] ?? '')} />

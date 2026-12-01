@@ -71,6 +71,7 @@ var (
 	ErrNotRealname   = errors.New("circle: 需先完成实名认证")
 	ErrCircleLimit   = errors.New("circle: 建圈已达上限（每人每日 1 个 / 同时最多 3 个）")
 	ErrDuration      = errors.New("circle: 临时圈时长非法（7/30/90/180）")
+	ErrMemberOnly    = errors.New("circle: 普通用户仅支持 30 天内临时圈，请开通 VIP")
 	ErrNotFound      = errors.New("circle: 圈子不存在或不可见")
 	ErrNoPermission  = errors.New("circle: 无权操作该圈子")
 	ErrInviteInvalid = errors.New("circle: 邀请链接无效或已失效")

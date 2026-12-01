@@ -25,7 +25,7 @@ var Templates = []domain.Template{
 	{Code: "trust.ViolationRecorded.v1", Module: "trust", EventCode: "trust.ViolationRecorded.v1", TitleTpl: "违规记分通知", ContentTpl: "你因违规被记 {points} 分，累计 {total} 分。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.user_id", Closeable: false},
 	{Code: "trust.AccountRestricted.v1", Module: "trust", EventCode: "trust.AccountRestricted.v1", TitleTpl: "账号限制通知", ContentTpl: "你的账号被限制 {days} 天：{reason}。", Channels: []string{"inapp", "subscribe", "sms"}, ReceiverRule: "payload.user_id", Closeable: false},
 	// social
-	{Code: "social.FolloweePublished.v1", Module: "social", EventCode: "social.FolloweePublished.v1", TitleTpl: "关注的人发布了新内容", ContentTpl: "「{title}」刚刚发布。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.user_id", Closeable: true},
+	{Code: "social.FolloweePublished.v1", Module: "social", EventCode: "social.FolloweePublished.v1", TitleTpl: "关注的人发布了新内容", ContentTpl: "{author_name} 发布了新内容「{title}」。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.user_id", Closeable: true},
 	{Code: "social.Followed.v1", Module: "social", EventCode: "social.Followed.v1", TitleTpl: "有人关注了你", ContentTpl: "有新的用户关注了你，去名片看看。", Channels: []string{"inapp"}, ReceiverRule: "payload.followee_id", Closeable: true},
 	// trade
 	{Code: "trade.OrderCreated.v1", Module: "trade", EventCode: "trade.OrderCreated.v1", TitleTpl: "订单已创建", ContentTpl: "订单金额 {amount_fen} 分，请尽快完成支付。", Channels: []string{"inapp"}, ReceiverRule: "payload.buyer_id", Closeable: false},

@@ -375,9 +375,13 @@ export default function Contents() {
                 size="small"
                 type="primary"
                 onClick={async () => {
-                  await adminApi.restoreContent(r.id, '后台审核恢复上架')
-                  message.success('已通过恢复')
-                  void reload()
+                  try {
+                    await adminApi.restoreContent(r.id, '后台审核恢复上架')
+                    message.success('已通过恢复')
+                    void reload()
+                  } catch (e) {
+                    message.error(e instanceof Error ? e.message : '恢复失败')
+                  }
                 }}
               >
                 通过恢复

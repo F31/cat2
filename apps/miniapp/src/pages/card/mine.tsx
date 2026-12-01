@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import Taro, { useDidShow, useShareAppMessage } from '@tarojs/taro'
-import { View, Text, Button, Switch } from '@tarojs/components'
+import { View, Text, Button, Switch, Canvas } from '@tarojs/components'
 import type { Card } from '@catcube/api-client'
 import { fontClass } from '../../services/font'
 import { api, uploadMedia } from '../../services/request'
@@ -10,6 +10,7 @@ import FormField from '../../components/FormField'
 import TagPicker from '../../components/TagPicker'
 import Uploader from '../../components/Uploader'
 import StateView from '../../components/StateView'
+import { useShareCover } from '../../hooks/useShareCover'
 
 interface Visibility {
   realname: boolean
@@ -26,6 +27,7 @@ export default function MyPersonCard() {
   const [avatar, setAvatar] = useState('')
   const [avatarBusy, setAvatarBusy] = useState(false)
   const avatarURL = useMediaURL(avatar)
+  const shareCover = useShareCover('cardShareCover', avatarURL, card?.name || '猫平方名片')
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [region, setRegion] = useState('')
@@ -92,7 +94,7 @@ export default function MyPersonCard() {
   useShareAppMessage(() => ({
     title: `${card?.name || '我的'} · 猫平方名片`,
     path: `/pages/card/index?ref=${encodeURIComponent(`user:${card?.user_id ?? ''}`)}`,
-    imageUrl: avatarURL || DEFAULT_AVATAR,
+    imageUrl: shareCover || avatarURL || DEFAULT_AVATAR,
   }))
 
   const chooseWechatAvatar = async (e: { detail?: { avatarUrl?: string } }) => {
@@ -161,6 +163,7 @@ export default function MyPersonCard() {
 
   return (
     <View className={`card-mine ${fontClass()}`}>
+      <Canvas canvasId="cardShareCover" style={{ position: 'fixed', left: '-2000px', top: 0, width: '500px', height: '400px' }} />
       <View className="card-mine__head">
         <Text className="card-mine__title">我的名片 · 个人</Text>
         <Text className="card-mine__badge">个人身份</Text>

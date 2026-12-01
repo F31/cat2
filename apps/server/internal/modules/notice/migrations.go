@@ -38,6 +38,12 @@ UPDATE ntc_template
        channels='["inapp","subscribe"]'::jsonb
  WHERE event_code='msg.MessageSent.v1' AND receiver_rule='payload.sender_id';
 
+-- 关注动态通知补充发布者名称。
+UPDATE ntc_template
+   SET content_tpl='{author_name} 发布了新内容「{title}」。'
+ WHERE event_code='social.FolloweePublished.v1'
+   AND content_tpl='「{title}」刚刚发布。';
+
 CREATE TABLE IF NOT EXISTS ntc_subscribe_quota (
 	user_id bigint NOT NULL,
 	template_code varchar(64) NOT NULL,

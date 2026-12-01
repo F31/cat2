@@ -220,6 +220,10 @@ func (s *Service) HandleContentPublished(ctx context.Context, e eventbus.Event) 
 		return err
 	}
 	brief, _ := json.Marshal(map[string]any{"author_id": p.OwnerRef.ID, "item_id": p.ItemID, "title": p.Title})
+	authorName, _ := s.backfill(ctx, domain.Ref{Type: "user", ID: p.OwnerRef.ID})
+	if authorName == "" {
+		authorName = "你关注的人"
+	}
 	for _, fid := range followers {
 		if fid == p.OwnerRef.ID {
 			continue
@@ -230,7 +234,7 @@ func (s *Service) HandleContentPublished(ctx context.Context, e eventbus.Event) 
 			return err
 		}
 		_ = s.emit(ctx, contract.NewFolloweePublished(ids.New().String(), contract.FolloweePublishedPayload{
-			UserID: fid, AuthorID: p.OwnerRef.ID, ItemID: p.ItemID, Kind: p.Kind, Title: p.Title,
+			UserID: fid, AuthorID: p.OwnerRef.ID, ItemID: p.ItemID, Kind: p.Kind, Title: p.Title, AuthorName: authorName,
 		}))
 	}
 	return nil
