@@ -58,6 +58,9 @@ func (s *Service) Follow(ctx context.Context, followerID int64, target string) e
 	if err != nil {
 		return err
 	}
+	if ref.Type != "user" && ref.Type != "org" {
+		return domain.ErrInvalidTarget
+	}
 	if ref.Type == "user" && ref.ID == followerID {
 		return errors.New("social: 不能关注自己")
 	}
@@ -176,7 +179,7 @@ func (s *Service) Favorite(ctx context.Context, userID int64, target string) err
 		return err
 	}
 	kind, ok := domain.KindOf(ref.Type)
-	if !ok {
+	if !ok || kind == domain.KindPerson || kind == domain.KindCompany {
 		return domain.ErrKindRequired
 	}
 	return s.pool.InTx(ctx, func(tx db.Tx) error {

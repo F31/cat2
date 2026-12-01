@@ -267,9 +267,14 @@ export default function ContentDetail() {
 
   const toggleFollow = async () => {
     if (!detail) return
+    const owner = detail.owner
+    if (!owner?.user_id) {
+      Taro.showToast({ title: '无法识别发布者', icon: 'none' })
+      return
+    }
     try {
       await ensureLogin()
-      const target = detail.owner?.user_id ? `user:${detail.owner.user_id}` : ref
+      const target = `${owner.identity_type === 2 ? 'org' : 'user'}:${owner.user_id}`
       if (detail.following) {
         await api.unfollow(target)
         setJustFollowed(false)

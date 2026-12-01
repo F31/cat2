@@ -9,8 +9,6 @@ import StateView from '../../components/StateView'
 
 const TABS: { label: string; value: string }[] = [
   { label: '全部', value: '' },
-  { label: '人', value: 'person' },
-  { label: '企业', value: 'company' },
   { label: '项目', value: 'project' },
   { label: '产品', value: 'product' },
   { label: '会议', value: 'meeting' },
@@ -18,8 +16,6 @@ const TABS: { label: string; value: string }[] = [
 ]
 
 const KIND_LABEL: Record<string, string> = {
-  person: '人',
-  company: '企业',
   project: '项目',
   product: '产品',
   meeting: '会议',

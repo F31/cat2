@@ -32,4 +32,28 @@ CREATE TABLE IF NOT EXISTS soc_follow_unread (
 	last_follower_brief jsonb,
 	updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- 语义收敛：关注只针对个人/企业；收藏只针对项目/产品/会议/活动。
+-- 老版本误把内容放进关注，迁移为收藏；误把个人/企业放进收藏，迁移为关注。
+INSERT INTO soc_favorite (id, user_id, target_ref, target_type, target_id, kind, created_at)
+SELECT f.id, f.follower_id, f.followee_ref, f.followee_type, f.followee_id,
+       CASE f.followee_type
+         WHEN 'content.project' THEN 'project'
+         WHEN 'content.product' THEN 'product'
+         WHEN 'content.meeting' THEN 'meeting'
+         WHEN 'content.event' THEN 'event'
+         ELSE 'project'
+       END,
+       f.created_at
+  FROM soc_follow f
+ WHERE f.followee_type LIKE 'content.%'
+ON CONFLICT (user_id, target_type, target_id) DO NOTHING;
+DELETE FROM soc_follow WHERE followee_type LIKE 'content.%';
+
+INSERT INTO soc_follow (id, follower_id, followee_ref, followee_type, followee_id, created_at)
+SELECT f.id, f.user_id, f.target_ref, f.target_type, f.target_id, f.created_at
+  FROM soc_favorite f
+ WHERE f.target_type IN ('user', 'org')
+ON CONFLICT (follower_id, followee_type, followee_id) DO NOTHING;
+DELETE FROM soc_favorite WHERE target_type IN ('user', 'org');
 `

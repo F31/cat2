@@ -12,13 +12,9 @@ type TabKey = 'following' | 'followers'
 const GROUPS: Array<{ label: string; types: string[] }> = [
   { label: '个人', types: ['user'] },
   { label: '企业 / 机构', types: ['org'] },
-  { label: '项目', types: ['content.project'] },
-  { label: '产品', types: ['content.product'] },
-  { label: '活动', types: ['content.event'] },
-  { label: '会议', types: ['content.meeting'] },
 ]
 
-// 关注与粉丝：两个 Tab；关注列表按个人/企业/项目/产品等分类展示。
+// 关注与粉丝：关注仅针对个人/企业；内容请使用收藏。
 export default function Follows() {
   const [tab, setTab] = useState<TabKey>('following')
   const [items, setItems] = useState<FollowItem[]>([])

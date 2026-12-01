@@ -29,8 +29,6 @@ export default function CardShow() {
   const [following, setFollowing] = useState(false)
   const [followBusy, setFollowBusy] = useState(false)
   const [messageBusy, setMessageBusy] = useState(false)
-  const [favorited, setFavorited] = useState(false)
-  const [favoriteBusy, setFavoriteBusy] = useState(false)
   const [works, setWorks] = useState<Array<{ id: string; kind: string; title: string }>>([])
   const avatarURL = useMediaURL(card?.avatar_file_id || '')
   const shareCover = useShareCover('cardShowShareCover', avatarURL, card?.name || '猫平方名片')
@@ -45,25 +43,6 @@ export default function CardShow() {
       void Taro.hideShareMenu().catch(() => undefined)
     }
   }, [loggedIn])
-
-  useEffect(() => {
-    if (!card?.user_id || !loggedIn || isOwner) {
-      setFavorited(false)
-      return
-    }
-    let alive = true
-    const kind = card.identity_type === 2 ? 'company' : 'person'
-    const targetType = card.identity_type === 2 ? 'org' : 'user'
-    void api
-      .favorites(kind)
-      .then((res) => {
-        if (alive) setFavorited((res.items ?? []).some((it) => it.target.type === targetType && it.target.id === card.user_id))
-      })
-      .catch(() => undefined)
-    return () => {
-      alive = false
-    }
-  }, [card?.user_id, card?.identity_type, isOwner, loggedIn])
 
   const resolveNames = async (dimension: string, codes: string[] | undefined) => {
     if (!codes || codes.length === 0) return
@@ -189,31 +168,6 @@ export default function CardShow() {
       }
     } finally {
       setMessageBusy(false)
-    }
-  }
-
-  const toggleFavorite = async () => {
-    if (!loggedIn) {
-      void Taro.navigateTo({ url: '/pages/auth/enter' })
-      return
-    }
-    if (!card?.user_id || favoriteBusy) return
-    setFavoriteBusy(true)
-    const target = card.identity_type === 2 ? `org:${card.user_id}` : `user:${card.user_id}`
-    try {
-      if (favorited) {
-        await api.unfavorite(target)
-        setFavorited(false)
-        Taro.showToast({ title: '已取消收藏', icon: 'none' })
-      } else {
-        await api.favorite(target)
-        setFavorited(true)
-        Taro.showToast({ title: '已收藏', icon: 'success' })
-      }
-    } catch {
-      Taro.showToast({ title: '操作失败，请重试', icon: 'none' })
-    } finally {
-      setFavoriteBusy(false)
     }
   }
 
@@ -419,9 +373,6 @@ export default function CardShow() {
                     </Button>
                     <Button className="btn-secondary" loading={messageBusy} onClick={() => void openChat()}>
                       发消息
-                    </Button>
-                    <Button className="btn-secondary" loading={favoriteBusy} onClick={() => void toggleFavorite()}>
-                      {favorited ? '已收藏' : '收藏'}
                     </Button>
                   </>
                 ) : null}
