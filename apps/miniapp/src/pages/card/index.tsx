@@ -121,7 +121,7 @@ export default function CardShow() {
     setFollowBusy(true)
     try {
       await ensureLogin()
-      const target = `user:${card.user_id}`
+      const target = card.identity_type === 2 ? `org:${card.user_id}` : `user:${card.user_id}`
       if (following) {
         await api.unfollow(target)
         setFollowing(false)

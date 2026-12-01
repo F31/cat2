@@ -3743,3 +3743,11 @@ page {
 .search-filters .form-field {
   margin: 0;
 }
+/* 消息列表：长标题/预览截断，时间列固定，避免溢出重叠 */
+.session-item__main { flex: 1 1 0; min-width: 0; overflow: hidden; }
+.session-item__title { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-item__sub,
+.session-item__preview { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-item__meta { flex: 0 0 auto; margin-left: 16px; }
+.notice-card__title,
+.notice-card__body { word-break: break-word; overflow-wrap: anywhere; }

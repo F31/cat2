@@ -628,6 +628,41 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
         )}
           </>
         ) : null}
+        {focusedKind !== 0 ? (
+          <>
+            <View className="detail-block">
+              <Text className="detail-block__title">企业 / 机构审核</Text>
+              <Text className="detail-block__body">
+                已认证企业/机构的管理员，可在此核验归属于本组织的个人用户。
+              </Text>
+            </View>
+            <Button className="btn-secondary" loading={managedLoading} onClick={() => void loadPending()}>
+              查看待核验（{pending.length}）
+            </Button>
+            {pending.length === 0 ? (
+              <Text className="detail-block__body">暂无待核验</Text>
+            ) : (
+              pending.map((a) => (
+                <View key={`focus-v-${String(a.id)}`} className="detail-block">
+                  <Text className="detail-block__title">
+                    {a.user_name || `用户 ${a.user_id}`} → {a.org_name || `组织 ${a.org_id}`}
+                  </Text>
+                  <Text className="detail-block__body">
+                    职务：{a.role || '未填写'} · 材料 {a.proof_file_ids?.length ?? 0} 份
+                  </Text>
+                  <View className="detail-actions" style={{ marginTop: '16px' }}>
+                    <Button size="mini" className="btn-primary" onClick={() => void verifyAff(String(a.id), true)}>
+                      审核通过
+                    </Button>
+                    <Button size="mini" className="btn-secondary" onClick={() => void verifyAff(String(a.id), false)}>
+                      拒绝
+                    </Button>
+                  </View>
+                </View>
+              ))
+            )}
+          </>
+        ) : null}
       </StateView>
     </View>
   )

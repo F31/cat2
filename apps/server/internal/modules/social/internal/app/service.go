@@ -144,6 +144,22 @@ func (s *Service) Followers(ctx context.Context, userID int64) ([]contract.Follo
 	if err != nil {
 		return nil, err
 	}
+	// 企业/机构名片以 org:<userID> 被关注；合并两类粉丝，兼容个人名片与组织名片。
+	orgIDs, err := s.repo.FollowersOf(ctx, domain.Ref{Type: "org", ID: userID})
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[int64]bool, len(ids_)+len(orgIDs))
+	ids_ = append(ids_, orgIDs...)
+	unique := ids_[:0]
+	for _, id := range ids_ {
+		if id == 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		unique = append(unique, id)
+	}
+	ids_ = unique
 	out := make([]contract.FollowItem, 0, len(ids_))
 	for _, fid := range ids_ {
 		ref := domain.Ref{Type: "user", ID: fid}

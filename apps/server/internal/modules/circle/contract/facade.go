@@ -153,6 +153,7 @@ type CreateInput struct {
 	DurationDays  int
 	OrgID         int64
 	SourceRef     string // 活动/会议自动建圈来源（content.<kind>:<id>）
+	Auto          bool   // 内容自动建圈：普通用户按 30 天临时圈处理
 }
 
 // DemandInput 发布需求入参。

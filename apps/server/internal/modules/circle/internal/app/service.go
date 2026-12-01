@@ -119,7 +119,10 @@ func (s *Service) Create(ctx context.Context, userID int64, in contract.CreateIn
 	}
 	// 普通用户仅支持 30 天内临时圈；VIP 可建常设圈、更长周期并获得更多建圈额度。
 	member := s.hasCap(ctx, userID, "member.active")
-	if !member && (in.Type != 2 || in.DurationDays > 30) {
+	if in.Auto && !member {
+		in.Type, in.DurationDays = contract.TypeTemporary, 30
+	}
+	if !member && !in.Auto && (in.Type != 2 || in.DurationDays > 30) {
 		return contract.CircleBrief{}, domain.ErrMemberOnly
 	}
 	dailyLimit, ownedLimit := 1, 3
@@ -130,14 +133,14 @@ func (s *Service) Create(ctx context.Context, userID int64, in contract.CreateIn
 	if err != nil {
 		return contract.CircleBrief{}, err
 	}
-	if n >= dailyLimit {
+	if !in.Auto && n >= dailyLimit {
 		return contract.CircleBrief{}, domain.ErrCircleLimit
 	}
 	owned, err := s.repo.CountOwned(ctx, userID)
 	if err != nil {
 		return contract.CircleBrief{}, err
 	}
-	if owned >= ownedLimit {
+	if !in.Auto && owned >= ownedLimit {
 		return contract.CircleBrief{}, domain.ErrCircleLimit
 	}
 	c := infra.Circle{
@@ -180,7 +183,7 @@ func (s *Service) CreateFromContent(ctx context.Context, userID, itemID int64) (
 	if it.Kind != contentcontract.KindEvent && it.Kind != contentcontract.KindMeeting {
 		return contract.CircleBrief{}, domain.ErrInvalidInput
 	}
-	if it.Status != contentcontract.StatusPublished {
+	if it.Status != contentcontract.StatusPublished && it.Status != contentcontract.StatusReviewing {
 		return contract.CircleBrief{}, domain.ErrNotFound
 	}
 	sourceRef := "content." + it.Kind + ":" + itoa64(itemID)
@@ -199,7 +202,7 @@ func (s *Service) CreateFromContent(ctx context.Context, userID, itemID int64) (
 	}
 	cb, err := s.Create(ctx, userID, contract.CreateInput{
 		Name: name, Intro: intro, CoverFileID: it.CoverFileID, RegionCode: it.RegionCode,
-		IndustryCodes: it.TagSet.Industry, Type: contract.TypePermanent, SourceRef: sourceRef,
+		IndustryCodes: it.TagSet.Industry, Type: contract.TypePermanent, SourceRef: sourceRef, Auto: true,
 	})
 	if err != nil {
 		// 并发下唯一索引冲突：回查已建圈子。
