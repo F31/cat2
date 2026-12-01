@@ -201,7 +201,11 @@ export default function CardShow() {
   const name = card?.name || '未命名'
   const tags = [...(card?.industry_codes ?? [])]
   const regionName = card?.region_code ? names[card.region_code] ?? card.region_code : ''
-  const heroPhone = isOwner ? myPhone : revealed || card?.contact_phone || ''
+  const heroPhone = card?.identity_type === 1
+    ? isOwner
+      ? myPhone
+      : revealed || card?.contact_phone || ''
+    : ''
 
   return (
     <View className={`page ${fontClass()}`}>
@@ -349,20 +353,22 @@ export default function CardShow() {
               </View>
             ) : null}
 
-            <View className="detail-block">
-              <Text className="detail-block__title">联系方式</Text>
-              {isOwner ? (
-                <Text className="detail-block__body">{myPhone || '尚未配置手机号'}</Text>
-              ) : revealed || card.contact_phone ? (
-                <Text className="detail-block__body">{revealed || card.contact_phone}</Text>
-              ) : card.has_contact ? (
-                <Button className="btn-secondary" loading={contactBusy} onClick={() => void revealContact()}>
-                  查看手机号（会员权益）
-                </Button>
-              ) : (
-                <Text className="detail-block__body">对方暂未公开联系方式</Text>
-              )}
-            </View>
+            {card.identity_type === 1 ? (
+              <View className="detail-block">
+                <Text className="detail-block__title">联系方式</Text>
+                {isOwner ? (
+                  <Text className="detail-block__body">{myPhone || '尚未配置手机号'}</Text>
+                ) : revealed || card.contact_phone ? (
+                  <Text className="detail-block__body">{revealed || card.contact_phone}</Text>
+                ) : card.has_contact ? (
+                  <Button className="btn-secondary" loading={contactBusy} onClick={() => void revealContact()}>
+                    查看手机号（会员权益）
+                  </Button>
+                ) : (
+                  <Text className="detail-block__body">对方暂未公开联系方式</Text>
+                )}
+              </View>
+            ) : null}
 
             {loggedIn ? (
               <View className="detail-actions">

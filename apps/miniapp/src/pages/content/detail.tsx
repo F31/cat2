@@ -710,17 +710,11 @@ export default function ContentDetail() {
       />
 
       <View className="detail-actions">
-        <Button className="btn-secondary" onClick={() => void toggleFollow()}>
-          {detail.following ? '已关注' : '关注Ta'}
-        </Button>
         {detail.content ? (
-          <Button className="btn-secondary" loading={favoriteBusy} onClick={() => void toggleFavorite()}>
+          <Button className="btn-primary" loading={favoriteBusy} onClick={() => void toggleFavorite()}>
             {favorited ? '已收藏' : '收藏'}
           </Button>
         ) : null}
-        <Button className="btn-primary" onClick={() => void revealContact()}>
-          联系Ta（会员）
-        </Button>
       </View>
 
       {contactOpen ? (
