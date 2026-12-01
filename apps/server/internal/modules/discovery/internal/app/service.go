@@ -500,7 +500,19 @@ func (s *Service) Recommended(ctx context.Context, userID int64, limit int) ([]c
 		}
 		return docsToCards(docs), nil
 	}
-	return s.mixedFeed(ctx, userID, limit, 0)
+	// 首页「为你推荐」只返回已有匹配分的候选，按 score DESC 稳定排序；
+	// 内容/公开信息放在「最新发布」，避免 0 分卡片混入推荐。
+	rows, err := s.repo.ListCandidatesFiltered(ctx, userID, "", limit, 0)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contract.Card, 0, len(rows))
+	for _, r := range rows {
+		if r.Score > 0 {
+			out = append(out, cardOfCandidate(r))
+		}
+	}
+	return out, nil
 }
 
 // Feed 匹配卡片流（offset 用于换一批）。

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import Taro from '@tarojs/taro'
 import { View, Text, Input, Button } from '@tarojs/components'
 import { api } from '../../services/request'
+import TagPicker from '../../components/TagPicker'
 import type { ChannelCommission, ChannelLink, ChannelOperator, ChannelOverview } from '@catcube/api-client'
 
 const STATUS_LABEL: Record<number, string> = { 0: '申请中', 1: '已开通', 2: '已停用' }
@@ -112,7 +113,14 @@ export default function ChannelCenter() {
       {showApplyForm ? (
         <View className="support-chat">
           <Text className="ai-entry__hint">{operator?.status === 2 ? '已停用，可重新申请：' : '入驻申请：'}</Text>
-          <Input className="search-row__input" value={region} placeholder="区域代码（如 310000）" onInput={(e) => setRegion(e.detail.value)} />
+          <TagPicker
+            label="所在区域"
+            required
+            dimension="region"
+            multiple={false}
+            value={region ? [region] : []}
+            onChange={(v) => setRegion(v[0] ?? '')}
+          />
           <Input className="search-row__input" value={name} placeholder="运营商名称" onInput={(e) => setName(e.detail.value)} />
           <Button className="btn-secondary" size="mini" disabled={applying} onClick={() => void apply()}>
             {applying ? '提交中…' : '提交申请'}
