@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useState } from 'react'
 import { View, Text, Input, Textarea } from '@tarojs/components'
 
 export interface FormFieldProps {
@@ -29,8 +30,10 @@ export default function FormField({
   onCursor,
   labelExtra,
 }: FormFieldProps) {
+  const [cursor, setCursor] = useState<number | undefined>(undefined)
   const handleInput = (detail: { value: string; cursor?: number }) => {
     onChange(detail.value)
+    if (typeof detail.cursor === 'number') setCursor(detail.cursor)
     if (onCursor) onCursor(typeof detail.cursor === 'number' ? detail.cursor : detail.value.length)
   }
 
@@ -47,6 +50,7 @@ export default function FormField({
         <Textarea
           className={readOnly ? 'form-field__input form-field__input--area form-field__input--readonly' : 'form-field__input form-field__input--area'}
           value={value}
+          cursor={cursor}
           maxlength={maxLength}
           disabled={readOnly}
           placeholder={placeholder ?? `请输入${label}`}
@@ -56,6 +60,7 @@ export default function FormField({
         <Input
           className={readOnly ? 'form-field__input form-field__input--readonly' : 'form-field__input'}
           value={value}
+          cursor={cursor}
           disabled={readOnly}
           placeholder={placeholder ?? `请输入${label}`}
           onInput={(e) => handleInput(e.detail)}

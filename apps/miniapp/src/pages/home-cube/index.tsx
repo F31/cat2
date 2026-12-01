@@ -24,6 +24,36 @@ export default function CubeTab() {
   const [myId, setMyId] = useState('')
   const [inviteOpen, setInviteOpen] = useState(false)
 
+  const goCreate = async () => {
+    try {
+      await ensureLogin()
+      const [me, certs] = await Promise.all([api.me(), api.myCerts().catch(() => ({ items: [] }))])
+      if (me.realname_status === 1) {
+        void Taro.navigateTo({ url: '/pages/cube/create' })
+        return
+      }
+      const cert = (certs.items ?? []).find((c) => c.cert_type === 1)
+      if (cert?.status === 0) {
+        await Taro.showModal({
+          title: '实名审核中',
+          content: '你的实名认证正在审核中，审核通过后即可创建猫立方。请耐心等待。',
+          showCancel: false,
+          confirmText: '知道了',
+        })
+        return
+      }
+      const r = await Taro.showModal({
+        title: '请先完成实名认证',
+        content: '创建猫立方需要先完成实名认证。认证通过后即可创建猫立方并邀请猫蜜。',
+        confirmText: '去认证',
+        cancelText: '稍后',
+      })
+      if (r.confirm) void Taro.navigateTo({ url: '/pages/verify/index' })
+    } catch {
+      Taro.showToast({ title: '请先登录后创建猫立方', icon: 'none' })
+    }
+  }
+
   const load = async () => {
     setLoading(true)
     setError(false)
@@ -96,7 +126,7 @@ export default function CubeTab() {
 
   return (
     <>
-      <NavBar title="猫立方" actions={[{ label: '＋ 创建', onClick: () => Taro.navigateTo({ url: '/pages/cube/create' }) }]} />
+      <NavBar title="猫立方" actions={[{ label: '＋ 创建', onClick: () => void goCreate() }]} />
       <View className={`page cube-page ${fontClass()}`}>
         {cubes.length === 0 ? (
           <StateView loading={loading} error={error} onRetry={() => void load()}>
@@ -107,7 +137,7 @@ export default function CubeTab() {
                 猫立方是产业协作的私密空间：重点合作研究、项目承接、客户报备、集体沟通都在这里完成。
               </Text>
               <View className="cube-empty__actions">
-                <Button className="btn-primary cube-empty__action" onClick={() => Taro.navigateTo({ url: '/pages/cube/create' })}>
+                <Button className="btn-primary cube-empty__action" onClick={() => void goCreate()}>
                   创建猫立方
                 </Button>
                 <Button className="btn-secondary cube-empty__action" onClick={() => setInviteOpen(true)}>
@@ -168,7 +198,7 @@ export default function CubeTab() {
 
             <View className="cube-actions">
               {tab === 'created' ? (
-                <Button className="btn-primary cube-actions__btn" onClick={() => Taro.navigateTo({ url: '/pages/cube/create' })}>
+                <Button className="btn-primary cube-actions__btn" onClick={() => void goCreate()}>
                   创建新猫立方
                 </Button>
               ) : null}
