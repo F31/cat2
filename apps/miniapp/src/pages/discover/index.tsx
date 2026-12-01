@@ -146,7 +146,7 @@ export default function Square() {
             <View className="section-title">为你推荐</View>
             <View className="card-list">
               {recommended.map((c) => (
-                <ContentCard key={`rec-${c.ref}`} card={c} showScore onClick={openCard} />
+                <ContentCard key={`rec-${c.ref}`} card={c} showScore={Boolean(getToken())} onClick={openCard} />
               ))}
             </View>
           </>
