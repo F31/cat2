@@ -6,8 +6,10 @@ import type { Cube, CubeQuota } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { consumeAuthBack } from '../../utils/authBack'
+import { getToken } from '../../utils/token'
 import StateView from '../../components/StateView'
 import NavBar from '../../components/NavBar'
+import LoginGate from '../../components/LoginGate'
 import { useAuthGate } from '../../hooks/useAuthGate'
 
 // 猫立方 Tab：空态（创建/输入邀请码）或立方列表；点开进入详情。
@@ -76,6 +78,7 @@ export default function CubeTab() {
 
   useDidShow(() => {
     consumeAuthBack()
+    if (!getToken()) return
     void load()
   })
 
@@ -117,11 +120,7 @@ export default function CubeTab() {
   const visible = tab === 'created' ? cubes.filter((c) => c.leader_id === myId) : cubes
 
   if (!authed) {
-    return (
-      <View className={`page ${fontClass()}`}>
-        <StateView loading />
-      </View>
-    )
+    return <LoginGate title="猫立方" description="登录后可创建或加入猫立方，与猫蜜协作推进项目。" />
   }
 
   return (

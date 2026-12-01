@@ -6,8 +6,10 @@ import type { Card, Completion, Member, Me } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { consumeAuthBack } from '../../utils/authBack'
+import { getToken } from '../../utils/token'
 import StateView from '../../components/StateView'
 import NavBar from '../../components/NavBar'
+import LoginGate from '../../components/LoginGate'
 import { useRegionName } from '../../hooks/useRegionName'
 import { useMediaURL } from '../../hooks/useMediaURL'
 import { useShareCover } from '../../hooks/useShareCover'
@@ -116,6 +118,7 @@ export default function Mine() {
 
   useDidShow(() => {
     consumeAuthBack()
+    if (!getToken()) return
     void load()
     void Taro.showShareMenu({ withShareTicket: true }).catch(() => undefined)
   })
@@ -134,11 +137,7 @@ export default function Mine() {
 
 
   if (!authed) {
-    return (
-      <View className={`page ${fontClass()}`}>
-        <StateView loading />
-      </View>
-    )
+    return <LoginGate title="我的" description="登录后管理名片、会员、收藏、发布与认证。" />
   }
 
   return (

@@ -468,6 +468,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
             <FormField label="身份证号" required value={idNo} onChange={setIdNo} />
             <Uploader
               label="身份证正反面（人像面 + 国徽面）"
+              required
               max={2}
               value={idFiles}
               onChange={setIdFiles}

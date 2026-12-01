@@ -6,10 +6,12 @@ import type { Session } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { consumeAuthBack } from '../../utils/authBack'
+import { getToken } from '../../utils/token'
 import CursorList from '../../components/CursorList'
 import StateView from '../../components/StateView'
 import SubscribeAsk from '../../components/SubscribeAsk'
 import NavBar from '../../components/NavBar'
+import LoginGate from '../../components/LoginGate'
 import { askSubscribe } from '../../services/subscribe'
 import { useAuthGate } from '../../hooks/useAuthGate'
 
@@ -64,6 +66,7 @@ export default function Messages() {
 
   useDidShow(() => {
     consumeAuthBack()
+    if (!getToken()) return
     setRefreshKey((k) => k + 1)
     void ensureLogin()
       .then(() => api.listNotices(false, 1))
@@ -85,11 +88,7 @@ export default function Messages() {
   }
 
   if (!authed) {
-    return (
-      <View className={`page ${fontClass()}`}>
-        <StateView loading />
-      </View>
-    )
+    return <LoginGate title="消息" description="登录后查看系统通知、单聊与群聊消息。" />
   }
 
   return (

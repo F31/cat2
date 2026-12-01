@@ -2,7 +2,7 @@ import { fontClass } from '../../services/font'
 import { useEffect, useState } from 'react'
 import Taro, { useRouter, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button, Image, Canvas } from '@tarojs/components'
-import type { Card } from '@catcube/api-client'
+import { ApiError, type Card } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import StateView from '../../components/StateView'
@@ -28,6 +28,7 @@ export default function CardShow() {
   const [contactBusy, setContactBusy] = useState(false)
   const [following, setFollowing] = useState(false)
   const [followBusy, setFollowBusy] = useState(false)
+  const [messageBusy, setMessageBusy] = useState(false)
   const [works, setWorks] = useState<Array<{ id: string; kind: string; title: string }>>([])
   const avatarURL = useMediaURL(card?.avatar_file_id || '')
   const shareCover = useShareCover('cardShowShareCover', avatarURL, card?.name || '猫平方名片')
@@ -135,6 +136,38 @@ export default function CardShow() {
       Taro.showToast({ title: '操作失败，请重试', icon: 'none' })
     } finally {
       setFollowBusy(false)
+    }
+  }
+
+  const openChat = async () => {
+    if (!loggedIn) {
+      void Taro.navigateTo({ url: '/pages/auth/enter' })
+      return
+    }
+    if (!card?.user_id || messageBusy) return
+    setMessageBusy(true)
+    try {
+      await ensureLogin()
+      // 企业/机构名片也联系其账号主体：单聊目标统一为 user:<user_id>。
+      const res = await api.ensureSession(`user:${card.user_id}`)
+      Taro.navigateTo({
+        url: `/pages/msg/chat?session=${encodeURIComponent(res.session.id)}&peer=${encodeURIComponent(card.name || '会话')}`,
+      })
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 70004) {
+        Taro.showModal({
+          title: '发消息需要会员权益',
+          content: '开通 VIP 后可向个人/企业账号发送消息。',
+          confirmText: '去开通',
+          success: (r) => {
+            if (r.confirm) void Taro.navigateTo({ url: '/pages/member/open' })
+          },
+        })
+      } else {
+        Taro.showToast({ title: '发起会话失败，请稍后重试', icon: 'none' })
+      }
+    } finally {
+      setMessageBusy(false)
     }
   }
 
@@ -334,9 +367,14 @@ export default function CardShow() {
             {loggedIn ? (
               <View className="detail-actions">
                 {!isOwner ? (
-                  <Button className="btn-secondary" loading={followBusy} onClick={() => void toggleFollow()}>
-                    {following ? '取消关注' : '关注'}
-                  </Button>
+                  <>
+                    <Button className="btn-secondary" loading={followBusy} onClick={() => void toggleFollow()}>
+                      {following ? '取消关注' : '关注'}
+                    </Button>
+                    <Button className="btn-secondary" loading={messageBusy} onClick={() => void openChat()}>
+                      发消息
+                    </Button>
+                  </>
                 ) : null}
                 <Button className="btn-primary" openType="share">
                   分享名片

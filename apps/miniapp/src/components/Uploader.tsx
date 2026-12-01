@@ -9,6 +9,7 @@ export interface UploaderProps {
   label: string
   value: string[]
   max?: number
+  required?: boolean
   onChange: (fileIds: string[]) => void
 }
 
@@ -22,7 +23,7 @@ function contentTypeOf(path: string): string | null {
 }
 
 // 图片上传：申请预签名 → 上传 → 回填 file_id（JPG/PNG，大小上限由后台配置），并以缩略图预览。
-export default function Uploader({ label, value, max = 1, onChange }: UploaderProps) {
+export default function Uploader({ label, value, max = 1, required, onChange }: UploaderProps) {
   const [busy, setBusy] = useState(false)
   const [urls, setUrls] = useState<Record<string, string>>({})
   const [maxSize, setMaxSize] = useState(DEFAULT_MAX_SIZE)
@@ -109,7 +110,12 @@ export default function Uploader({ label, value, max = 1, onChange }: UploaderPr
 
   return (
     <View className="form-field">
-      <Text className="form-field__label">{label}</Text>
+      <View className="form-field__head">
+        <Text className="form-field__label">
+          {label}
+          {required ? <Text className="form-field__req">*</Text> : null}
+        </Text>
+      </View>
       <View className="uploader">
         {value.map((id) => (
           <View key={id} className="uploader__item">
