@@ -31,11 +31,8 @@ export default function CircleChannel({ refreshKey = 0 }: { refreshKey?: number 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [discoverErr, setDiscoverErr] = useState(false)
-  const [, setAuthTick] = useState(0)
-
-  // 登录后回到圈子 Tab 时强制重算登录态，避免沿用首次挂载时的游客视图。
-  useDidShow(() => setAuthTick((v) => v + 1))
   const [mineErr, setMineErr] = useState(false)
+  const [, setAuthTick] = useState(0)
 
   const loadMine = useCallback(async () => {
     const res = await api.listCircles()
@@ -49,6 +46,8 @@ export default function CircleChannel({ refreshKey = 0 }: { refreshKey?: number 
 
   const load = useCallback(async () => {
     if (!getToken()) {
+      setCircles([])
+      setDiscover([])
       setLoading(false)
       return
     }
@@ -72,8 +71,14 @@ export default function CircleChannel({ refreshKey = 0 }: { refreshKey?: number 
     setLoading(false)
   }, [loadDiscover, loadMine])
 
-  useEffect(() => {
+  // 每次回到圈子 Tab 都重新拉取，确保新建/解散/退出后的状态立即刷新。
+  useDidShow(() => {
+    setAuthTick((v) => v + 1)
     void load()
+  })
+
+  useEffect(() => {
+    if (refreshKey > 0) void load()
   }, [load, refreshKey])
 
   useEffect(() => {
