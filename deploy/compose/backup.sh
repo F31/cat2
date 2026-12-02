@@ -8,7 +8,7 @@ PGUSER="${PGUSER:-catcube}"
 PGPORT="${PGPORT:-5432}"
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 WAL_DIR="${WAL_DIR:-/wal-archive}"
-RETAIN_DAYS="${RETAIN_DAYS:-14}"
+RETAIN_DAYS="${RETAIN_DAYS:-3}" # 保留 3 天：WAL 约 3.4G/天，14 天会吃掉 55G 磁盘
 INTERVAL_SECONDS="${INTERVAL_SECONDS:-86400}" # 每日
 
 export PGPASSWORD="${PGPASSWORD:-catcube}"

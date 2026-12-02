@@ -221,7 +221,7 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD}
       BACKUP_DIR: /backups
       WAL_DIR: /wal-archive
-      RETAIN_DAYS: ${BACKUP_RETAIN_DAYS:-14}
+      RETAIN_DAYS: ${BACKUP_RETAIN_DAYS:-3}
       INTERVAL_SECONDS: "86400"
     volumes:
       - ./backup.sh:/backup.sh:ro
