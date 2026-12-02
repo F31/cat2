@@ -236,13 +236,19 @@ func (m *Module) Migrations() string { return migrations }
 // Facade 对外契约。
 func (m *Module) Facade() contract.Facade { return m }
 
-// Upload 申请预签名直传。
+// Upload 申请受限直传凭证（表单直传，policy 内约束 content-length-range）。
+// 存储不支持表单直传时明确报错，让调用方走服务端上传——不再下发无法约束大小的 PUT 预签名地址。
 func (m *Module) Upload(ctx context.Context, mime string, sizeBytes int64, purpose string) (contract.UploadTicket, error) {
 	if !allowedMime[mime] {
 		return contract.UploadTicket{}, fmt.Errorf("media: 仅允许 JPG/JPEG/PNG")
 	}
-	if sizeBytes > m.maxSizeBytes(ctx) {
+	maxSize := m.maxSizeBytes(ctx)
+	if sizeBytes > maxSize {
 		return contract.UploadTicket{}, fmt.Errorf("media: 文件大小超出限制")
+	}
+	provider, ok := m.storage.(ports.PostPolicyProvider)
+	if !ok {
+		return contract.UploadTicket{}, fmt.Errorf("media: 当前存储不支持直传，请使用服务端上传接口")
 	}
 	id := ids.New()
 	objectKey := fmt.Sprintf("%s/%d", purpose, id)
@@ -251,11 +257,14 @@ func (m *Module) Upload(ctx context.Context, mime string, sizeBytes int64, purpo
 		 VALUES ($1,'default',$2,$3,$4,0,1,now())`, int64(id), objectKey, mime, sizeBytes); err != nil {
 		return contract.UploadTicket{}, err
 	}
-	url, err := m.storage.PresignUpload(ctx, "default", objectKey, mime, 15*time.Minute)
+	policy, err := provider.PostPolicy(ctx, "default", objectKey, mime, maxSize, 15*time.Minute)
 	if err != nil {
 		return contract.UploadTicket{}, err
 	}
-	return contract.UploadTicket{FileID: int64(id), UploadURL: url, ExpiresAt: time.Now().Add(15 * time.Minute)}, nil
+	return contract.UploadTicket{
+		FileID: int64(id), UploadURL: policy.URL, Fields: policy.Fields,
+		ExpiresAt: time.Now().Add(15 * time.Minute),
+	}, nil
 }
 
 // URL 访问地址（spec 见 specs.go：缩略图/封面走 CDN 处理参数）。

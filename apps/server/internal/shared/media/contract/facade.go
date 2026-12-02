@@ -18,11 +18,13 @@ type File struct {
 	RefCount  int    `json:"ref_count"`
 }
 
-// UploadTicket 预签名直传凭证。
+// UploadTicket 直传凭证。
+// 表单直传（POST Object）用 UploadURL + Fields；不带 Fields 时表示服务端上传或历史 PUT 直传。
 type UploadTicket struct {
-	FileID    int64     `json:"file_id,string"`
-	UploadURL string    `json:"upload_url"`
-	ExpiresAt time.Time `json:"expires_at"`
+	FileID    int64             `json:"file_id,string"`
+	UploadURL string            `json:"upload_url"`
+	Fields    map[string]string `json:"fields,omitempty"`
+	ExpiresAt time.Time         `json:"expires_at"`
 }
 
 // Facade media 对外接口。

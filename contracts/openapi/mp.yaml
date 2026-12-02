@@ -1704,7 +1704,7 @@ paths:
   /media/uploads:
     post:
       tags: [media]
-      summary: 申请预签名上传（JPG/PNG ≤5MB）
+      summary: 申请受限直传凭证（表单直传；policy 内限制大小与 key）
       operationId: createUpload
       security: [{ bearerAuth: [] }]
       parameters:
@@ -1736,6 +1736,11 @@ paths:
                           file_id: { type: string }
                           upload_url: { type: string }
                           expires_in: { type: integer }
+                          expires_at: { type: string, format: date-time }
+                          fields:
+                            type: object
+                            additionalProperties: { type: string }
+                            description: 表单直传字段（POST multipart 时随文件提交；policy 已限制 content-length-range 与 key）
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
   /media/{id}:

@@ -54,6 +54,19 @@ type ObjectStatter interface {
 	StatObject(ctx context.Context, bucket, objectKey string) (ObjectInfo, error)
 }
 
+// PostPolicy 表单直传凭证（POST Object）：字段随 multipart 表单一起提交。
+// 与预签名 PUT 的区别是 policy 里可用 content-length-range 约束大小，从存储层拦截超大对象。
+type PostPolicy struct {
+	URL    string
+	Fields map[string]string
+}
+
+// PostPolicyProvider 可选能力：生成受限的表单直传凭证（OSS/COS 支持）。
+// 不支持该能力的存储（如本地目录）应让调用方回落到服务端上传，而不是发无约束的 PUT 地址。
+type PostPolicyProvider interface {
+	PostPolicy(ctx context.Context, bucket, objectKey, mime string, maxSize int64, ttl time.Duration) (PostPolicy, error)
+}
+
 // StorageStatus 存储连接与配置摘要（后台监控用，不含密钥）。
 type StorageStatus struct {
 	Provider   string    `json:"provider"` // local/oss/cos

@@ -942,7 +942,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 申请预签名上传（JPG/PNG ≤5MB） */
+        /** 申请受限直传凭证（表单直传；policy 内限制大小与 key） */
         post: operations["createUpload"];
         delete?: never;
         options?: never;
@@ -5470,6 +5470,12 @@ export interface operations {
                             file_id?: string;
                             upload_url?: string;
                             expires_in?: number;
+                            /** Format: date-time */
+                            expires_at?: string;
+                            /** @description 表单直传字段（POST multipart 时随文件提交；policy 已限制 content-length-range 与 key） */
+                            fields?: {
+                                [key: string]: string;
+                            };
                         };
                     };
                 };

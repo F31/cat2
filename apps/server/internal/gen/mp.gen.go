@@ -2776,7 +2776,7 @@ type ServerInterface interface {
 	// UploadMedia 直接上传图片（multipart/form-data，JPG/PNG ≤5MB；未配置 OSS 时本地落库）
 	// (POST /media/upload)
 	UploadMedia(w http.ResponseWriter, r *http.Request)
-	// CreateUpload 申请预签名上传（JPG/PNG ≤5MB）
+	// CreateUpload 申请受限直传凭证（表单直传；policy 内限制大小与 key）
 	// (POST /media/uploads)
 	CreateUpload(w http.ResponseWriter, r *http.Request, params CreateUploadParams)
 	// MediaURL 取图片访问地址（短时签名 URL，小程序 <Image> 可直接加载）
