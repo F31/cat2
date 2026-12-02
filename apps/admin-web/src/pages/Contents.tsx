@@ -3,6 +3,7 @@ import { Button, Descriptions, Image, Input, Modal, Select, Space, Spin, Table, 
 import type { ColumnsType } from 'antd/es/table'
 import { adminApi, type AdminContent } from '../api/admin'
 import { useServerTable } from '../hooks/useServerTable'
+import { useOwnerBriefs } from '../hooks/useOwnerBriefs'
 
 const STATUS: Record<number, { text: string; color: string }> = {  0: { text: '审核中', color: 'orange' },
   1: { text: '展示中', color: 'green' },
@@ -128,7 +129,6 @@ export default function Contents() {
   const [previous, setPrevious] = useState<{ title?: string; summary?: string; region_code?: string; fields?: Record<string, unknown> } | null>(null)
   const [signups, setSignups] = useState<Array<{ user_id: string; nickname?: string; signed_up_at: string }>>([])
   const [detailLoading, setDetailLoading] = useState(false)
-  const [ownerMap, setOwnerMap] = useState<Record<string, { name: string; phone: string }>>({})
   const [regions, setRegions] = useState<Array<{ code: string; label: string }>>([])
   const [selected, setSelected] = useState<string[]>([])
   const [batch, setBatch] = useState<{ action: 'approve' | 'takedown' | 'delete' } | null>(null)
@@ -137,16 +137,10 @@ export default function Contents() {
   const { rows, loading, total, reload } = useServerTable<AdminContent>(async () => {
     const res = await adminApi.contents({ kind, status, trashed, page, pageSize: 20 })
     const items = res.items ?? []
-    const ids = Array.from(new Set(items.map((r) => r.owner_ref?.id).filter(Boolean) as string[]))
-    const brief = ids.length ? await adminApi.usersBrief(ids).catch(() => ({ items: [] })) : { items: [] }
-    const byId = new Map(brief.items.map((u) => [u.id, u]))
-    const entries = ids.map((id) => {
-      const u = byId.get(id)
-      return [id, u ? { name: u.real_name || u.nickname || id, phone: u.phone_masked || '未绑定' } : { name: id, phone: '—' }] as const
-    })
-    setOwnerMap(Object.fromEntries(entries))
     return { items, total: res.total ?? items.length }
   }, [kind, status, trashed, page])
+  // 归属人摘要独立拉取（不阻塞列表；旧请求 abort 后不再写状态）
+  const ownerMap = useOwnerBriefs(rows.map((r) => r.owner_ref?.id))
 
   useEffect(() => {
     void adminApi

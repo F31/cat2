@@ -4,6 +4,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { adminApi, type AdminOrder } from '../api/admin'
 import DataTable from '../components/DataTable'
 import { useServerTable } from '../hooks/useServerTable'
+import { useOwnerBriefs } from '../hooks/useOwnerBriefs'
 import { fenToYuan } from '@catcube/utils'
 
 const STATUS: Record<number, { text: string; color: string }> = {
@@ -28,22 +29,15 @@ export default function Orders() {
   const [reviewToken, setReviewToken] = useState('')
   const [selected, setSelected] = useState<string[]>([])
   const [deleteOpen, setDeleteOpen] = useState(false)
-  const [ownerInfo, setOwnerInfo] = useState<Record<string, { name: string; phone: string }>>({})
   const [page, setPage] = useState(1)
 
   const { rows, loading, total, reload } = useServerTable<AdminOrder>(async () => {
     const res = await adminApi.orders({ status, page, pageSize: 10 })
     const items = res.items ?? []
-    const ids = Array.from(new Set(items.map((o) => o.buyer_id).filter(Boolean) as string[]))
-    const brief = ids.length ? await adminApi.usersBrief(ids).catch(() => ({ items: [] })) : { items: [] }
-    const byId = new Map(brief.items.map((u) => [u.id, u]))
-    const entries = ids.map((id) => {
-      const u = byId.get(id)
-      return [id, u ? { name: u.real_name || u.nickname || id, phone: u.phone_masked || '未绑定' } : { name: id, phone: '—' }] as const
-    })
-    setOwnerInfo(Object.fromEntries(entries))
     return { items, total: res.total ?? items.length }
   }, [status, page])
+  // 归属人摘要独立拉取（不阻塞列表；旧请求 abort 后不再写状态）
+  const ownerInfo = useOwnerBriefs(rows.map((o) => o.buyer_id))
 
   const openRefund = (o: AdminOrder) => {
     setRefunding(o)
