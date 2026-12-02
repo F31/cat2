@@ -147,6 +147,11 @@ func (m *Module) CardMetasOf(ctx context.Context, itemIDs []int64) (map[int64]co
 func (m *Module) SessionsStartingSoon(ctx context.Context, within time.Duration, limit int) ([]contentcontract.SessionAttendee, error) {
 	return m.svc.SessionsStartingSoon(ctx, within, limit)
 }
+
+// Briefs 批量内容摘要（其他模块列表展示；避免直查 cnt_item）。
+func (m *Module) Briefs(ctx context.Context, ids []int64) (map[int64]contentcontract.Brief, error) {
+	return m.svc.Briefs(ctx, ids)
+}
 func (m *Module) ListByOwner(ctx context.Context, ownerID int64, kindName string) ([]contentcontract.Item, error) {
 	return m.svc.ListByOwner(ctx, ownerID, kindName)
 }

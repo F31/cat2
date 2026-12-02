@@ -28,6 +28,8 @@ import (
 
 // Repo 应用层仓储能力。
 type Repo interface {
+	// Briefs 批量内容摘要（跨模块列表展示；只读投影）。
+	Briefs(ctx context.Context, ids []int64) (map[int64]contentcontract.Brief, error)
 	// SessionsStartingSoon 窗口内开始的会议/活动 × 报名人（通知扫描；只读投影）。
 	SessionsStartingSoon(ctx context.Context, within time.Duration, limit int) ([]infra.SessionAttendee, error)
 	InsertItem(ctx context.Context, tx db.Tx, it infra.Item) error
@@ -393,6 +395,11 @@ func (s *Service) Get(ctx context.Context, viewerID, itemID int64) (contentcontr
 	out.MemberGate = hidden
 	out.UnlockReason = reason
 	return out, nil
+}
+
+// Briefs 批量取内容摘要（标题/类型/发布人），供其他模块列表展示。
+func (s *Service) Briefs(ctx context.Context, ids []int64) (map[int64]contentcontract.Brief, error) {
+	return s.repo.Briefs(ctx, ids)
 }
 
 // SessionsStartingSoon 窗口内开始的会议/活动及其报名人（通知模块扫描；只读投影）。

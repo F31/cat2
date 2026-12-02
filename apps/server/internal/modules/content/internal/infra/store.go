@@ -81,6 +81,28 @@ func (s *Store) GetItem(ctx context.Context, id int64) (Item, error) {
 	return scanItem(s.pool.QueryRow(ctx, `SELECT `+itemCols+` FROM cnt_item WHERE id=$1`, id))
 }
 
+// Briefs 批量取内容摘要（标题/类型/发布人）；供其他模块列表展示，替代跨表 JOIN。
+func (s *Store) Briefs(ctx context.Context, ids []int64) (map[int64]contract.Brief, error) {
+	out := make(map[int64]contract.Brief, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, title, kind, owner_id FROM cnt_item WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var b contract.Brief
+		if err := rows.Scan(&b.ID, &b.Title, &b.Kind, &b.OwnerID); err != nil {
+			return out, err
+		}
+		out[b.ID] = b
+	}
+	return out, rows.Err()
+}
+
 // SessionAttendee 即将开始的会议/活动 × 报名人。
 type SessionAttendee struct {
 	ItemID  int64

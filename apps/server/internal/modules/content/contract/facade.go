@@ -38,6 +38,14 @@ type CardMeta struct {
 	CoverFileID int64 `json:"cover_file_id,string,omitempty"`
 }
 
+// Brief 内容摘要（跨模块只读引用用：标题/类型/发布人）。
+type Brief struct {
+	ID      int64  `json:"id,string"`
+	Title   string `json:"title"`
+	Kind    string `json:"kind"`
+	OwnerID int64  `json:"owner_id,string"`
+}
+
 // Item 内容信封 + 类型字段。
 type Item struct {
 	ID            int64               `json:"id,string"`
@@ -125,6 +133,8 @@ type SignupUser struct {
 type Facade interface {
 	// SessionsStartingSoon 即将开始的会议/活动及其报名人（通知扫描用；避免跨模块直查 cnt_ 表）。
 	SessionsStartingSoon(ctx context.Context, within time.Duration, limit int) ([]SessionAttendee, error)
+	// Briefs 批量取内容摘要（标题/类型/发布人），供其他模块列表展示，避免直查 cnt_item。
+	Briefs(ctx context.Context, ids []int64) (map[int64]Brief, error)
 	Publish(ctx context.Context, userID int64, in PublishInput) (Item, error)
 	// Update 本人修改内容（审核中/展示中）；已展示的修改会回到审核中。
 	Update(ctx context.Context, userID, itemID int64, in PublishInput) (Item, error)
