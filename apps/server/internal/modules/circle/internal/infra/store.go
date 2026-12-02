@@ -210,6 +210,70 @@ func (s *Store) CountCreatedToday(ctx context.Context, userID int64) (int, error
 	return n, err
 }
 
+// ExpiringCircle 即将结束的圈子。
+type ExpiringCircle struct {
+	ID      int64
+	Name    string
+	OwnerID int64
+	EndAt   time.Time
+}
+
+// ExpiringDemand 即将过期的需求。
+type ExpiringDemand struct {
+	ID       int64
+	AuthorID int64
+	Title    string
+	ExpireAt time.Time
+}
+
+// CirclesEndingSoon 窗口内结束的圈子（仅限期型 type=2、status=0）。
+func (s *Store) CirclesEndingSoon(ctx context.Context, within time.Duration, limit int) ([]ExpiringCircle, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 500
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, name, owner_user_id, end_at FROM cir_circle
+		 WHERE status=0 AND type=2 AND end_at > now() AND end_at <= now() + $1::interval
+		 ORDER BY end_at LIMIT $2`, within.String(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]ExpiringCircle, 0, limit)
+	for rows.Next() {
+		var c ExpiringCircle
+		if err := rows.Scan(&c.ID, &c.Name, &c.OwnerID, &c.EndAt); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// DemandsExpiringSoon 窗口内过期的需求（status=0）。
+func (s *Store) DemandsExpiringSoon(ctx context.Context, within time.Duration, limit int) ([]ExpiringDemand, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 500
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, author_id, title, expire_at FROM cir_demand
+		 WHERE status=0 AND expire_at > now() AND expire_at <= now() + $1::interval
+		 ORDER BY expire_at LIMIT $2`, within.String(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]ExpiringDemand, 0, limit)
+	for rows.Next() {
+		var d ExpiringDemand
+		if err := rows.Scan(&d.ID, &d.AuthorID, &d.Title, &d.ExpireAt); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
 // CountOwned 当前持有（进行中）圈子数（配额：同时最多 3 个）。
 func (s *Store) CountOwned(ctx context.Context, userID int64) (int, error) {
 	var n int

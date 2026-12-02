@@ -133,6 +133,11 @@ func (m *Module) UserIDsByLevel(ctx context.Context, level int16, limit int) ([]
 	return infra.NewStore(m.deps.Pool).ActiveUserIDs(ctx, level, limit)
 }
 
+// ExpiringMembers 窗口内到期的生效会员（通知模块调用，避免其直查 mbr_member）。
+func (m *Module) ExpiringMembers(ctx context.Context, within time.Duration, limit int) ([]memcontract.ExpiringMember, error) {
+	return m.svc.ExpiringMembers(ctx, within, limit)
+}
+
 func (m *Module) SubAccounts(ctx context.Context, masterID int64) ([]memcontract.SubAccount, error) {
 	return m.svc.SubAccounts(ctx, masterID)
 }

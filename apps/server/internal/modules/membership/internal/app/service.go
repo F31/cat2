@@ -42,6 +42,8 @@ var Schemas = []settings.Schema{
 // Repo 应用层仓储能力。
 type Repo interface {
 	GetMember(ctx context.Context, userID int64) (infra.Member, error)
+	// ExpiringMembers 窗口内到期的生效会员（通知扫描）。
+	ExpiringMembers(ctx context.Context, within time.Duration, limit int) ([]infra.ExpiringMember, error)
 	UpsertMember(ctx context.Context, tx db.Tx, m infra.Member) error
 	ListExpired(ctx context.Context, limit int) ([]infra.Member, error)
 	AdminList(ctx context.Context, level, status int16, limit int) ([]infra.Member, error)
@@ -206,6 +208,19 @@ func (s *Service) Me(ctx context.Context, userID int64) (memcontract.Member, boo
 		return memcontract.Member{}, false, err
 	}
 	return memcontract.Member{UserID: m.UserID, Level: m.Level, Status: m.Status, ExpiresAt: m.ExpiresAt}, true, nil
+}
+
+// ExpiringMembers 窗口内到期的生效会员（通知扫描；只读投影）。
+func (s *Service) ExpiringMembers(ctx context.Context, within time.Duration, limit int) ([]memcontract.ExpiringMember, error) {
+	rows, err := s.repo.ExpiringMembers(ctx, within, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]memcontract.ExpiringMember, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, memcontract.ExpiringMember{UserID: r.UserID, ExpiresAt: r.ExpiresAt})
+	}
+	return out, nil
 }
 
 // LevelOf 生效会员的等级。

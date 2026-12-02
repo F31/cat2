@@ -14,6 +14,10 @@ import (
 
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
+	circlecontract "catcube/internal/modules/circle/contract"
+	contentcontract "catcube/internal/modules/content/contract"
+	cubecontract "catcube/internal/modules/cube/contract"
+	memcontract "catcube/internal/modules/membership/contract"
 	"catcube/internal/modules/notice/contract"
 	"catcube/internal/modules/notice/internal/domain"
 	"catcube/internal/modules/notice/internal/infra"
@@ -23,6 +27,25 @@ import (
 // CircleFacade 圈成员（合并发送用；notice 依赖 circle contract，不读其表）。
 type CircleFacade interface {
 	Members(ctx context.Context, circleID int64) ([]int64, error)
+	// 到期提醒扫描：只读投影，SQL 在 circle 自己的 infra 里。
+	CirclesEndingSoon(ctx context.Context, within time.Duration, limit int) ([]circlecontract.ExpiringCircle, error)
+	DemandsExpiringSoon(ctx context.Context, within time.Duration, limit int) ([]circlecontract.ExpiringDemand, error)
+}
+
+// MembershipFacade 会员到期扫描（仅到期提醒用）。
+type MembershipFacade interface {
+	ExpiringMembers(ctx context.Context, within time.Duration, limit int) ([]memcontract.ExpiringMember, error)
+}
+
+// CubeFacade 立方套餐到期与任务逾期扫描（仅到期提醒用）。
+type CubeFacade interface {
+	CubesExpiringPlan(ctx context.Context, within time.Duration, limit int) ([]cubecontract.ExpiringCubePlan, error)
+	OverdueTasks(ctx context.Context, limit int) ([]cubecontract.OverdueTask, error)
+}
+
+// ContentFacade 会议/活动开始提醒扫描（仅到期提醒用）。
+type ContentFacade interface {
+	SessionsStartingSoon(ctx context.Context, within time.Duration, limit int) ([]contentcontract.SessionAttendee, error)
 }
 
 // Repo 应用层仓储能力。
@@ -57,6 +80,9 @@ type Options struct {
 	Pool       *db.Pool
 	Bus        *eventbus.Bus
 	Circle     CircleFacade
+	Membership MembershipFacade
+	Cube       CubeFacade
+	Content    ContentFacade
 	Subscribe  SubscribeSender
 	OpenID     func(ctx context.Context, userID int64) (string, error)
 	TemplateID func(ctx context.Context, code string) (string, bool)
@@ -68,6 +94,9 @@ type Service struct {
 	pool       *db.Pool
 	bus        *eventbus.Bus
 	circle     CircleFacade
+	membership MembershipFacade
+	cube       CubeFacade
+	content    ContentFacade
 	subscribe  SubscribeSender
 	openID     func(ctx context.Context, userID int64) (string, error)
 	templateID func(ctx context.Context, code string) (string, bool)
@@ -78,6 +107,7 @@ type Service struct {
 
 func New(o Options) *Service {
 	s := &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, circle: o.Circle,
+		membership: o.Membership, cube: o.Cube, content: o.Content,
 		subscribe: o.Subscribe, openID: o.OpenID, templateID: o.TemplateID,
 		templates: map[string]domain.Template{}}
 	for _, t := range Templates {
@@ -225,168 +255,118 @@ func (s *Service) RunReminders(ctx context.Context) error {
 }
 
 func (s *Service) remindMembership(ctx context.Context) error {
-	rows, err := s.pool.Query(ctx, `
-		SELECT user_id, expires_at FROM mbr_member
-		WHERE status=1 AND expires_at > now() AND expires_at <= now() + interval '7 days'
-		ORDER BY expires_at LIMIT 500`)
+	if s.membership == nil {
+		return nil
+	}
+	list, err := s.membership.ExpiringMembers(ctx, 7*24*time.Hour, 500)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var uid int64
-		var at time.Time
-		if rows.Scan(&uid, &at) != nil {
-			continue
-		}
-		days := daysLeft(at)
+	for _, m := range list {
+		days := daysLeft(m.ExpiresAt)
 		bucket := "7d"
 		if days <= 1 {
 			bucket = "1d"
 		}
-		_ = s.sendReminder(ctx, "membership", uid, uid, bucket, "membership.MemberExpiring.v1", map[string]any{
-			"user_id": strconv.FormatInt(uid, 10), "expires_at": at.Format("2006-01-02"), "days": strconv.Itoa(days),
+		_ = s.sendReminder(ctx, "membership", m.UserID, m.UserID, bucket, "membership.MemberExpiring.v1", map[string]any{
+			"user_id": strconv.FormatInt(m.UserID, 10), "expires_at": m.ExpiresAt.Format("2006-01-02"), "days": strconv.Itoa(days),
 		})
 	}
-	return rows.Err()
+	return nil
 }
 
 func (s *Service) remindCubePlans(ctx context.Context) error {
-	rows, err := s.pool.Query(ctx, `
-		SELECT id, name, leader_id, plan_expire_at FROM cub_cube
-		WHERE status=0 AND plan_level > 1 AND plan_expire_at > now() AND plan_expire_at <= now() + interval '7 days'
-		ORDER BY plan_expire_at LIMIT 500`)
+	if s.cube == nil {
+		return nil
+	}
+	list, err := s.cube.CubesExpiringPlan(ctx, 7*24*time.Hour, 500)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, leaderID int64
-		var name string
-		var at time.Time
-		if rows.Scan(&id, &name, &leaderID, &at) != nil {
-			continue
-		}
-		days := daysLeft(at)
+	for _, c := range list {
+		days := daysLeft(c.PlanExpireAt)
 		bucket := "7d"
 		if days <= 1 {
 			bucket = "1d"
 		}
-		_ = s.sendReminder(ctx, "cube_plan", id, leaderID, bucket, "cube.PlanExpiring.v1", map[string]any{
-			"leader_id": strconv.FormatInt(leaderID, 10), "name": name,
-			"expires_at": at.Format("2006-01-02"), "days": strconv.Itoa(days),
+		_ = s.sendReminder(ctx, "cube_plan", c.ID, c.LeaderID, bucket, "cube.PlanExpiring.v1", map[string]any{
+			"leader_id": strconv.FormatInt(c.LeaderID, 10), "name": c.Name,
+			"expires_at": c.PlanExpireAt.Format("2006-01-02"), "days": strconv.Itoa(days),
 		})
 	}
-	return rows.Err()
+	return nil
 }
 
 func (s *Service) remindCircles(ctx context.Context) error {
-	rows, err := s.pool.Query(ctx, `
-		SELECT id, name, owner_user_id, end_at FROM cir_circle
-		WHERE status=0 AND type=2 AND end_at > now() AND end_at <= now() + interval '7 days'
-		ORDER BY end_at LIMIT 500`)
+	if s.circle == nil {
+		return nil
+	}
+	list, err := s.circle.CirclesEndingSoon(ctx, 7*24*time.Hour, 500)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, ownerID int64
-		var name string
-		var at time.Time
-		if rows.Scan(&id, &name, &ownerID, &at) != nil {
-			continue
-		}
-		days := daysLeft(at)
-		_ = s.sendReminder(ctx, "circle", id, ownerID, "7d", "circle.EndingSoon.v1", map[string]any{
-			"owner_id": strconv.FormatInt(ownerID, 10), "name": name,
-			"expires_at": at.Format("2006-01-02"), "days": strconv.Itoa(days),
+	for _, c := range list {
+		_ = s.sendReminder(ctx, "circle", c.ID, c.OwnerID, "7d", "circle.EndingSoon.v1", map[string]any{
+			"owner_id": strconv.FormatInt(c.OwnerID, 10), "name": c.Name,
+			"expires_at": c.EndAt.Format("2006-01-02"), "days": strconv.Itoa(daysLeft(c.EndAt)),
 		})
 	}
-	return rows.Err()
+	return nil
 }
 
 func (s *Service) remindDemands(ctx context.Context) error {
-	rows, err := s.pool.Query(ctx, `
-		SELECT id, author_id, title, expire_at FROM cir_demand
-		WHERE status=0 AND expire_at > now() AND expire_at <= now() + interval '3 days'
-		ORDER BY expire_at LIMIT 500`)
+	if s.circle == nil {
+		return nil
+	}
+	list, err := s.circle.DemandsExpiringSoon(ctx, 3*24*time.Hour, 500)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, authorID int64
-		var title string
-		var at time.Time
-		if rows.Scan(&id, &authorID, &title, &at) != nil {
-			continue
-		}
-		_ = s.sendReminder(ctx, "demand", id, authorID, "3d", "circle.DemandExpiringSoon.v1", map[string]any{
-			"author_id": strconv.FormatInt(authorID, 10), "title": title,
-			"expires_at": at.Format("2006-01-02"), "days": strconv.Itoa(daysLeft(at)),
+	for _, d := range list {
+		_ = s.sendReminder(ctx, "demand", d.ID, d.AuthorID, "3d", "circle.DemandExpiringSoon.v1", map[string]any{
+			"author_id": strconv.FormatInt(d.AuthorID, 10), "title": d.Title,
+			"expires_at": d.ExpireAt.Format("2006-01-02"), "days": strconv.Itoa(daysLeft(d.ExpireAt)),
 		})
 	}
-	return rows.Err()
+	return nil
 }
 
 func (s *Service) remindSessions(ctx context.Context) error {
-	rows, err := s.pool.Query(ctx, `
-		SELECT m.item_id, i.title, m.start_at, su.user_id
-		FROM cnt_meeting m JOIN cnt_item i ON i.id=m.item_id
-		JOIN cnt_signup su ON su.item_id=m.item_id AND su.status=1
-		WHERE i.status=1 AND m.start_at > now() AND m.start_at <= now() + interval '1 day'
-		UNION ALL
-		SELECT e.item_id, i.title, e.start_at, su.user_id
-		FROM cnt_event e JOIN cnt_item i ON i.id=e.item_id
-		JOIN cnt_signup su ON su.item_id=e.item_id AND su.status=1
-		WHERE i.status=1 AND e.start_at > now() AND e.start_at <= now() + interval '1 day'
-		LIMIT 1000`)
+	if s.content == nil {
+		return nil
+	}
+	list, err := s.content.SessionsStartingSoon(ctx, 24*time.Hour, 1000)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, uid int64
-		var title string
-		var at time.Time
-		if rows.Scan(&id, &title, &at, &uid) != nil {
-			continue
-		}
-		_ = s.sendReminder(ctx, "session", id, uid, "1d", "content.SessionStartingSoon.v1", map[string]any{
-			"user_id": strconv.FormatInt(uid, 10), "title": title, "starts_at": at.Format("2006-01-02 15:04"),
+	for _, a := range list {
+		_ = s.sendReminder(ctx, "session", a.ItemID, a.UserID, "1d", "content.SessionStartingSoon.v1", map[string]any{
+			"user_id": strconv.FormatInt(a.UserID, 10), "title": a.Title, "starts_at": a.StartAt.Format("2006-01-02 15:04"),
 		})
 	}
-	return rows.Err()
+	return nil
 }
 
 func (s *Service) remindTasks(ctx context.Context) error {
-	rows, err := s.pool.Query(ctx, `
-		SELECT id, title, assignee_id, confirm_user_id, due_at FROM cub_task
-		WHERE status IN (0,1,2) AND due_at IS NOT NULL AND due_at < now()
-		ORDER BY due_at LIMIT 500`)
+	if s.cube == nil {
+		return nil
+	}
+	list, err := s.cube.OverdueTasks(ctx, 500)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, assigneeID int64
-		var confirmID *int64
-		var title string
-		var due time.Time
-		if rows.Scan(&id, &title, &assigneeID, &confirmID, &due) != nil {
-			continue
-		}
-		users := []int64{assigneeID}
-		if confirmID != nil && *confirmID != 0 && *confirmID != assigneeID {
-			users = append(users, *confirmID)
+	for _, t := range list {
+		users := []int64{t.AssigneeID}
+		if t.ConfirmUserID != 0 && t.ConfirmUserID != t.AssigneeID {
+			users = append(users, t.ConfirmUserID)
 		}
 		for _, uid := range users {
-			_ = s.sendReminder(ctx, "task_overdue", id, uid, "overdue", "cube.TaskOverdue.v1", map[string]any{
-				"user_id": strconv.FormatInt(uid, 10), "title": title, "due_at": due.Format("2006-01-02 15:04"),
+			_ = s.sendReminder(ctx, "task_overdue", t.ID, uid, "overdue", "cube.TaskOverdue.v1", map[string]any{
+				"user_id": strconv.FormatInt(uid, 10), "title": t.Title, "due_at": t.DueAt.Format("2006-01-02 15:04"),
 			})
 		}
 	}
-	return rows.Err()
+	return nil
 }
 
 func (s *Service) sendReminder(ctx context.Context, kind string, refID, userID int64, bucket, code string, payload map[string]any) error {

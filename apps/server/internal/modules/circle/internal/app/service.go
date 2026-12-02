@@ -30,6 +30,9 @@ type CubeFacade interface {
 
 // Repo 应用层仓储能力。
 type Repo interface {
+	// CirclesEndingSoon / DemandsExpiringSoon 到期提醒扫描（只读投影，逻辑在 infra）。
+	CirclesEndingSoon(ctx context.Context, within time.Duration, limit int) ([]infra.ExpiringCircle, error)
+	DemandsExpiringSoon(ctx context.Context, within time.Duration, limit int) ([]infra.ExpiringDemand, error)
 	CreateCircle(ctx context.Context, q infra.Querier, c infra.Circle) error
 	GetCircle(ctx context.Context, id int64) (infra.Circle, error)
 	GetBySource(ctx context.Context, sourceRef string) (infra.Circle, error)
@@ -1039,6 +1042,32 @@ func (s *Service) PublishFeed(ctx context.Context, circleID, userID int64, text 
 		return 0, err
 	}
 	return id, nil
+}
+
+// CirclesEndingSoon 窗口内结束的圈子（通知模块扫描；只读投影）。
+func (s *Service) CirclesEndingSoon(ctx context.Context, within time.Duration, limit int) ([]contract.ExpiringCircle, error) {
+	rows, err := s.repo.CirclesEndingSoon(ctx, within, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contract.ExpiringCircle, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, contract.ExpiringCircle{ID: r.ID, Name: r.Name, OwnerID: r.OwnerID, EndAt: r.EndAt})
+	}
+	return out, nil
+}
+
+// DemandsExpiringSoon 窗口内过期的需求（通知模块扫描；只读投影）。
+func (s *Service) DemandsExpiringSoon(ctx context.Context, within time.Duration, limit int) ([]contract.ExpiringDemand, error) {
+	rows, err := s.repo.DemandsExpiringSoon(ctx, within, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contract.ExpiringDemand, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, contract.ExpiringDemand{ID: r.ID, AuthorID: r.AuthorID, Title: r.Title, ExpireAt: r.ExpireAt})
+	}
+	return out, nil
 }
 
 // ExpireDemands 需求到期沉底标「已过期」（SchedulerJob）。

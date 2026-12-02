@@ -230,6 +230,14 @@ func (m *Module) PublishFeed(ctx context.Context, circleID, userID int64, text s
 	return m.svc.PublishFeed(ctx, circleID, userID, text, imageFileIDs, announcement)
 }
 func (m *Module) ExpireDemands(ctx context.Context) error { return m.svc.ExpireDemands(ctx) }
+
+// CirclesEndingSoon / DemandsExpiringSoon 到期提醒扫描（通知模块调用，避免其直查 cir_ 表）。
+func (m *Module) CirclesEndingSoon(ctx context.Context, within time.Duration, limit int) ([]contract.ExpiringCircle, error) {
+	return m.svc.CirclesEndingSoon(ctx, within, limit)
+}
+func (m *Module) DemandsExpiringSoon(ctx context.Context, within time.Duration, limit int) ([]contract.ExpiringDemand, error) {
+	return m.svc.DemandsExpiringSoon(ctx, within, limit)
+}
 func (m *Module) Mount(ctx context.Context, circleID, userID int64, itemRef string) (contract.Mount, bool, error) {
 	return m.svc.Mount(ctx, circleID, userID, itemRef)
 }

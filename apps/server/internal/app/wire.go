@@ -377,8 +377,9 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 	// cube 作为群成员解析器注册给 msg（msg 不认识猫立方）
 	msgMod.SetMemberResolver(cubeMod.SessionMemberResolver())
 	noticeMod := notice.New(notice.Deps{
-		Pool: pool, Bus: bus, Identity: identityMod.Facade(), Circle: circleMod.Facade(), Audit: auditRec,
-		Notifier: notifyClient, Settings: settingsReg,
+		Pool: pool, Bus: bus, Identity: identityMod.Facade(), Circle: circleMod.Facade(),
+		Membership: membershipMod.Facade(), Cube: cubeMod.Facade(), Content: contentMod.Facade(),
+		Audit: auditRec, Notifier: notifyClient, Settings: settingsReg,
 	})
 	flagStore := featureflag.NewStore(pool)
 	schedRunner := scheduler.NewRunner(pool, 20261013)

@@ -44,6 +44,8 @@ type SubAccount struct {
 
 // Facade membership 对外接口。
 type Facade interface {
+	// ExpiringMembers 即将到期的会员（通知模块扫描用；避免跨模块直查 mbr_member）。
+	ExpiringMembers(ctx context.Context, within time.Duration, limit int) ([]ExpiringMember, error)
 	// Quote 报价（level,years）。
 	Quote(ctx context.Context, level int16, years int) (Quote, error)
 	// Open 开通/续费：按 Quote 计算并创建 trade 订单，返回订单参数。
@@ -70,4 +72,10 @@ type OrderResult struct {
 	AmountFen   int64 `json:"amount_fen"`
 	OriginalFen int64 `json:"original_fen"`
 	TestMode    bool  `json:"test_mode"`
+}
+
+// ExpiringMember 即将到期的生效会员（通知模块扫描用）。
+type ExpiringMember struct {
+	UserID    int64     `json:"user_id,string"`
+	ExpiresAt time.Time `json:"expires_at"`
 }

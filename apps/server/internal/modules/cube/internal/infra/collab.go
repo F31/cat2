@@ -181,6 +181,71 @@ func (s *Store) GetTask(ctx context.Context, id int64) (Task, error) {
 	return t, err
 }
 
+// ExpiringCubePlan 套餐即将到期的立方。
+type ExpiringCubePlan struct {
+	ID           int64
+	Name         string
+	LeaderID     int64
+	PlanExpireAt time.Time
+}
+
+// OverdueTask 已逾期未闭环的任务。
+type OverdueTask struct {
+	ID            int64
+	Title         string
+	AssigneeID    int64
+	ConfirmUserID int64
+	DueAt         time.Time
+}
+
+// CubesExpiringPlan 窗口内套餐到期的立方（通知模块扫描；只读投影）。
+func (s *Store) CubesExpiringPlan(ctx context.Context, within time.Duration, limit int) ([]ExpiringCubePlan, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 500
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, name, leader_id, plan_expire_at FROM cub_cube
+		 WHERE status=0 AND plan_level > 1 AND plan_expire_at > now() AND plan_expire_at <= now() + $1::interval
+		 ORDER BY plan_expire_at LIMIT $2`, within.String(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]ExpiringCubePlan, 0, limit)
+	for rows.Next() {
+		var c ExpiringCubePlan
+		if err := rows.Scan(&c.ID, &c.Name, &c.LeaderID, &c.PlanExpireAt); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// OverdueTasks 已逾期未闭环的任务（通知模块扫描；只读投影）。
+func (s *Store) OverdueTasks(ctx context.Context, limit int) ([]OverdueTask, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 500
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, title, assignee_id, COALESCE(confirm_user_id,0), due_at FROM cub_task
+		 WHERE status IN (0,1,2) AND due_at IS NOT NULL AND due_at < now()
+		 ORDER BY due_at LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]OverdueTask, 0, limit)
+	for rows.Next() {
+		var t OverdueTask
+		if err := rows.Scan(&t.ID, &t.Title, &t.AssigneeID, &t.ConfirmUserID, &t.DueAt); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
 // OpenTaskCounts 批量统计各立方的未完成任务数（status 0待办/1进行中）。
 // 立方首页只需"待办数"，逐立方 ListTasks 会拉全量任务（N+1 + 大结果集）。
 func (s *Store) OpenTaskCounts(ctx context.Context, cubeIDs []int64) (map[int64]int, error) {

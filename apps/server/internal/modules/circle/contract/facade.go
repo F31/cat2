@@ -170,6 +170,10 @@ type DemandInput struct {
 
 // Facade circle 对外接口。
 type Facade interface {
+	// CirclesEndingSoon 窗口内结束的圈子（通知扫描用；避免跨模块直查 cir_circle）。
+	CirclesEndingSoon(ctx context.Context, within time.Duration, limit int) ([]ExpiringCircle, error)
+	// DemandsExpiringSoon 窗口内过期的需求（通知扫描用；避免跨模块直查 cir_demand）。
+	DemandsExpiringSoon(ctx context.Context, within time.Duration, limit int) ([]ExpiringDemand, error)
 	Brief(ctx context.Context, circleID int64) (CircleBrief, error)
 	RoleOf(ctx context.Context, circleID, userID int64) (int16, error)
 	IsMember(ctx context.Context, circleID, userID int64) (bool, error)
@@ -232,4 +236,20 @@ type Mount struct {
 	CanDecide   bool   `json:"can_decide,omitempty"`   // 当前查看者是否为待确认内容的所有者
 	CanWithdraw bool   `json:"can_withdraw,omitempty"` // 当前查看者是否可取消该挂载
 	CircleName  string `json:"circle_name,omitempty"`  // 待确认中心/我的挂载展示圈子名称
+}
+
+// ExpiringCircle 即将结束的圈子（通知模块扫描用）。
+type ExpiringCircle struct {
+	ID      int64     `json:"id,string"`
+	Name    string    `json:"name"`
+	OwnerID int64     `json:"owner_id,string"`
+	EndAt   time.Time `json:"end_at"`
+}
+
+// ExpiringDemand 即将过期的需求（通知模块扫描用）。
+type ExpiringDemand struct {
+	ID       int64     `json:"id,string"`
+	AuthorID int64     `json:"author_id,string"`
+	Title    string    `json:"title"`
+	ExpireAt time.Time `json:"expire_at"`
 }

@@ -81,6 +81,46 @@ func (s *Store) GetItem(ctx context.Context, id int64) (Item, error) {
 	return scanItem(s.pool.QueryRow(ctx, `SELECT `+itemCols+` FROM cnt_item WHERE id=$1`, id))
 }
 
+// SessionAttendee 即将开始的会议/活动 × 报名人。
+type SessionAttendee struct {
+	ItemID  int64
+	Title   string
+	StartAt time.Time
+	UserID  int64
+}
+
+// SessionsStartingSoon 窗口内开始的会议/活动及其报名人（通知模块扫描；只读投影）。
+// 会议与活动分别落在 cnt_meeting / cnt_event 子表，这里 UNION 后统一返回。
+func (s *Store) SessionsStartingSoon(ctx context.Context, within time.Duration, limit int) ([]SessionAttendee, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 1000
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT m.item_id, i.title, m.start_at, su.user_id
+		FROM cnt_meeting m JOIN cnt_item i ON i.id=m.item_id
+		JOIN cnt_signup su ON su.item_id=m.item_id AND su.status=1
+		WHERE i.status=1 AND m.start_at > now() AND m.start_at <= now() + $1::interval
+		UNION ALL
+		SELECT e.item_id, i.title, e.start_at, su.user_id
+		FROM cnt_event e JOIN cnt_item i ON i.id=e.item_id
+		JOIN cnt_signup su ON su.item_id=e.item_id AND su.status=1
+		WHERE i.status=1 AND e.start_at > now() AND e.start_at <= now() + $1::interval
+		LIMIT $2`, within.String(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]SessionAttendee, 0, limit)
+	for rows.Next() {
+		var a SessionAttendee
+		if err := rows.Scan(&a.ItemID, &a.Title, &a.StartAt, &a.UserID); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 // CardMetas 批量取列表卡片投影（发布人 + 封面），只返回展示中的内容。
 // 一次查询替代"每条一次 GetItem"，供 BFF 列表聚合使用。
 func (s *Store) CardMetas(ctx context.Context, ids []int64) (map[int64]contract.CardMeta, error) {

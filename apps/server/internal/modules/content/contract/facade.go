@@ -123,6 +123,8 @@ type SignupUser struct {
 
 // Facade content 对外接口。
 type Facade interface {
+	// SessionsStartingSoon 即将开始的会议/活动及其报名人（通知扫描用；避免跨模块直查 cnt_ 表）。
+	SessionsStartingSoon(ctx context.Context, within time.Duration, limit int) ([]SessionAttendee, error)
 	Publish(ctx context.Context, userID int64, in PublishInput) (Item, error)
 	// Update 本人修改内容（审核中/展示中）；已展示的修改会回到审核中。
 	Update(ctx context.Context, userID, itemID int64, in PublishInput) (Item, error)
@@ -146,4 +148,12 @@ type Facade interface {
 	ListSignups(ctx context.Context, userID int64) ([]SignupItem, error)
 	// ListSignupUsers 主办方查看报名名单。
 	ListSignupUsers(ctx context.Context, ownerID, itemID int64) ([]SignupUser, error)
+}
+
+// SessionAttendee 即将开始的会议/活动 × 报名人（通知模块扫描用）。
+type SessionAttendee struct {
+	ItemID  int64     `json:"item_id,string"`
+	Title   string    `json:"title"`
+	StartAt time.Time `json:"start_at"`
+	UserID  int64     `json:"user_id,string"`
 }

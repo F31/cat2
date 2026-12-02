@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"catcube/internal/kernel/adminauth"
 	"catcube/internal/kernel/apperr"
@@ -140,6 +141,11 @@ func (m *Module) Get(ctx context.Context, viewerID, itemID int64) (contentcontra
 // CardMetasOf 批量取列表卡片投影（BFF 首屏/搜索聚合，避免逐条 Get）。
 func (m *Module) CardMetasOf(ctx context.Context, itemIDs []int64) (map[int64]contentcontract.CardMeta, error) {
 	return m.svc.CardMetasOf(ctx, itemIDs)
+}
+
+// SessionsStartingSoon 即将开始的会议/活动的报名人（通知模块调用，避免其直查 cnt_ 表）。
+func (m *Module) SessionsStartingSoon(ctx context.Context, within time.Duration, limit int) ([]contentcontract.SessionAttendee, error) {
+	return m.svc.SessionsStartingSoon(ctx, within, limit)
 }
 func (m *Module) ListByOwner(ctx context.Context, ownerID int64, kindName string) ([]contentcontract.Item, error) {
 	return m.svc.ListByOwner(ctx, ownerID, kindName)

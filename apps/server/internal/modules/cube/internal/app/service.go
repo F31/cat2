@@ -28,6 +28,9 @@ import (
 
 // Repo 应用层仓储能力。
 type Repo interface {
+	// CubesExpiringPlan / OverdueTasks 到期提醒扫描（只读投影，逻辑在 infra）。
+	CubesExpiringPlan(ctx context.Context, within time.Duration, limit int) ([]infra.ExpiringCubePlan, error)
+	OverdueTasks(ctx context.Context, limit int) ([]infra.OverdueTask, error)
 	CreateCube(ctx context.Context, q infra.Querier, c infra.Cube) error
 	GetCube(ctx context.Context, id int64) (infra.Cube, error)
 	ListCubesByUser(ctx context.Context, userID int64) ([]infra.Cube, error)
@@ -74,6 +77,33 @@ type Repo interface {
 	GetLinkReq(ctx context.Context, id int64) (infra.LinkReq, error)
 	ListLinkReqs(ctx context.Context, cubeID int64, status int16) ([]infra.LinkReq, error)
 	SetLinkReqStatus(ctx context.Context, q infra.Querier, id int64, status int16) error
+}
+
+// CubesExpiringPlan 窗口内套餐到期的立方（通知模块扫描；只读投影）。
+func (s *Service) CubesExpiringPlan(ctx context.Context, within time.Duration, limit int) ([]contract.ExpiringCubePlan, error) {
+	rows, err := s.repo.CubesExpiringPlan(ctx, within, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contract.ExpiringCubePlan, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, contract.ExpiringCubePlan{ID: r.ID, Name: r.Name, LeaderID: r.LeaderID, PlanExpireAt: r.PlanExpireAt})
+	}
+	return out, nil
+}
+
+// OverdueTasks 已逾期未闭环的任务（通知模块扫描；只读投影）。
+func (s *Service) OverdueTasks(ctx context.Context, limit int) ([]contract.OverdueTask, error) {
+	rows, err := s.repo.OverdueTasks(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contract.OverdueTask, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, contract.OverdueTask{ID: r.ID, Title: r.Title, AssigneeID: r.AssigneeID,
+			ConfirmUserID: r.ConfirmUserID, DueAt: r.DueAt})
+	}
+	return out, nil
 }
 
 // Options 构造参数。

@@ -21,7 +21,10 @@ import (
 	"catcube/internal/kernel/module"
 	"catcube/internal/kernel/settings"
 	circlecontract "catcube/internal/modules/circle/contract"
+	contentcontract "catcube/internal/modules/content/contract"
+	cubecontract "catcube/internal/modules/cube/contract"
 	idcontract "catcube/internal/modules/identity/contract"
+	memcontract "catcube/internal/modules/membership/contract"
 	noticecontract "catcube/internal/modules/notice/contract"
 	"catcube/internal/modules/notice/internal/app"
 	"catcube/internal/modules/notice/internal/domain"
@@ -30,13 +33,16 @@ import (
 
 // Deps 装配依赖。
 type Deps struct {
-	Pool     *db.Pool
-	Bus      *eventbus.Bus
-	Identity idcontract.Facade
-	Circle   circlecontract.Facade
-	Audit    *audit.Recorder
-	Notifier ports.Notify
-	Settings *settings.Registry
+	Pool       *db.Pool
+	Bus        *eventbus.Bus
+	Identity   idcontract.Facade
+	Circle     circlecontract.Facade
+	Membership memcontract.Facade
+	Cube       cubecontract.Facade
+	Content    contentcontract.Facade
+	Audit      *audit.Recorder
+	Notifier   ports.Notify
+	Settings   *settings.Registry
 }
 
 // Module notice 模块。
@@ -81,6 +87,7 @@ const (
 func (m *Module) Register(r *module.Registry) error {
 	m.svc = app.New(app.Options{
 		Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus, Circle: m.deps.Circle,
+		Membership: m.deps.Membership, Cube: m.deps.Cube, Content: m.deps.Content,
 		Subscribe: m.deps.Notifier, OpenID: m.deps.Identity.OpenID,
 		TemplateID: func(ctx context.Context, code string) (string, bool) {
 			if m.deps.Settings == nil {

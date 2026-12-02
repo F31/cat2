@@ -48,6 +48,14 @@ func (m *Module) ListTasks(ctx context.Context, cubeID, projectID int64) ([]cont
 func (m *Module) TaskCounts(ctx context.Context, cubeIDs []int64) (map[int64]int, error) {
 	return m.svc.TaskCounts(ctx, cubeIDs)
 }
+
+// CubesExpiringPlan / OverdueTasks 到期提醒扫描（通知模块调用，避免其直查 cub_ 表）。
+func (m *Module) CubesExpiringPlan(ctx context.Context, within time.Duration, limit int) ([]contract.ExpiringCubePlan, error) {
+	return m.svc.CubesExpiringPlan(ctx, within, limit)
+}
+func (m *Module) OverdueTasks(ctx context.Context, limit int) ([]contract.OverdueTask, error) {
+	return m.svc.OverdueTasks(ctx, limit)
+}
 func (m *Module) StartTask(ctx context.Context, taskID, userID int64) error {
 	return m.svc.StartTask(ctx, taskID, userID)
 }

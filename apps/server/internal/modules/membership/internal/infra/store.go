@@ -14,6 +14,36 @@ import (
 // ErrNotFound 记录不存在。
 var ErrNotFound = errors.New("infra: 记录不存在")
 
+// ExpiringMember 窗口内到期的生效会员。
+type ExpiringMember struct {
+	UserID    int64
+	ExpiresAt time.Time
+}
+
+// ExpiringMembers 窗口内到期的生效会员（通知模块扫描用；只读投影，限 500 行）。
+func (s *Store) ExpiringMembers(ctx context.Context, within time.Duration, limit int) ([]ExpiringMember, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 500
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT user_id, expires_at FROM mbr_member
+		 WHERE status=1 AND expires_at > now() AND expires_at <= now() + $1::interval
+		 ORDER BY expires_at LIMIT $2`, within.String(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]ExpiringMember, 0, limit)
+	for rows.Next() {
+		var m ExpiringMember
+		if err := rows.Scan(&m.UserID, &m.ExpiresAt); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // Member 会员记录。
 type Member struct {
 	UserID        int64

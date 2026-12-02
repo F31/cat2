@@ -205,6 +205,10 @@ type ReportInput struct {
 
 // Facade cube 对外接口。
 type Facade interface {
+	// CubesExpiringPlan 套餐即将到期的立方（通知扫描用；避免跨模块直查 cub_cube）。
+	CubesExpiringPlan(ctx context.Context, within time.Duration, limit int) ([]ExpiringCubePlan, error)
+	// OverdueTasks 已逾期未闭环的任务（通知扫描用；避免跨模块直查 cub_task）。
+	OverdueTasks(ctx context.Context, limit int) ([]OverdueTask, error)
 	Brief(ctx context.Context, cubeID int64) (CubeBrief, error)
 	RoleOf(ctx context.Context, cubeID, userID int64) (int16, error)
 	ListMine(ctx context.Context, userID int64) ([]CubeBrief, error)
@@ -302,4 +306,21 @@ type Apportion struct {
 	PledgedCount int       `json:"pledged_count"`
 	Deadline     time.Time `json:"deadline"`
 	Status       int16     `json:"status"`
+}
+
+// ExpiringCubePlan 套餐即将到期的立方（通知模块扫描用）。
+type ExpiringCubePlan struct {
+	ID           int64     `json:"id,string"`
+	Name         string    `json:"name"`
+	LeaderID     int64     `json:"leader_id,string"`
+	PlanExpireAt time.Time `json:"plan_expire_at"`
+}
+
+// OverdueTask 已逾期未闭环的任务（通知模块扫描用）。
+type OverdueTask struct {
+	ID            int64     `json:"id,string"`
+	Title         string    `json:"title"`
+	AssigneeID    int64     `json:"assignee_id,string"`
+	ConfirmUserID int64     `json:"confirm_user_id,string"`
+	DueAt         time.Time `json:"due_at"`
 }

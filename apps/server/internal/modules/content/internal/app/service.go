@@ -28,6 +28,8 @@ import (
 
 // Repo 应用层仓储能力。
 type Repo interface {
+	// SessionsStartingSoon 窗口内开始的会议/活动 × 报名人（通知扫描；只读投影）。
+	SessionsStartingSoon(ctx context.Context, within time.Duration, limit int) ([]infra.SessionAttendee, error)
 	InsertItem(ctx context.Context, tx db.Tx, it infra.Item) error
 	GetItem(ctx context.Context, id int64) (infra.Item, error)
 	CardMetas(ctx context.Context, ids []int64) (map[int64]contentcontract.CardMeta, error)
@@ -390,6 +392,19 @@ func (s *Service) Get(ctx context.Context, viewerID, itemID int64) (contentcontr
 	out.Fields = fields
 	out.MemberGate = hidden
 	out.UnlockReason = reason
+	return out, nil
+}
+
+// SessionsStartingSoon 窗口内开始的会议/活动及其报名人（通知模块扫描；只读投影）。
+func (s *Service) SessionsStartingSoon(ctx context.Context, within time.Duration, limit int) ([]contentcontract.SessionAttendee, error) {
+	rows, err := s.repo.SessionsStartingSoon(ctx, within, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contentcontract.SessionAttendee, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, contentcontract.SessionAttendee{ItemID: r.ItemID, Title: r.Title, StartAt: r.StartAt, UserID: r.UserID})
+	}
 	return out, nil
 }
 
