@@ -18,6 +18,7 @@ import (
 	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
+	"catcube/internal/kernel/deactguard"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/module"
 	"catcube/internal/kernel/netutil"
@@ -121,6 +122,38 @@ func (m *Module) Migrations() string { return migrations }
 
 // Facade 对外契约。
 func (m *Module) Facade() contract.Facade { return m }
+
+// CheckDeactivation 实现 deactguard.Guard：有资金在途时禁止注销。
+//
+// 只拦"钱还没落地"的两类，不拦已完成的交易：
+//   - 退款处理中（trd_refund.status=0）：退款到账前账号不能被匿名化；
+//   - 进行中的分摊（trd_pledge.status=0 且 trd_apportion_group.status=0）：认缴资金在途。
+//
+// 已支付订单本身不影响注销（交易已完成）；待支付订单由下单侧超时关闭，也不拦截。
+func (m *Module) CheckDeactivation(ctx context.Context, q db.Querier, userID int64) error {
+	var refunding int
+	if err := q.QueryRow(ctx, `
+		SELECT count(1) FROM trd_refund r
+		  JOIN trd_payment p ON p.id=r.payment_id
+		  JOIN trd_order o ON o.id=p.order_id
+		 WHERE o.buyer_id=$1 AND r.status=0`, userID).Scan(&refunding); err != nil {
+		return err
+	}
+	if refunding > 0 {
+		return deactguard.Block("您有退款正在处理中，请等待退款完成后再注销")
+	}
+	var pledging int
+	if err := q.QueryRow(ctx, `
+		SELECT count(1) FROM trd_pledge pl
+		  JOIN trd_apportion_group g ON g.id=pl.group_id
+		 WHERE pl.user_id=$1 AND pl.status=0 AND g.status=0`, userID).Scan(&pledging); err != nil {
+		return err
+	}
+	if pledging > 0 {
+		return deactguard.Block("您有进行中的费用分摊，请先退出分摊或等待成团结束后再注销")
+	}
+	return nil
+}
 
 func (m *Module) CreateOrder(ctx context.Context, buyerID int64, in contract.CreateOrderInput, idempotencyKey string) (contract.Order, error) {
 	return m.svc.CreateOrder(ctx, buyerID, in, idempotencyKey)

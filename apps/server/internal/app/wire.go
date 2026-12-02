@@ -366,6 +366,8 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		Pool: pool, Bus: bus, Pay: payClient, Identity: identityMod.Facade(), Audit: auditRec,
 		Policy: policyEngine, RBAC: rbacStore, AlertRetryThreshold: cfg.AlertFulfillRetry,
 	})
+	// trade 注册注销守卫：退款处理中 / 分摊进行中（资金在途）时不允许注销
+	deactGuards.Register("trade", tradeMod)
 	membershipMod := membership.New(membership.Deps{
 		Pool: pool, Bus: bus, Trade: tradeMod.Facade(), Verify: verifyMod.Facade(),
 		Identity: identityMod.Facade(), Settings: settingsReg, Policy: policyEngine, Audit: auditRec, RBAC: rbacStore,
