@@ -71,7 +71,7 @@ type Repo interface {
 	ListMyMounts(ctx context.Context, itemRef string, userID int64) ([]infra.PendingMount, error)
 	ListAppliedMounts(ctx context.Context, userID int64, limit int) ([]infra.PendingMount, error)
 	WithdrawMount(ctx context.Context, id, userID int64) (bool, error)
-	ListPendingMounts(ctx context.Context, ownerID int64, limit int) ([]infra.PendingMount, error)
+	ListPendingMounts(ctx context.Context, limit int) ([]infra.PendingMount, error)
 	SetMountApproval(ctx context.Context, q infra.Querier, id int64, approve bool) error
 	MarkDemandTransferred(ctx context.Context, demandID int64, ref string) error
 	IsMounted(ctx context.Context, circleID int64, itemRef string) (bool, error)
@@ -1317,6 +1317,7 @@ func (s *Service) ListAppliedMounts(ctx context.Context, userID int64) ([]contra
 	if err != nil {
 		return nil, err
 	}
+	s.fillMountTitles(ctx, rows)
 	out := make([]contract.Mount, 0, len(rows))
 	for _, r := range rows {
 		cm := toMount(r.Mount)
@@ -1330,21 +1331,80 @@ func (s *Service) ListAppliedMounts(ctx context.Context, userID int64) ([]contra
 }
 
 // ListPendingMounts 内容所有者跨圈查看待确认挂载（不要求其为圈成员）。
+// 所有者过滤在补全内容摘要后进行（Brief.OwnerID），不再跨模块 JOIN 内容表。
 func (s *Service) ListPendingMounts(ctx context.Context, ownerID int64) ([]contract.Mount, error) {
-	rows, err := s.repo.ListPendingMounts(ctx, ownerID, 100)
+	rows, err := s.repo.ListPendingMounts(ctx, 400)
 	if err != nil {
 		return nil, err
 	}
+	briefs := s.mountBriefs(ctx, rows)
 	out := make([]contract.Mount, 0, len(rows))
 	for _, r := range rows {
+		b, ok := briefs[contentIDOfRef(r.ItemRef)]
+		if !ok || b.OwnerID != ownerID {
+			continue
+		}
 		cm := toMount(r.Mount)
 		cm.CircleName = r.CircleName
-		cm.Title = r.Title
-		cm.Kind = r.Kind
+		cm.Title = b.Title
+		cm.Kind = b.Kind
 		cm.CanDecide = true
 		out = append(out, cm)
+		if len(out) >= 100 {
+			break
+		}
 	}
 	return out, nil
+}
+
+// mountBriefs 批量取挂载内容摘要（content.Briefs）；content 不可用时返回空 map。
+func (s *Service) mountBriefs(ctx context.Context, rows []infra.PendingMount) map[int64]contentcontract.Brief {
+	empty := map[int64]contentcontract.Brief{}
+	if s.content == nil || len(rows) == 0 {
+		return empty
+	}
+	ids := make([]int64, 0, len(rows))
+	seen := make(map[int64]bool, len(rows))
+	for _, r := range rows {
+		id := contentIDOfRef(r.ItemRef)
+		if id == 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return empty
+	}
+	briefs, err := s.content.Briefs(ctx, ids)
+	if err != nil {
+		return empty
+	}
+	return briefs
+}
+
+// fillMountTitles 给挂载行补内容标题与类型。
+func (s *Service) fillMountTitles(ctx context.Context, rows []infra.PendingMount) {
+	briefs := s.mountBriefs(ctx, rows)
+	for i := range rows {
+		if b, ok := briefs[contentIDOfRef(rows[i].ItemRef)]; ok {
+			rows[i].Title = b.Title
+			rows[i].Kind = b.Kind
+		}
+	}
+}
+
+// contentIDOfRef 从 item_ref（形如 content.project:123）取内容 ID。
+func contentIDOfRef(ref string) int64 {
+	sep := strings.LastIndex(ref, ":")
+	if sep < 0 {
+		return 0
+	}
+	id, err := strconv.ParseInt(ref[sep+1:], 10, 64)
+	if err != nil {
+		return 0
+	}
+	return id
 }
 
 // DecideMount 内容所有者确认/拒绝他人的挂载申请。

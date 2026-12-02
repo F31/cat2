@@ -579,12 +579,42 @@ func (m *Module) adminFeeds(ctx context.Context, circleID int64) []map[string]an
 
 func (m *Module) adminMounts(ctx context.Context, circleID int64) []map[string]any {
 	rows, _ := infra.NewStore(m.deps.Pool).AdminMounts(ctx, circleID)
+	// 标题经 content.Briefs 批量补（不再跨模块查内容表）
+	ids := make([]int64, 0, len(rows))
+	for _, r := range rows {
+		if id := refContentID(r.Ref); id != 0 {
+			ids = append(ids, id)
+		}
+	}
+	briefs := map[int64]contentcontract.Brief{}
+	if m.deps.Content != nil && len(ids) > 0 {
+		if got, err := m.deps.Content.Briefs(ctx, ids); err == nil {
+			briefs = got
+		}
+	}
 	out := []map[string]any{}
 	for _, r := range rows {
-		out = append(out, map[string]any{"id": strconv.FormatInt(r.ID, 10), "item_ref": r.Ref, "item_title": r.Title,
+		title := r.Title
+		if b, ok := briefs[refContentID(r.Ref)]; ok {
+			title = b.Title
+		}
+		out = append(out, map[string]any{"id": strconv.FormatInt(r.ID, 10), "item_ref": r.Ref, "item_title": title,
 			"mount_type": r.MountType, "approval_status": r.Approval, "status": r.Status, "created_at": r.Created.Unix()})
 	}
 	return out
+}
+
+// refContentID 从 item_ref（content.project:123）取内容 ID。
+func refContentID(ref string) int64 {
+	sep := strings.LastIndex(ref, ":")
+	if sep < 0 {
+		return 0
+	}
+	id, err := strconv.ParseInt(ref[sep+1:], 10, 64)
+	if err != nil {
+		return 0
+	}
+	return id
 }
 
 // handleAdminStats 数据概览：新增圈数（常设/临时）、周期活跃圈、成员趋势。
