@@ -461,13 +461,6 @@ func (s *Store) MarkDeactivationDone(ctx context.Context, userID int64) error {
 	return err
 }
 
-// OwnedCubeCount 注销前检查用户是否仍为进行中猫立方猫王。
-func (s *Store) OwnedCubeCount(ctx context.Context, userID int64) (int, error) {
-	var n int
-	err := s.pool.QueryRow(ctx, `SELECT count(1) FROM cub_cube WHERE leader_id=$1 AND status=0`, userID).Scan(&n)
-	return n, err
-}
-
 func (s *Store) AdminRole(ctx context.Context, userID int64) (int16, error) {
 	var role int16
 	err := s.pool.QueryRow(ctx, `SELECT admin_role FROM idn_user WHERE id=$1`, userID).Scan(&role)

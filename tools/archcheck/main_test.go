@@ -43,16 +43,17 @@ func TestRankTableComplete(t *testing.T) {
 	}
 }
 
-// TestTableAllowlistSuppressesAndRecords 白名单命中的跨模块只读访问不报错，且被记为已使用。
+// TestTableAllowlistSuppressesAndRecords 白名单命中的跨模块访问不报错，且被记为已使用。
+// 用 ops 对内核表 sys_audit 的写操作：只读访问对 ops 本就放行，测不到白名单。
 func TestTableAllowlistSuppressesAndRecords(t *testing.T) {
 	usedAllow = map[string]bool{}
 	path := filepath.Join("..", "..", "apps", "server", "internal", "modules",
-		"identity", "internal", "infra", "store.go")
-	vs := checkSQLText(path, "identity", `SELECT id FROM cub_cube WHERE id=$1`)
+		"ops", "internal", "infra", "store.go")
+	vs := checkSQLText(path, "ops", `UPDATE sys_audit SET archived_at=now() WHERE id=$1`)
 	if len(vs) != 0 {
-		t.Fatalf("白名单内的只读访问不应违规: %v", vs)
+		t.Fatalf("白名单内的访问不应违规: %v", vs)
 	}
-	if !usedAllow["identity|internal/infra/store.go|cub_cube"] {
+	if !usedAllow["ops|internal/infra/store.go|sys_audit"] {
 		t.Fatal("应记录白名单命中（否则会被判为过期条目）")
 	}
 }

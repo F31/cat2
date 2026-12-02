@@ -19,6 +19,7 @@ import (
 	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
+	"catcube/internal/kernel/deactguard"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/module"
 	"catcube/internal/kernel/netutil"
@@ -49,6 +50,8 @@ type Deps struct {
 	Settings   *settings.Registry // 登录失败阈值等安全配置（p4 §3.4）
 	// Entities 实体解析注册表（account.user 供其他模块取昵称）
 	Entities *entityref.Registry
+	// Guards 注销前置守卫（业务模块注册：有资产未处置时拒绝注销）
+	Guards *deactguard.Registry
 }
 
 // Module identity 模块。
@@ -379,9 +382,10 @@ func (m *Module) MarkRealname(ctx context.Context, userID int64, status int16) e
 }
 
 // RequestDeactivation 用户提交注销：进入 7 天冷静期，不立即匿名化。
+// 提交时先跑一遍守卫，把"有资产不能注销"尽早告诉用户（而不是等 7 天后定时任务失败）。
 func (m *Module) RequestDeactivation(ctx context.Context, userID int64) (time.Time, error) {
-	if n, err := m.store.OwnedCubeCount(ctx, userID); err == nil && n > 0 {
-		return time.Time{}, errOwnedCube
+	if err := m.deps.Guards.Check(ctx, m.deps.Pool, userID); err != nil {
+		return time.Time{}, err
 	}
 	effectiveAt := time.Now().UTC().AddDate(0, 0, 7)
 	if err := m.store.RequestDeactivation(ctx, userID, effectiveAt); err != nil {
@@ -419,9 +423,9 @@ func (m *Module) ProcessDueDeactivations(ctx context.Context) error {
 // Deactivate 注销：匿名化本模块数据并发布事件（其他模块订阅后各自处理）。
 func (m *Module) Deactivate(ctx context.Context, userID int64) error {
 	return m.deps.Pool.InTx(ctx, func(tx db.Tx) error {
-		var ownedCubes int
-		if err := tx.QueryRow(ctx, `SELECT count(1) FROM cub_cube WHERE leader_id=$1 AND status=0`, userID).Scan(&ownedCubes); err == nil && ownedCubes > 0 {
-			return errOwnedCube
+		// 注销前置守卫（各业务模块注册）：有资产未处置时拒绝，identity 不认识对方表。
+		if err := m.deps.Guards.Check(ctx, tx, userID); err != nil {
+			return err
 		}
 		if err := m.store.LogDeactivation(ctx, tx, userID, "用户主动注销"); err != nil {
 			return err
@@ -476,7 +480,6 @@ const (
 
 var errNicknameInvalid = errors.New("identity: 昵称需 1-20 个字符")
 var errIdentityInvalid = errors.New("identity: 身份类型非法")
-var errOwnedCube = errors.New("identity: 请先转让或解散名下的猫立方")
 
 type loginReq struct {
 	Code          string `json:"code"`
@@ -638,8 +641,9 @@ func (m *Module) handleDeactivate(w http.ResponseWriter, req *http.Request) {
 	uid := userIDFrom(req.Context())
 	effectiveAt, err := m.RequestDeactivation(req.Context(), uid)
 	if err != nil {
-		if errors.Is(err, errOwnedCube) {
-			writeErr(w, codeForbidden, err.Error())
+		// 守卫拒绝（如仍是进行中猫立方的猫王）→ 403 + 具体原因；其它错误按内部故障处理
+		if deactguard.IsBlocked(err) {
+			writeErr(w, codeForbidden, deactguard.ReasonOf(err))
 			return
 		}
 		writeErr(w, codeInternal, "服务错误")
@@ -1071,8 +1075,8 @@ func (m *Module) handleAdminDeleteUser(w http.ResponseWriter, req *http.Request)
 		return
 	}
 	if err := m.Deactivate(req.Context(), id); err != nil {
-		if errors.Is(err, errOwnedCube) {
-			writeErr(w, codeForbidden, err.Error())
+		if deactguard.IsBlocked(err) {
+			writeErr(w, codeForbidden, deactguard.ReasonOf(err))
 			return
 		}
 		writeErr(w, codeInternal, "服务错误")

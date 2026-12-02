@@ -18,6 +18,7 @@ import (
 	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
+	"catcube/internal/kernel/deactguard"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/module"
 	"catcube/internal/kernel/policy"
@@ -255,6 +256,19 @@ func (m *Module) HasActiveMembership(ctx context.Context, userID int64) (bool, e
 // SessionMemberResolver 群成员解析器（cube 注册给 msg；成员=立方成员表）。
 func (m *Module) SessionMemberResolver() msgcontract.SessionMemberResolver {
 	return memberResolver{m: m}
+}
+
+// CheckDeactivation 实现 deactguard.Guard：仍是进行中猫立方的猫王时禁止注销。
+// 立方解散会牵连项目、分摊与群聊，必须在注销前由用户主动处置。
+func (m *Module) CheckDeactivation(ctx context.Context, q db.Querier, userID int64) error {
+	var n int
+	if err := q.QueryRow(ctx, `SELECT count(1) FROM cub_cube WHERE leader_id=$1 AND status=0`, userID).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return deactguard.Block("您仍是进行中猫立方的猫王，请先转让或结束立方后再注销")
+	}
+	return nil
 }
 
 type memberResolver struct{ m *Module }

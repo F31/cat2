@@ -49,8 +49,6 @@ var tableRefRe = regexp.MustCompile(`(?i)\b(FROM|INTO|UPDATE|JOIN|TABLE)\s+([a-z
 //   - 清单失效（代码里已不再出现该访问）会让 archcheck 失败，防止清单腐烂；
 //   - 新增条目必须经过评审，不允许按目录整体放行。
 var tableAllowlist = map[string]string{
-	"identity|internal/infra/store.go|cub_cube":     "注销/封禁时统计用户立方；待 cube contract 提供 CountByOwner 后移除",
-	"identity|module.go|cub_cube":                   "同上（模块装配处的注销前置检查）",
 	"ops|internal/infra/store.go|sys_audit":         "审计归档需要 UPDATE archived_at（内核表，运维职责内）",
 	"ops|internal/infra/store.go|sys_audit_archive": "审计归档写入归档索引表（内核表，运维职责内）",
 }

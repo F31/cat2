@@ -15,6 +15,11 @@ import (
 // Tx 事务句柄（pgx.Tx）。
 type Tx = pgx.Tx
 
+// Querier 单行只读查询能力：*Pool 与 Tx 都满足，供内核回调（如注销守卫）使用。
+type Querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
 // Pool 连接池封装。
 type Pool struct {
 	*pgxpool.Pool

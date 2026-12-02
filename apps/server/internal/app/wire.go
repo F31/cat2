@@ -31,6 +31,7 @@ import (
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/config"
 	"catcube/internal/kernel/db"
+	"catcube/internal/kernel/deactguard"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/featureflag"
 	"catcube/internal/kernel/httpx"
@@ -215,10 +216,13 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 	}
 	// 实体解析注册表：跨模块只读引用（审核对象标题、用户昵称等）统一经此解析，避免直查对方表。
 	entityReg := entityref.NewRegistry()
+	// 注销守卫注册表：业务模块（如 cube）在装配期注册"有资产则不允许注销"的检查，
+	// identity(R0) 在注销流程里回调，不再直接读上层模块的表。
+	deactGuards := deactguard.NewRegistry()
 	identityDeps := identity.Deps{
 		Pool: pool, Bus: bus, Encryptor: encryptor, BlindKey: blindKey, DevSMSCode: cfg.DevSMSCode,
 		JWTKey: []byte(cfg.JWTPrivateKey),
-		Audit:  auditRec, Settings: settingsReg, Entities: entityReg,
+		Audit:  auditRec, Settings: settingsReg, Entities: entityReg, Guards: deactGuards,
 		// 短信通道按后台「系统设置 → 短信网关」热配置选择（Router 每次发送时读取，可热切换/新增供应商）
 		SMS: sms.NewRouter(settingsReg),
 	}
@@ -372,6 +376,8 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		Audit: auditRec, Encryptor: encryptor, Trade: tradeMod.Facade(), Settings: settingsReg,
 		Content: contentMod.Facade(), Msg: msgMod.Facade(),
 	})
+	// cube 注册注销守卫：仍是进行中猫立方的猫王时不允许注销（identity 不认识 cube 的表）
+	deactGuards.Register("cube", cubeMod)
 	circleMod := circle.New(circle.Deps{
 		Pool: pool, Bus: bus, Identity: identityMod.Facade(), Policy: policyEngine,
 		Encryptor: encryptor, Entities: entityReg, Content: contentMod.Facade(), Cube: cubeMod.Facade(),
