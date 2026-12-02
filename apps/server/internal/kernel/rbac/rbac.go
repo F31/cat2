@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"catcube/internal/kernel/db"
 )
@@ -48,6 +50,10 @@ const (
 	PermDashboardRead  = "ops:dashboard:read"
 	PermRBACManage     = "ops:rbac:manage"
 	PermOrgManage      = "governance:org:manage"
+	// 后台媒体：读取（封面/头像等公共素材）与上传分开授权；
+	// 私有材料（绑定 user:<id> 的证件/资质）另需 PermCertReview，见 media.SetPrivateReadGuard。
+	PermMediaRead  = "ops:media:read"
+	PermMediaWrite = "ops:media:upload"
 )
 
 // Role 角色。
@@ -81,15 +87,15 @@ var defaultPerms = map[string][]string{
 	RoleOps: {
 		PermUserRead, PermUserRestrict, PermModeration, PermRestore, PermCertReview, PermBadgeSet, PermBroadcast,
 		PermOrderRead, PermCommissionSet, PermOperatorFeeSet, PermExportCreate, PermAuditRead, PermSettingsRead, PermSettingsSet,
-		PermJobRun, PermDashboardRead, PermRBACManage, PermOrgManage,
+		PermJobRun, PermDashboardRead, PermRBACManage, PermOrgManage, PermMediaRead, PermMediaWrite,
 	},
-	RoleAuditor: {PermUserRead, PermModeration, PermRestore, PermCertReview, PermDashboardRead},
+	RoleAuditor: {PermUserRead, PermModeration, PermRestore, PermCertReview, PermDashboardRead, PermMediaRead},
 	RoleFinance: {
 		PermUserRead, PermMemberAdjust, PermOrderRead, PermRefundApprove, PermCommissionSet, PermOperatorFeeSet,
-		PermSettleReview, PermSettlePay, PermExportCreate, PermAuditRead, PermDashboardRead,
+		PermSettleReview, PermSettlePay, PermExportCreate, PermAuditRead, PermDashboardRead, PermMediaRead,
 	},
 	RoleChannelManager: {
-		PermUserRead, PermOperatorReview, PermSettleCreate, PermExportCreate, PermDashboardRead,
+		PermUserRead, PermOperatorReview, PermSettleCreate, PermExportCreate, PermDashboardRead, PermMediaRead,
 	},
 }
 
@@ -104,6 +110,7 @@ var permLabels = map[string]string{
 	PermSettlePay: "结算打款", PermExportCreate: "导出中心", PermAuditRead: "审计查询",
 	PermSettingsRead: "系统配置查看", PermSettingsSet: "系统配置/特性开关", PermJobRun: "任务重跑/死信重放",
 	PermDashboardRead: "看板/埋点", PermRBACManage: "角色与权限管理", PermOrgManage: "组织管理",
+	PermMediaRead: "后台媒体读取", PermMediaWrite: "后台媒体上传",
 }
 
 // Registry 全部权限点（按定义顺序，稳定）。
@@ -113,12 +120,29 @@ func Registry() []PermDef {
 		PermMemberAdjust, PermOrderRead, PermRefundApprove, PermCommissionSet, PermOperatorFeeSet, PermOperatorReview,
 		PermSettleCreate, PermSettleReview, PermSettlePay, PermExportCreate, PermAuditRead,
 		PermSettingsRead, PermSettingsSet, PermJobRun, PermDashboardRead, PermRBACManage, PermOrgManage,
+		PermMediaRead, PermMediaWrite,
 	}
 	out := make([]PermDef, 0, len(order))
 	for _, p := range order {
 		out = append(out, PermDef{Perm: p, Label: permLabels[p]})
 	}
 	return out
+}
+
+// PermGrant 一次性权限回填项。
+type PermGrant struct{ Role, Perm string }
+
+// BackfillPerms 新增权限点上线时的一次性授予清单：
+// 仅当全系统尚无任何角色持有该权限时才授予内置角色，避免覆盖运营后续的权限调整。
+func BackfillPerms() []PermGrant {
+	return []PermGrant{
+		{RoleOps, PermOrgManage},
+		{RoleOps, PermMediaWrite},
+		{RoleOps, PermMediaRead},
+		{RoleAuditor, PermMediaRead},
+		{RoleFinance, PermMediaRead},
+		{RoleChannelManager, PermMediaRead},
+	}
 }
 
 // Schema 内核表迁移（p4 §3，ADR-002）。
@@ -165,10 +189,139 @@ ON CONFLICT DO NOTHING;
 `
 
 // Store RBAC 存储与解析。
-type Store struct{ pool *db.Pool }
+type Store struct {
+	pool *db.Pool
+
+	// 账号鉴权快照缓存：后台每个请求要做 超管/准入/权限点/数据范围 四次判定，
+	// 每次都查库会把后台读接口的延迟放大数倍。快照 TTL 见 snapshotTTL，
+	// 写路径（角色/权限/范围/分配）会整体失效；绕过 Store 直接改库（grant-admin CLI）最长滞后一个 TTL。
+	ttl   time.Duration
+	mu    sync.RWMutex
+	snaps map[int64]*userSnapshot
+}
+
+// snapshotTTL 鉴权快照有效期。
+const snapshotTTL = 30 * time.Second
+
+// userSnapshot 一个账号的鉴权快照（一次构建，多次复用）。
+type userSnapshot struct {
+	super   bool
+	isAdmin bool
+	perms   []string
+	permSet map[string]bool
+	codes   []string
+	subtree bool
+	exp     time.Time
+}
 
 // New 构造。
-func New(pool *db.Pool) *Store { return &Store{pool: pool} }
+func New(pool *db.Pool) *Store {
+	return &Store{pool: pool, ttl: snapshotTTL, snaps: map[int64]*userSnapshot{}}
+}
+
+// SetTTL 覆盖快照有效期（0 关闭缓存；测试用）。
+func (s *Store) SetTTL(d time.Duration) { s.ttl = d }
+
+// invalidateAll 角色/权限/范围变更后失效全部快照（变更通常影响多个账号）。
+func (s *Store) invalidateAll() {
+	s.mu.Lock()
+	s.snaps = map[int64]*userSnapshot{}
+	s.mu.Unlock()
+}
+
+// snapshot 取账号鉴权快照（带 TTL 缓存）。
+func (s *Store) snapshot(ctx context.Context, userID int64) (*userSnapshot, error) {
+	if s.ttl > 0 {
+		s.mu.RLock()
+		sn, ok := s.snaps[userID]
+		s.mu.RUnlock()
+		if ok && time.Now().Before(sn.exp) {
+			return sn, nil
+		}
+	}
+	sn, err := s.loadSnapshot(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if s.ttl > 0 {
+		sn.exp = time.Now().Add(s.ttl)
+		s.mu.Lock()
+		s.snaps[userID] = sn
+		s.mu.Unlock()
+	}
+	return sn, nil
+}
+
+// loadSnapshot 一次读取超管标记、角色权限与数据范围：
+//   - 超管：idn_user.admin_role>0（引导态），隐含全部权限、不限范围
+//   - 普通后台账号：角色权限并集（LEFT JOIN 保留"有角色但无权限"的账号，保证 IsAdmin 语义不变）
+func (s *Store) loadSnapshot(ctx context.Context, userID int64) (*userSnapshot, error) {
+	var adminRole int16
+	// 与旧实现一致：查询失败/账号不存在/非正常状态一律按"非超管"处理
+	if err := s.pool.QueryRow(ctx,
+		`SELECT admin_role FROM idn_user WHERE id=$1 AND status IN (0,1)`, userID).Scan(&adminRole); err == nil && adminRole > 0 {
+		return &userSnapshot{super: true, isAdmin: true, permSet: allPermSet(), perms: allPermList()}, nil
+	}
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT COALESCE(rp.perm, '')
+		FROM sys_admin_user_role ur
+		JOIN sys_admin_user au ON au.id=ur.user_id AND au.status=1
+		LEFT JOIN sys_admin_role_permission rp ON rp.role_id=ur.role_id
+		WHERE au.user_id=$1`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	set := map[string]bool{}
+	hasRole := false
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		hasRole = true
+		if p != "" {
+			set[p] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if !hasRole {
+		return &userSnapshot{permSet: map[string]bool{}, perms: []string{}}, nil
+	}
+	codes, subtree, err := s.regionScopeOf(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	perms := make([]string, 0, len(set))
+	for p := range set {
+		perms = append(perms, p)
+	}
+	sort.Strings(perms)
+	return &userSnapshot{isAdmin: true, perms: perms, permSet: set, codes: codes, subtree: subtree}, nil
+}
+
+// allPermSet / allPermList 超管隐含全部已登记权限点。
+func allPermSet() map[string]bool {
+	reg := Registry()
+	set := make(map[string]bool, len(reg))
+	for _, d := range reg {
+		set[d.Perm] = true
+	}
+	return set
+}
+
+func allPermList() []string {
+	reg := Registry()
+	out := make([]string, 0, len(reg))
+	for _, d := range reg {
+		out = append(out, d.Perm)
+	}
+	sort.Strings(out)
+	return out
+}
 
 // Seed 幂等写入内置角色与默认权限：角色首次创建时写默认权限（此后由运营配置，不回填）。
 func (s *Store) Seed(ctx context.Context) error {
@@ -196,70 +349,41 @@ func (s *Store) Seed(ctx context.Context) error {
 
 // IsSuper 是否超管（引导态 `idn_user.admin_role>0`）。
 func (s *Store) IsSuper(ctx context.Context, userID int64) (bool, error) {
-	var role int16
-	if err := s.pool.QueryRow(ctx, `SELECT admin_role FROM idn_user WHERE id=$1 AND status IN (0,1)`, userID).Scan(&role); err != nil {
-		return false, nil
+	sn, err := s.snapshot(ctx, userID)
+	if err != nil {
+		return false, nil // 与旧实现一致：查询失败按非超管处理
 	}
-	return role > 0, nil
+	return sn.super, nil
 }
 
 // IsAdmin 后台准入：超管或拥有任一角色。
 func (s *Store) IsAdmin(ctx context.Context, userID int64) (bool, error) {
-	if super, _ := s.IsSuper(ctx, userID); super {
-		return true, nil
-	}
-	var n int
-	if err := s.pool.QueryRow(ctx, `
-		SELECT count(1) FROM sys_admin_user_role ur
-		JOIN sys_admin_user au ON au.id=ur.user_id AND au.status=1
-		WHERE au.user_id=$1`, userID).Scan(&n); err != nil {
+	sn, err := s.snapshot(ctx, userID)
+	if err != nil {
 		return false, err
 	}
-	return n > 0, nil
+	return sn.isAdmin, nil
 }
 
-// Perms 用户有效权限（超管=全部；否则角色权限并集）。
+// Perms 用户有效权限（超管=全部；否则角色权限并集，已排序）。
 func (s *Store) Perms(ctx context.Context, userID int64) ([]string, error) {
-	if super, _ := s.IsSuper(ctx, userID); super {
-		all := make([]string, 0, len(permLabels))
-		for _, d := range Registry() {
-			all = append(all, d.Perm)
-		}
-		return all, nil
-	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT DISTINCT rp.perm FROM sys_admin_user_role ur
-		JOIN sys_admin_user au ON au.id=ur.user_id AND au.status=1
-		JOIN sys_admin_role_permission rp ON rp.role_id=ur.role_id
-		WHERE au.user_id=$1`, userID)
+	sn, err := s.snapshot(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
+	if len(sn.perms) == 0 {
+		return []string{}, nil
 	}
-	sort.Strings(out)
-	return out, rows.Err()
+	return sn.perms, nil
 }
 
-// HasPerm 是否具备某权限。
+// HasPerm 是否具备某权限（O(1) 查快照，不再每次取全量权限列表再线性遍历）。
 func (s *Store) HasPerm(ctx context.Context, userID int64, perm string) (bool, error) {
-	perms, err := s.Perms(ctx, userID)
+	sn, err := s.snapshot(ctx, userID)
 	if err != nil {
 		return false, err
 	}
-	for _, p := range perms {
-		if p == perm {
-			return true, nil
-		}
-	}
-	return false, nil
+	return sn.permSet[perm], nil
 }
 
 // Roles 全部角色（含各类权限）。
@@ -354,7 +478,7 @@ func (s *Store) SetRolePerms(ctx context.Context, code string, perms []string, e
 			return fmt.Errorf("反提权：无权授予 %s", p)
 		}
 	}
-	return s.pool.InTx(ctx, func(tx db.Tx) error {
+	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM sys_admin_role_permission WHERE role_id=(SELECT id FROM sys_admin_role WHERE code=$1)`, code); err != nil {
 			return err
 		}
@@ -366,7 +490,11 @@ func (s *Store) SetRolePerms(ctx context.Context, code string, perms []string, e
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	s.invalidateAll()
+	return nil
 }
 
 // CreateRole 创建自定义角色（非内置）。
@@ -379,7 +507,11 @@ func (s *Store) CreateRole(ctx context.Context, code, name string) error {
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO sys_admin_role (code, name, protected, builtin) VALUES ($1,$2,false,false)
 		ON CONFLICT (code) DO NOTHING`, code, name)
-	return err
+	if err != nil {
+		return err
+	}
+	s.invalidateAll()
+	return nil
 }
 
 // DeleteRole 删除角色（超管/内置不可删；有在用账号不可删）。
@@ -401,13 +533,17 @@ func (s *Store) DeleteRole(ctx context.Context, code string) error {
 	if n > 0 {
 		return fmt.Errorf("角色仍被 %d 个账号使用", n)
 	}
-	return s.pool.InTx(ctx, func(tx db.Tx) error {
+	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM sys_admin_role_permission WHERE role_id=(SELECT id FROM sys_admin_role WHERE code=$1)`, code); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `DELETE FROM sys_admin_role WHERE code=$1`, code)
 		return err
-	})
+	}); err != nil {
+		return err
+	}
+	s.invalidateAll()
+	return nil
 }
 
 // AssignRoles 设置账号角色（替换式）。反提权：非超管只能分配权限不超出自身的角色。
@@ -463,7 +599,7 @@ func (s *Store) AssignRoles(ctx context.Context, userID int64, codes []string, e
 			}
 		}
 	}
-	return s.pool.InTx(ctx, func(tx db.Tx) error {
+	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
 		var adminID int64
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO sys_admin_user (user_id, status) VALUES ($1,1)
@@ -481,7 +617,11 @@ func (s *Store) AssignRoles(ctx context.Context, userID int64, codes []string, e
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	s.invalidateAll()
+	return nil
 }
 
 // AdminRoles 某账号当前角色编码。
@@ -563,14 +703,27 @@ func (s *Store) SetRoleScope(ctx context.Context, code string, regionCodes []str
 	_, err = s.pool.Exec(ctx,
 		`UPDATE sys_admin_role SET region_codes=$2, include_subtree=$3 WHERE code=$1`,
 		code, clean, includeSubtree)
-	return err
+	if err != nil {
+		return err
+	}
+	s.invalidateAll()
+	return nil
 }
 
 // RegionScope 用户数据范围：超管不限（返回空）；否则为其各角色区域并集 + 是否含子区域。
 func (s *Store) RegionScope(ctx context.Context, userID int64) ([]string, bool, error) {
-	if super, _ := s.IsSuper(ctx, userID); super {
-		return nil, false, nil
+	sn, err := s.snapshot(ctx, userID)
+	if err != nil {
+		return nil, false, err
 	}
+	if sn.super || len(sn.codes) == 0 {
+		return nil, sn.subtree, nil
+	}
+	return sn.codes, sn.subtree, nil
+}
+
+// regionScopeOf 直查角色区域（供快照构建；不递归回快照）。
+func (s *Store) regionScopeOf(ctx context.Context, userID int64) ([]string, bool, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT COALESCE(r.region_codes,'{}'), r.include_subtree FROM sys_admin_user_role ur
 		JOIN sys_admin_user au ON au.id=ur.user_id AND au.status=1

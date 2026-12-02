@@ -1,6 +1,7 @@
 import { Component, PropsWithChildren } from 'react'
 import Taro from '@tarojs/taro'
-import { api } from './services/request'
+import { api, setUnauthorizedHandler } from './services/request'
+import { ensureLogin } from './services/auth'
 import { getToken } from './utils/token'
 import './app.css'
 
@@ -37,6 +38,16 @@ const stopBadgePolling = () => {
 
 class App extends Component<PropsWithChildren> {
   componentDidMount() {
+    // 令牌失效后自动补一次静默登录（限频，避免 401 风暴时反复登录）
+    let lastRecover = 0
+    setUnauthorizedHandler(() => {
+      const now = Date.now()
+      if (now - lastRecover < 30000) return
+      lastRecover = now
+      void ensureLogin()
+        .then(() => void refreshBadge())
+        .catch(() => undefined)
+    })
     Taro.onError((err) => {
       try {
         Taro.setStorageSync('last_error', String(err).slice(0, 500))

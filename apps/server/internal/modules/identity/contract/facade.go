@@ -67,7 +67,12 @@ type Facade interface {
 	// GrantAdmin 授予/取消平台管理员（运维引导）。
 	GrantAdmin(ctx context.Context, userID int64, admin bool) error
 	// Authenticate 校验 Access Token，返回用户 ID 与授权版本。
+	// 除验签与有效期外还校验会话未吊销：登出/被踢/改密后的令牌立即失效。
 	Authenticate(ctx context.Context, accessToken string) (userID int64, authzVer int, err error)
+	// Logout 登出当前会话（按令牌 sid 吊销，幂等）。
+	Logout(ctx context.Context, accessToken string) error
+	// ForceLogoutAll 吊销账号全部会话并递增 authz_ver（改密后强制重新登录），返回吊销条数。
+	ForceLogoutAll(ctx context.Context, userID int64) (revoked int64, err error)
 	SessionOf(ctx context.Context, userID int64) (activeSessions int, err error)
 	UserBrief(ctx context.Context, userID int64) (UserBrief, error)
 	// UpdateNickname 本人修改昵称（1–20 字），返回更新后的摘要。

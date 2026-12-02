@@ -30,6 +30,7 @@ import (
 type Repo interface {
 	InsertItem(ctx context.Context, tx db.Tx, it infra.Item) error
 	GetItem(ctx context.Context, id int64) (infra.Item, error)
+	CardMetas(ctx context.Context, ids []int64) (map[int64]contentcontract.CardMeta, error)
 	UpdateItem(ctx context.Context, tx db.Tx, it infra.Item) error
 	DeleteSub(ctx context.Context, tx db.Tx, kind string, itemID int64) error
 	ListByOwner(ctx context.Context, ownerID int64, kind string) ([]infra.Item, error)
@@ -390,6 +391,11 @@ func (s *Service) Get(ctx context.Context, viewerID, itemID int64) (contentcontr
 	out.MemberGate = hidden
 	out.UnlockReason = reason
 	return out, nil
+}
+
+// CardMetasOf 批量取列表卡片投影（发布人/封面），供 BFF 列表聚合避免 N+1。
+func (s *Service) CardMetasOf(ctx context.Context, itemIDs []int64) (map[int64]contentcontract.CardMeta, error) {
+	return s.repo.CardMetas(ctx, itemIDs)
 }
 
 // ListByOwner 我的发布。

@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS idn_login_attempt (
 	ip inet,
 	created_at timestamptz NOT NULL DEFAULT now()
 );
+-- 登录风控：按手机号查近期失败次数（登录是绝不能慢的路径，缺索引会全表扫描）
+CREATE INDEX IF NOT EXISTS idx_idn_attempt_phone_time ON idn_login_attempt(phone_hmac, created_at DESC) WHERE success=false;
 
 CREATE TABLE IF NOT EXISTS idn_sms_code (
 	id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -55,6 +57,13 @@ CREATE TABLE IF NOT EXISTS idn_sms_code (
 	used_at timestamptz,
 	created_at timestamptz NOT NULL DEFAULT now()
 );
+-- 验证码按场景隔离：login / step_up / reset 的码互不通用（防止登录码被拿去重置密码）
+ALTER TABLE idn_sms_code ADD COLUMN IF NOT EXISTS scene varchar(16) NOT NULL DEFAULT 'login';
+-- 单码尝试次数：达到上限即作废，避免 6 位码在有效期内被无限猜
+ALTER TABLE idn_sms_code ADD COLUMN IF NOT EXISTS attempts smallint NOT NULL DEFAULT 0;
+-- 验证码核销：按 (手机号, 码哈希, 场景) 命中未使用记录
+CREATE INDEX IF NOT EXISTS idx_idn_sms_code_lookup ON idn_sms_code(phone_hmac, code_hash, scene) WHERE used_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_idn_sms_code_scene ON idn_sms_code(phone_hmac, scene, used_at);
 
 -- 短信发送台账（先落库再发送；失败由 identity.sms_dispatch 补偿）
 CREATE TABLE IF NOT EXISTS idn_sms_message (

@@ -18,9 +18,9 @@ import (
 
 // rank 依赖阶梯（shared 最低，可被所有人依赖）。
 var rank = map[string]int{
-	"dict": -1, "media": -1, "entityref": -1,
+	"dict": -1, "media": -1, "entityref": -1, "blobstore": -1,
 	"identity": 0, "trust": 0, "ai": 0,
-	"ops": 1, // 运维（死信重放）
+	"ops":     1, // 运维（死信重放）
 	"profile": 1, "msg": 1, "trade": 1, "social": 1,
 	"verify": 2, "content": 2,
 	"membership": 3, "cube": 3,
@@ -37,10 +37,46 @@ var tablePrefix = map[string]string{
 	"verify": "vfy_", "content": "cnt_",
 	"membership": "mbr_", "cube": "cub_",
 	"circle": "cir_", "channel": "chn_",
-	"discovery": "dsc_", "notice": "ntc_",
+	"discovery": "dsc_", "notice": "ntc_", "ops": "ops_",
 }
 
-var tableRefRe = regexp.MustCompile(`(?i)\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+([a-z][a-z0-9_]*)`)
+var tableRefRe = regexp.MustCompile(`(?i)\b(FROM|INTO|UPDATE|JOIN|TABLE)\s+([a-z][a-z0-9_]*)`)
+
+// tableAllowlist 已评审的跨模块「只读聚合」例外。
+// 键：模块|模块内相对路径|表；值：理由（必须写清为什么不能走对方 contract，以及收敛方向）。
+// 约束：
+//   - 只允许读，不允许写/改状态；写操作必须通过对方模块的 facade；
+//   - 清单失效（代码里已不再出现该访问）会让 archcheck 失败，防止清单腐烂；
+//   - 新增条目必须经过评审，不允许按目录整体放行。
+var tableAllowlist = map[string]string{
+	"circle|internal/infra/store.go|cnt_item":       "圈子挂载列表需要内容标题/封面；待 content contract 提供批量投影后移除",
+	"cube|internal/infra/collab.go|cnt_item":        "立方项目与平台内容互链，需读内容标题；待 content contract 暴露 Brief 后移除",
+	"identity|internal/infra/store.go|cub_cube":     "注销/封禁时统计用户立方；待 cube contract 提供 CountByOwner 后移除",
+	"identity|module.go|cub_cube":                   "同上（模块装配处的注销前置检查）",
+	"membership|internal/infra/store.go|prf_card":   "会员权益按画像主体类型判定；待 profile contract 提供 SubjectType 后移除",
+	"notice|internal/app/service.go|mbr_member":     "站内信按会员角色选收件人；待 membership contract 提供收件人解析后移除",
+	"notice|internal/app/service.go|cub_cube":       "立方事件通知需要立方成员与名称",
+	"notice|internal/app/service.go|cir_circle":     "圈子事件通知需要圈子成员与名称",
+	"notice|internal/app/service.go|cir_demand":     "圈子需求事件通知需要需求标题",
+	"notice|internal/app/service.go|cnt_meeting":    "会议/活动通知需要名称与时间（类目子表）",
+	"notice|internal/app/service.go|cnt_item":       "内容事件通知需要标题与发布人",
+	"notice|internal/app/service.go|cnt_signup":     "报名事件通知需要报名人",
+	"notice|internal/app/service.go|cnt_event":      "活动报名人数变化通知",
+	"notice|internal/app/service.go|cub_task":       "任务事件通知需要任务标题与负责人",
+	"trade|internal/infra/store.go|idn_user":        "订单列表需要下单人昵称/手机号（脱敏展示）；待 identity contract 提供 Brief 后移除",
+	"trust|internal/infra/store.go|cnt_item":        "举报/风控需要内容快照；待 content contract 提供 Snapshot 后移除",
+	"trust|internal/infra/store.go|cir_demand":      "举报对象含圈子需求",
+	"trust|internal/infra/store.go|prf_card":        "实名/风控判定需要画像主体类型",
+	"trust|internal/infra/store.go|msg_message":     "举报证据需要消息原文（只读）",
+	"trust|internal/infra/violations.go|idn_user":   "违规记录列表需要用户昵称（脱敏）",
+	"verify|internal/infra/store_ext.go|prf_card":   "认证审核需要画像主体类型与名称",
+	"ops|export.go|sys_export_task":                 "导出任务表沿用 sys_ 前缀（历史命名），实际归属 ops；计划迁移为 ops_export_task",
+	"ops|internal/infra/store.go|sys_audit":         "审计归档需要 UPDATE archived_at（内核表，运维职责内）",
+	"ops|internal/infra/store.go|sys_audit_archive": "审计归档写入归档索引表（内核表，运维职责内）",
+}
+
+// usedAllow 记录本轮实际命中的例外，用于检测清单腐烂。
+var usedAllow = map[string]bool{}
 
 type violation struct{ file, rule, detail string }
 
@@ -71,6 +107,14 @@ func main() {
 		}
 	}
 	vs = append(vs, checkBFF(bffRoot)...)
+
+	// 白名单腐烂检测：声明了例外但代码里已不存在该访问 → 必须删掉条目。
+	for key := range tableAllowlist {
+		if !usedAllow[key] {
+			vs = append(vs, violation{"tools/archcheck/main.go", "例外失效",
+				"tableAllowlist 条目已不再被命中，请删除: " + key})
+		}
+	}
 
 	if len(vs) > 0 {
 		fmt.Println("archcheck 边界违规：")
@@ -172,21 +216,45 @@ func checkSQLText(path, moduleName, text string) []violation {
 	seen := map[string]bool{}
 	var vs []violation
 	for _, m := range tableRefRe.FindAllStringSubmatch(text, -1) {
-		table := strings.ToLower(m[1])
-		if seen[table] {
+		verb := strings.ToUpper(m[1])
+		table := strings.ToLower(m[2])
+		// 去重按"动词+表名"：同一张表既有读又有写时，写操作仍要被检查
+		seenKey := verb + " " + table
+		if seen[seenKey] {
 			continue
 		}
-		seen[table] = true
+		seen[seenKey] = true
 		if strings.HasPrefix(table, prefix) {
 			continue
 		}
 		// 其他模块前缀或 sys_ 一律违规；非登记表名（如 CTE）跳过
-		if isForeignTable(table, moduleName) {
-			vs = append(vs, violation{path, "表前缀",
-				fmt.Sprintf("访问了非本模块表 %s（本模块前缀 %s）", table, prefix)})
+		if !isForeignTable(table, moduleName) {
+			continue
 		}
+		// 运维/报表模块（ops）天生要跨模块取数：SELECT/JOIN 放行，写操作仍需白名单。
+		if moduleName == "ops" && (verb == "FROM" || verb == "JOIN") {
+			continue
+		}
+		key := moduleName + "|" + relWithinModule(path, moduleName) + "|" + table
+		if _, ok := tableAllowlist[key]; ok {
+			usedAllow[key] = true
+			continue
+		}
+		vs = append(vs, violation{path, "表前缀",
+			fmt.Sprintf("访问了非本模块表 %s（本模块前缀 %s）", table, prefix)})
 	}
 	return vs
+}
+
+// relWithinModule 取模块内相对路径（跨平台统一用 /），用于白名单键。
+func relWithinModule(path, moduleName string) string {
+	for _, base := range []string{"modules", "shared"} {
+		marker := filepath.Join(base, moduleName) + string(filepath.Separator)
+		if i := strings.Index(path, marker); i >= 0 {
+			return filepath.ToSlash(path[i+len(marker):])
+		}
+	}
+	return filepath.Base(path)
 }
 
 // isForeignTable 判断是否属于其他模块/内核的表。

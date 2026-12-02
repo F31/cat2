@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Config 启动配置。
@@ -15,8 +16,11 @@ type Config struct {
 	HTTPAddr    string
 	// PaginationMaxLimit 单次列表请求最大条数（0=使用默认 200）。
 	PaginationMaxLimit int
-	Roles              []string // api / worker / scheduler / admin
-	Modules            []string // modules.enabled；空=全部
+	// NodeID 雪花 ID 节点号（0~1023；0=未指定，按主机名稳定派生）。
+	// 多副本部署必须保证各实例不同，否则同毫秒会生成相同 ID 造成主键冲突。
+	NodeID  int64
+	Roles   []string // api / worker / scheduler / admin
+	Modules []string // modules.enabled；空=全部
 
 	// 微信
 	WeChatAppID     string
@@ -75,6 +79,22 @@ type Config struct {
 	// Redis（S1：缓存；未配置则用进程内缓存）
 	RedisAddr     string
 	RedisPassword string
+	// Redis 连接池与命令超时（池化避免单连接串行；超时防止 Redis 抖动拖住请求）
+	RedisPoolSize  int64
+	RedisOpTimeout time.Duration
+
+	// TrustedProxies 可信反向代理网段（CIDR 或单 IP，逗号分隔）。
+	// 仅当请求来自回环或这些网段时才采信 X-Real-IP；未配置=只信任回环。
+	TrustedProxies []string
+
+	// PostgreSQL 连接池与连接级超时（0=沿用 pgx 默认；测试构造 Config 时为 0 即不覆盖）。
+	DBMaxConns       int64
+	DBMinConns       int64
+	DBConnMaxLife    time.Duration
+	DBConnMaxIdle    time.Duration
+	DBStatementLimit time.Duration
+	DBIdleTxLimit    time.Duration
+	DBLockLimit      time.Duration
 
 	// DevSMSCode 非空时作为固定短信验证码（开发/联调；生产必须留空）
 	DevSMSCode string
@@ -103,6 +123,7 @@ func FromEnv() Config {
 		DatabaseURL:             getenv("CATCUBE_DATABASE_URL", "postgres://catcube:catcube@localhost:5432/catcube?sslmode=disable"),
 		HTTPAddr:                getenv("CATCUBE_HTTP_ADDR", ":8080"),
 		PaginationMaxLimit:      int(getenvInt("CATCUBE_PAGINATION_MAX_LIMIT", 200)),
+		NodeID:                  getenvInt("CATCUBE_NODE_ID", 0),
 		Roles:                   split(getenv("CATCUBE_ROLES", "api,worker,scheduler,admin")),
 		Modules:                 split(getenv("CATCUBE_MODULES", "")),
 		AdminPhone:              getenv("CATCUBE_ADMIN_PHONE", ""),
@@ -147,6 +168,16 @@ func FromEnv() Config {
 		AlertReviewBacklog:      int(getenvInt("CATCUBE_ALERT_REVIEW_BACKLOG", 200)),
 		RedisAddr:               getenv("CATCUBE_REDIS_ADDR", ""),
 		RedisPassword:           getenv("CATCUBE_REDIS_PASSWORD", ""),
+		RedisPoolSize:           getenvInt("CATCUBE_REDIS_POOL_SIZE", 8),
+		RedisOpTimeout:          getenvDuration("CATCUBE_REDIS_OP_TIMEOUT", 500*time.Millisecond),
+		TrustedProxies:          split(getenv("CATCUBE_TRUSTED_PROXIES", "")),
+		DBMaxConns:              getenvInt("CATCUBE_DB_MAX_CONNS", 25),
+		DBMinConns:              getenvInt("CATCUBE_DB_MIN_CONNS", 5),
+		DBConnMaxLife:           getenvDuration("CATCUBE_DB_CONN_MAX_LIFE", 30*time.Minute),
+		DBConnMaxIdle:           getenvDuration("CATCUBE_DB_CONN_MAX_IDLE", 5*time.Minute),
+		DBStatementLimit:        getenvDuration("CATCUBE_DB_STATEMENT_TIMEOUT", 3*time.Second),
+		DBIdleTxLimit:           getenvDuration("CATCUBE_DB_IDLE_TX_TIMEOUT", 10*time.Second),
+		DBLockLimit:             getenvDuration("CATCUBE_DB_LOCK_TIMEOUT", 2*time.Second),
 		OTelEnabled:             getenvBool("CATCUBE_OTEL_ENABLED", false),
 		OTelService:             getenv("CATCUBE_OTEL_SERVICE", "catcube"),
 		OTelEndpoint:            getenv("CATCUBE_OTEL_ENDPOINT", "otel-collector:4317"),
@@ -211,6 +242,21 @@ func getenvInt(k string, def int64) int64 {
 		return def
 	}
 	return n
+}
+
+// getenvDuration 解析时长：纯数字按毫秒，也接受 "3s"/"500ms" 这类写法。
+func getenvDuration(k string, def time.Duration) time.Duration {
+	v := strings.TrimSpace(os.Getenv(k))
+	if v == "" {
+		return def
+	}
+	if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+		return time.Duration(n) * time.Millisecond
+	}
+	if d, err := time.ParseDuration(v); err == nil {
+		return d
+	}
+	return def
 }
 
 func split(s string) []string {

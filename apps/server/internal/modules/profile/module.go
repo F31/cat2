@@ -146,6 +146,11 @@ func (m *Module) CardOf(ctx context.Context, userID int64) (contract.Card, error
 	return m.svc.PublicCard(ctx, userID)
 }
 
+// CardsOfMany 批量取对外名片（BFF 列表补全作者信息）。
+func (m *Module) CardsOfMany(ctx context.Context, userIDs []int64) (map[int64]contract.Card, error) {
+	return m.svc.PublicCardsOf(ctx, userIDs)
+}
+
 func (m *Module) CompletionOf(ctx context.Context, userID int64) (contract.Completion, error) {
 	return m.svc.Completion(ctx, userID)
 }

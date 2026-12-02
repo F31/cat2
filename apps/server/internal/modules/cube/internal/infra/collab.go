@@ -181,6 +181,32 @@ func (s *Store) GetTask(ctx context.Context, id int64) (Task, error) {
 	return t, err
 }
 
+// OpenTaskCounts 批量统计各立方的未完成任务数（status 0待办/1进行中）。
+// 立方首页只需"待办数"，逐立方 ListTasks 会拉全量任务（N+1 + 大结果集）。
+func (s *Store) OpenTaskCounts(ctx context.Context, cubeIDs []int64) (map[int64]int, error) {
+	out := make(map[int64]int, len(cubeIDs))
+	if len(cubeIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT cube_id, count(1) FROM cub_task
+		WHERE cube_id = ANY($1) AND status IN (0,1)
+		GROUP BY cube_id`, cubeIDs)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return out, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
 // ListTasks 立方内任务（projectID=0 表示全部）。
 func (s *Store) ListTasks(ctx context.Context, cubeID, projectID int64) ([]Task, error) {
 	rows, err := s.pool.Query(ctx, `

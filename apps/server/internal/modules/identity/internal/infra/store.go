@@ -237,6 +237,37 @@ func (s *Store) RevokeSessions(ctx context.Context, tx db.Tx, ids []int64) error
 	return err
 }
 
+// SessionAlive 会话是否仍有效（未吊销、未过期）。
+// 用于校验 Access Token 里的 sid：只验签不看 sid 的话，被吊销/被踢的会话在 Access 有效期内仍然畅通。
+func (s *Store) SessionAlive(ctx context.Context, sessionID int64) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM idn_session WHERE id=$1 AND revoked_at IS NULL AND expires_at>now())`,
+		sessionID).Scan(&ok)
+	return ok, err
+}
+
+// RevokeSession 吊销单个会话（用户主动登出）。
+func (s *Store) RevokeSession(ctx context.Context, sessionID int64) error {
+	_, err := s.pool.Exec(ctx, `UPDATE idn_session SET revoked_at=now() WHERE id=$1 AND revoked_at IS NULL`, sessionID)
+	return err
+}
+
+// RevokeAllSessions 吊销账号全部有效会话，返回吊销条数（改密/重置密码后强制下线）。
+func (s *Store) RevokeAllSessions(ctx context.Context, tx db.Tx, userID int64) (int64, error) {
+	tag, err := tx.Exec(ctx, `UPDATE idn_session SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL`, userID)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+// BumpAuthzVer 递增鉴权版本：令该账号已签发的 Access/Refresh 一并失效。
+func (s *Store) BumpAuthzVer(ctx context.Context, tx db.Tx, userID int64) error {
+	_, err := tx.Exec(ctx, `UPDATE idn_user SET authz_ver=authz_ver+1, updated_at=now() WHERE id=$1`, userID)
+	return err
+}
+
 // CreateSession 新建会话（存 refresh 哈希，不存明文）。
 func (s *Store) CreateSession(ctx context.Context, tx db.Tx, userID int64, refreshHash []byte, device string, ttl time.Duration) (int64, error) {
 	id := int64(ids.New())
@@ -313,14 +344,33 @@ func (s *Store) FailuresSinceLastSuccess(ctx context.Context, phoneHMAC []byte) 
 }
 
 // ConsumeSMSCode 校验并作废验证码（原子：命中即置 used_at）。
-func (s *Store) ConsumeSMSCode(ctx context.Context, phoneHMAC, codeHash []byte) (bool, error) {
+// scene 必须匹配：登录码不能用于二次验证或重置密码。
+func (s *Store) ConsumeSMSCode(ctx context.Context, phoneHMAC, codeHash []byte, scene string) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE idn_sms_code SET used_at=now()
-		WHERE phone_hmac=$1 AND code_hash=$2 AND used_at IS NULL AND expires_at>now()`, phoneHMAC, codeHash)
+		WHERE phone_hmac=$1 AND code_hash=$2 AND scene=$3 AND used_at IS NULL AND expires_at>now()`,
+		phoneHMAC, codeHash, scene)
 	if err != nil {
 		return false, err
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+// FailSMSCode 记一次校验失败：累计该场景最新未用码的 attempts，
+// 达到上限即作废（6 位码在 5 分钟有效期内不能被无限猜）。
+func (s *Store) FailSMSCode(ctx context.Context, phoneHMAC []byte, scene string, maxAttempts int) error {
+	if maxAttempts <= 0 {
+		maxAttempts = 5
+	}
+	_, err := s.pool.Exec(ctx, `
+		UPDATE idn_sms_code
+		SET attempts = attempts + 1,
+		    used_at = CASE WHEN attempts + 1 >= $3 THEN now() ELSE used_at END
+		WHERE id = (
+			SELECT id FROM idn_sms_code
+			WHERE phone_hmac=$1 AND scene=$2 AND used_at IS NULL AND expires_at>now()
+			ORDER BY created_at DESC LIMIT 1)`, phoneHMAC, scene, maxAttempts)
+	return err
 }
 
 // LogDeactivation 注销留痕（原因）。

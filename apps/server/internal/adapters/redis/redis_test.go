@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -219,4 +221,166 @@ func (c *memCache) Del(_ context.Context, k string) error {
 	return nil
 }
 
+// TestFallbackBreakerOpens 连续失败达阈值后应短路主库，避免每个请求都等一次超时。
+func TestFallbackBreakerOpens(t *testing.T) {
+	s, addr := startFake(t)
+	s.mu.Lock()
+	s.fail = true // 主库从一开始就不可用
+	s.mu.Unlock()
+
+	primary := NewPool(addr, "", Options{PoolSize: 1, OpTimeout: 200 * time.Millisecond})
+	defer primary.Close()
+	fb := NewFallback(primary, newMemCache(), nil)
+	fb.SetBreaker(2, time.Minute)
+	ctx := context.Background()
+
+	// 前两次允许打主库（失败），之后熔断打开
+	for i := 0; i < 2; i++ {
+		if err := fb.Set(ctx, "a", []byte("1"), time.Minute); err != nil {
+			t.Fatalf("降级写入应成功: %v", err)
+		}
+	}
+	// 熔断打开后直接走备，不再产生主库调用（用计数验证：让假服务器恢复也不应被读到）
+	s.mu.Lock()
+	s.fail = false
+	s.mu.Unlock()
+	if _, ok, err := fb.Get(ctx, "a"); err != nil || !ok {
+		t.Fatalf("熔断期间应命中备缓存: %v %v", ok, err)
+	}
+	if err := fb.Set(ctx, "b", []byte("2"), time.Minute); err != nil {
+		t.Fatalf("熔断期间写入备应成功: %v", err)
+	}
+	s.mu.Lock()
+	_, inPrimary := s.data["b"]
+	s.mu.Unlock()
+	if inPrimary {
+		t.Fatal("熔断期间不应再写主库")
+	}
+
+	// 冷却结束后恢复尝试主库
+	fb.SetBreaker(2, time.Millisecond)
+	time.Sleep(5 * time.Millisecond)
+	if err := fb.Set(ctx, "c", []byte("3"), time.Minute); err != nil {
+		t.Fatalf("恢复后写入失败: %v", err)
+	}
+	s.mu.Lock()
+	_, okPrimary := s.data["c"]
+	s.mu.Unlock()
+	if !okPrimary {
+		t.Fatal("冷却结束后应恢复写入主库")
+	}
+}
+
 var _ = errors.Is
+
+// TestPoolConcurrentCommands 连接池并发复用：32 个 goroutine 共用 4 条连接，
+// 所有命令都应成功，且 INCR 计数精确（说明每条命令都完整往返、没有串包）。
+func TestPoolConcurrentCommands(t *testing.T) {
+	_, addr := startFake(t)
+	c := NewPool(addr, "", Options{PoolSize: 4, OpTimeout: time.Second})
+	defer c.Close()
+	ctx := context.Background()
+
+	const workers, rounds = 32, 20
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			key := fmt.Sprintf("k%d", i%8)
+			for j := 0; j < rounds; j++ {
+				if err := c.Set(ctx, key, []byte("v"), time.Minute); err != nil {
+					t.Errorf("set: %v", err)
+					return
+				}
+				if v, ok, err := c.Get(ctx, key); err != nil || !ok || string(v) != "v" {
+					t.Errorf("get: %q %v %v", v, ok, err)
+					return
+				}
+				if _, err := c.Incr(ctx, "cnt"); err != nil {
+					t.Errorf("incr: %v", err)
+					return
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	v, ok, err := c.Get(ctx, "cnt")
+	if err != nil || !ok {
+		t.Fatalf("计数读取失败: %v %v", ok, err)
+	}
+	if got := string(v); got != strconv.Itoa(workers*rounds) {
+		t.Fatalf("INCR 计数 = %s，期望 %d（可能出现请求串包）", got, workers*rounds)
+	}
+	if c.PoolSize() != 4 {
+		t.Fatalf("PoolSize = %d", c.PoolSize())
+	}
+}
+
+// TestCommandTimeout 服务端一直不回复时，命令必须在默认操作超时内失败。
+// 旧实现（单连接 + 全局锁）会让后续所有缓存调用排在一条慢连接后面。
+func TestCommandTimeout(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				_, _ = io.Copy(io.Discard, c) // 只读不回，模拟 Redis 假死
+			}(conn)
+		}
+	}()
+
+	c := NewPool(ln.Addr().String(), "", Options{PoolSize: 2, OpTimeout: 100 * time.Millisecond})
+	defer c.Close()
+
+	start := time.Now()
+	if _, _, err := c.Get(context.Background(), "k"); err == nil {
+		t.Fatal("服务端不回复时应超时失败")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("操作超时未生效，耗时 %v", elapsed)
+	}
+}
+
+// TestServerErrorKeepsConnection -ERR 属于命令层错误，连接应可继续复用。
+func TestServerErrorKeepsConnection(t *testing.T) {
+	_, addr := startFake(t)
+	c := New(addr, "")
+	defer c.Close()
+
+	_, err := c.do(context.Background(), "BADCMD")
+	if err == nil {
+		t.Fatal("未知命令应返回服务端错误")
+	}
+	var se *ServerError
+	if !errors.As(err, &se) {
+		t.Fatalf("应为 ServerError，实际 %T: %v", err, err)
+	}
+	if err := c.Ping(context.Background()); err != nil {
+		t.Fatalf("服务端错误后连接应可复用: %v", err)
+	}
+}
+
+// TestCloseRejectsCommands 关闭后不再接受命令。
+func TestCloseRejectsCommands(t *testing.T) {
+	_, addr := startFake(t)
+	c := New(addr, "")
+	if err := c.Ping(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Ping(context.Background()); !errors.Is(err, ErrClosed) {
+		t.Fatalf("关闭后应返回 ErrClosed，实际 %v", err)
+	}
+}

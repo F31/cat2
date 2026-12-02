@@ -89,6 +89,9 @@ type OrgBrief struct {
 type Facade interface {
 	// CardOf 取名片（对外只读视图，敏感字段已过滤）。
 	CardOf(ctx context.Context, userID int64) (Card, error)
+	// CardsOfMany 批量取名片（对外只读视图），列表聚合用，避免逐条 CardOf。
+	// 不存在的用户不会出现在结果中。
+	CardsOfMany(ctx context.Context, userIDs []int64) (map[int64]Card, error)
 	// AdminCardOf 后台取完整名片视图（不做展示过滤；仍不含联系方式/证件号明文）。
 	AdminCardOf(ctx context.Context, userID int64) (Card, error)
 	// AdminUpdateOrgCard 后台维护组织名片字段（跳过认证锁定，保留联系方式和资质材料）。

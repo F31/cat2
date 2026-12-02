@@ -135,6 +135,11 @@ func (m *Module) Submit(ctx context.Context, userID, itemID int64) (contentcontr
 func (m *Module) Get(ctx context.Context, viewerID, itemID int64) (contentcontract.Item, error) {
 	return m.svc.Get(ctx, viewerID, itemID)
 }
+
+// CardMetasOf 批量取列表卡片投影（BFF 首屏/搜索聚合，避免逐条 Get）。
+func (m *Module) CardMetasOf(ctx context.Context, itemIDs []int64) (map[int64]contentcontract.CardMeta, error) {
+	return m.svc.CardMetasOf(ctx, itemIDs)
+}
 func (m *Module) ListByOwner(ctx context.Context, ownerID int64, kindName string) ([]contentcontract.Item, error) {
 	return m.svc.ListByOwner(ctx, ownerID, kindName)
 }

@@ -28,7 +28,7 @@ type SMSMessage struct {
 }
 
 // CreateSMSCodeAndMessage 同一事务内：作废旧码 → 写入新码 → 写入发送台账。
-// 返回台账 ID（发送结果回写用）。
+// 返回台账 ID（发送结果回写用）。验证码带 scene，登录码与重置码互不通用。
 func (s *Store) CreateSMSCodeAndMessage(ctx context.Context, phoneHMAC, codeHash, phoneEnc []byte,
 	ttl time.Duration, scene, templateID, ip string) (int64, error) {
 	var id int64
@@ -38,8 +38,8 @@ func (s *Store) CreateSMSCodeAndMessage(ctx context.Context, phoneHMAC, codeHash
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO idn_sms_code (phone_hmac, code_hash, expires_at, created_at)
-			VALUES ($1,$2,now()+make_interval(secs => $3),now())`, phoneHMAC, codeHash, ttl.Seconds()); err != nil {
+			INSERT INTO idn_sms_code (phone_hmac, code_hash, scene, expires_at, created_at)
+			VALUES ($1,$2,$3,now()+make_interval(secs => $4),now())`, phoneHMAC, codeHash, scene, ttl.Seconds()); err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `
@@ -51,15 +51,17 @@ func (s *Store) CreateSMSCodeAndMessage(ctx context.Context, phoneHMAC, codeHash
 }
 
 // RefreshSMSCode 补偿重试时轮换验证码（不落明文：只存哈希），使新码可校验。
-func (s *Store) RefreshSMSCode(ctx context.Context, phoneHMAC, codeHash []byte, ttl time.Duration) error {
+// 只轮换同场景的码，避免重发登录码时把进行中的重置码作废（反之亦然）。
+func (s *Store) RefreshSMSCode(ctx context.Context, phoneHMAC, codeHash []byte, scene string, ttl time.Duration) error {
 	return s.pool.InTx(ctx, func(tx db.Tx) error {
 		if _, err := tx.Exec(ctx,
-			`UPDATE idn_sms_code SET used_at=now() WHERE phone_hmac=$1 AND used_at IS NULL`, phoneHMAC); err != nil {
+			`UPDATE idn_sms_code SET used_at=now() WHERE phone_hmac=$1 AND scene=$2 AND used_at IS NULL`,
+			phoneHMAC, scene); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `
-			INSERT INTO idn_sms_code (phone_hmac, code_hash, expires_at, created_at)
-			VALUES ($1,$2,now()+make_interval(secs => $3),now())`, phoneHMAC, codeHash, ttl.Seconds())
+			INSERT INTO idn_sms_code (phone_hmac, code_hash, scene, expires_at, created_at)
+			VALUES ($1,$2,$3,now()+make_interval(secs => $4),now())`, phoneHMAC, codeHash, scene, ttl.Seconds())
 		return err
 	})
 }

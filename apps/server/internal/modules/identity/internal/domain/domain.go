@@ -17,6 +17,7 @@ var (
 	ErrLocked             = errors.New("identity: 尝试过于频繁，请稍后再试")
 	ErrCodeInvalid        = errors.New("identity: 验证码无效或已过期")
 	ErrRefreshInvalid     = errors.New("identity: refresh token 无效")
+	ErrSessionRevoked     = errors.New("identity: 会话已失效，请重新登录")
 	ErrWeChatUpstream     = errors.New("identity: 微信接口失败")
 	ErrSMSTooFrequent     = errors.New("identity: 验证码发送过于频繁")
 	ErrSMSQuotaExceeded   = errors.New("identity: 今日验证码次数已用尽")

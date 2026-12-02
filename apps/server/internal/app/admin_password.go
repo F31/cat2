@@ -8,18 +8,27 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/config"
 	"catcube/internal/kernel/obs"
+	"catcube/internal/kernel/ratelimit"
 	"catcube/internal/kernel/settings"
 	idcontract "catcube/internal/modules/identity/contract"
 )
+
+// errString 审计 detail 里记录错误文本（nil 记空串）。
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
 
 const (
 	adminPasswordIter   = 210000
@@ -67,56 +76,40 @@ func VerifyAdminPassword(encoded, password string) bool {
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
 
-// loginLimiter 后台口令登录失败限频（按 IP，5 次/10 分钟）。
-type loginLimiter struct {
-	mu    sync.Mutex
-	fails map[string][]time.Time
-}
+// 后台口令登录限流：按来源 IP，5 次/10 分钟；验证码发送：按 手机号+IP，1 次/分钟。
+// 统一走 ratelimit（配置 Redis 时跨副本生效，故障时降级为进程内）。
+const (
+	adminLoginLimit  = 5
+	adminLoginWindow = 10 * time.Minute
+	adminSMSLimit    = 1
+	adminSMSWindow   = time.Minute
+	adminLoginKeyPF  = "admin:login:"    // + clientIP
+	adminSMSKeyPF    = "admin:sms:code:" // + phone|clientIP
+)
 
-func newLoginLimiter() *loginLimiter { return &loginLimiter{fails: map[string][]time.Time{}} }
-
-func (l *loginLimiter) allow(ip string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	cut := time.Now().Add(-10 * time.Minute)
-	kept := l.fails[ip][:0]
-	for _, t := range l.fails[ip] {
-		if t.After(cut) {
-			kept = append(kept, t)
-		}
+// allow 预检限流；查询失败按放行处理（ratelimit 内部已降级，这里只兜底）。
+func allow(ctx context.Context, lim ratelimit.Limiter, key string) bool {
+	if lim == nil {
+		return true
 	}
-	l.fails[ip] = kept
-	return len(kept) < 5
+	ok, err := lim.Allow(ctx, key)
+	return err != nil || ok
 }
 
-func (l *loginLimiter) fail(ip string) {
-	l.mu.Lock()
-	l.fails[ip] = append(l.fails[ip], time.Now())
-	l.mu.Unlock()
-}
-
-func (l *loginLimiter) reset(ip string) {
-	l.mu.Lock()
-	delete(l.fails, ip)
-	l.mu.Unlock()
-}
-
-type smsSendLimiter struct {
-	mu   sync.Mutex
-	last map[string]time.Time
-}
-
-func newSMSSendLimiter() *smsSendLimiter { return &smsSendLimiter{last: map[string]time.Time{}} }
-
-func (l *smsSendLimiter) allow(key string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := time.Now()
-	if t, ok := l.last[key]; ok && now.Sub(t) < time.Minute {
-		return false
+func addHit(ctx context.Context, lim ratelimit.Limiter, key string) {
+	if lim == nil {
+		return
 	}
-	l.last[key] = now
-	return true
+	if err := lim.Add(ctx, key); err != nil {
+		slog.Warn("限流计数写入失败", "key", key, "err", err)
+	}
+}
+
+func clearHits(ctx context.Context, lim ratelimit.Limiter, key string) {
+	if lim == nil {
+		return
+	}
+	_ = lim.Reset(ctx, key)
 }
 
 // currentAdminPasswordHash 优先使用后台修改后的 DB 哈希，未修改时回退 env。
@@ -131,7 +124,7 @@ func currentAdminPasswordHash(ctx context.Context, cfg config.Config, reg *setti
 }
 
 // adminPasswordLogin 后台口令登录：手机号 + 密码（PBKDF2 哈希经 env 注入，单管理员起步）。
-func adminPasswordLogin(id idcontract.Facade, cfg config.Config, reg *settings.Registry, rec *audit.Recorder, lim *loginLimiter) http.HandlerFunc {
+func adminPasswordLogin(id idcontract.Facade, cfg config.Config, reg *settings.Registry, rec *audit.Recorder, lim ratelimit.Limiter) http.HandlerFunc {
 	type reqBody struct {
 		Phone    string `json:"phone"`
 		Password string `json:"password"`
@@ -148,7 +141,8 @@ func adminPasswordLogin(id idcontract.Facade, cfg config.Config, reg *settings.R
 	}
 	return func(w http.ResponseWriter, req *http.Request) {
 		ip := clientIP(req)
-		if !lim.allow(ip) {
+		key := adminLoginKeyPF + ip
+		if !allow(req.Context(), lim, key) {
 			http.Error(w, `{"code":3,"message":"尝试过于频繁，请稍后再试"}`, http.StatusTooManyRequests)
 			return
 		}
@@ -165,14 +159,14 @@ func adminPasswordLogin(id idcontract.Facade, cfg config.Config, reg *settings.R
 		phone := strings.TrimSpace(body.Phone)
 		ok := phone == strings.TrimSpace(cfg.AdminPhone) && VerifyAdminPassword(adminHash, body.Password)
 		if !ok {
-			lim.fail(ip)
+			addHit(req.Context(), lim, key)
 			recordAdminDenied(req, rec, 0, "admin:login:password")
 			write(w, http.StatusUnauthorized, 2, "手机号或密码错误", nil)
 			return
 		}
 		uid, err := id.UserIDByPhone(req.Context(), phone)
 		if err != nil {
-			lim.fail(ip)
+			addHit(req.Context(), lim, key)
 			recordAdminDenied(req, rec, 0, "admin:login:password")
 			write(w, http.StatusUnauthorized, 2, "手机号或密码错误", nil)
 			return
@@ -182,7 +176,7 @@ func adminPasswordLogin(id idcontract.Facade, cfg config.Config, reg *settings.R
 			write(w, http.StatusForbidden, 4, "账号不可用", nil)
 			return
 		}
-		lim.reset(ip)
+		clearHits(req.Context(), lim, key)
 		if rec != nil {
 			_ = rec.Record(req.Context(), nil, audit.Entry{
 				ActorID: uid, ActorType: audit.ActorAdmin, Channel: "admin", Action: "admin:login:password",
@@ -197,7 +191,7 @@ func adminPasswordLogin(id idcontract.Facade, cfg config.Config, reg *settings.R
 }
 
 // adminPasswordChange 修改后台主管理员密码：校验旧密码 → 写入 DB 哈希（热生效）。
-func adminPasswordChange(id idcontract.Facade, cfg config.Config, reg *settings.Registry, rec *audit.Recorder, lim *loginLimiter) http.HandlerFunc {
+func adminPasswordChange(id idcontract.Facade, cfg config.Config, reg *settings.Registry, rec *audit.Recorder, lim ratelimit.Limiter) http.HandlerFunc {
 	type reqBody struct {
 		OldPassword string `json:"old_password"`
 		NewPassword string `json:"new_password"`
@@ -222,7 +216,8 @@ func adminPasswordChange(id idcontract.Facade, cfg config.Config, reg *settings.
 			write(w, http.StatusUnauthorized, 2, "未登录", nil)
 			return
 		}
-		if lim != nil && !lim.allow(clientIP(req)) {
+		key := adminLoginKeyPF + clientIP(req)
+		if !allow(req.Context(), lim, key) {
 			write(w, http.StatusTooManyRequests, 3, "尝试过于频繁，请稍后再试", nil)
 			return
 		}
@@ -259,9 +254,7 @@ func adminPasswordChange(id idcontract.Facade, cfg config.Config, reg *settings.
 			return
 		}
 		if !VerifyAdminPassword(current, body.OldPassword) {
-			if lim != nil {
-				lim.fail(clientIP(req))
-			}
+			addHit(req.Context(), lim, key)
 			recordAdminDenied(req, rec, uid, "admin:password:change")
 			write(w, http.StatusUnauthorized, 2, "当前密码错误", nil)
 			return
@@ -280,21 +273,26 @@ func adminPasswordChange(id idcontract.Facade, cfg config.Config, reg *settings.
 			write(w, http.StatusInternalServerError, 9, "密码保存失败", nil)
 			return
 		}
-		if lim != nil {
-			lim.reset(clientIP(req))
+		// 止损：改密后必须让旧 Access/Refresh 立即失效（吊销会话 + authz_ver+1）
+		revoked, rerr := id.ForceLogoutAll(req.Context(), uid)
+		if rerr != nil {
+			slog.Error("改密后清理会话失败", "user_id", uid, "err", rerr)
+			recordFailed(req, uid)
 		}
+		clearHits(req.Context(), lim, key)
 		if rec != nil {
 			_ = rec.Record(req.Context(), nil, audit.Entry{
 				ActorID: uid, ActorType: audit.ActorAdmin, Channel: "admin", Action: "admin:password:change",
+				Detail: map[string]any{"revoked_sessions": revoked, "revoke_err": errString(rerr)},
 				Result: audit.ResultOK, IP: clientIP(req), RequestID: obs.RequestID(req.Context()),
 			})
 		}
-		write(w, http.StatusOK, 0, "ok", map[string]any{"changed": true})
+		write(w, http.StatusOK, 0, "ok", map[string]any{"changed": true, "relogin": true, "revoked_sessions": revoked})
 	}
 }
 
 // adminPasswordResetCode 发送找回密码短信验证码（仅允许配置的主管理员手机号）。
-func adminPasswordResetCode(id idcontract.Facade, cfg config.Config, rec *audit.Recorder, lim *smsSendLimiter) http.HandlerFunc {
+func adminPasswordResetCode(id idcontract.Facade, cfg config.Config, rec *audit.Recorder, lim ratelimit.Limiter) http.HandlerFunc {
 	type reqBody struct {
 		Phone string `json:"phone"`
 	}
@@ -325,10 +323,13 @@ func adminPasswordResetCode(id idcontract.Facade, cfg config.Config, rec *audit.
 			write(w, http.StatusBadRequest, 1, "账号不存在或不可重置", nil)
 			return
 		}
-		if lim != nil && !lim.allow(phone+"|"+clientIP(req)) {
+		smsKey := adminSMSKeyPF + phone + "|" + clientIP(req)
+		if !allow(req.Context(), lim, smsKey) {
 			write(w, http.StatusTooManyRequests, 3, "验证码发送过于频繁，请稍后再试", nil)
 			return
 		}
+		// 与旧实现一致：先占用发送窗口再调用通道（失败也不允许立刻重试，避免刷爆短信）
+		addHit(req.Context(), lim, smsKey)
 		if err := id.SendPasswordResetCode(req.Context(), uid); err != nil {
 			if rec != nil {
 				_ = rec.Record(req.Context(), nil, audit.Entry{
@@ -350,7 +351,7 @@ func adminPasswordResetCode(id idcontract.Facade, cfg config.Config, rec *audit.
 }
 
 // adminPasswordReset 通过短信验证码重置主管理员密码（无需登录）。
-func adminPasswordReset(id idcontract.Facade, cfg config.Config, reg *settings.Registry, rec *audit.Recorder, lim *loginLimiter) http.HandlerFunc {
+func adminPasswordReset(id idcontract.Facade, cfg config.Config, reg *settings.Registry, rec *audit.Recorder, lim ratelimit.Limiter) http.HandlerFunc {
 	type reqBody struct {
 		Phone       string `json:"phone"`
 		Code        string `json:"code"`
@@ -367,7 +368,8 @@ func adminPasswordReset(id idcontract.Facade, cfg config.Config, reg *settings.R
 			return
 		}
 		ip := clientIP(req)
-		if lim != nil && !lim.allow(ip) {
+		key := adminLoginKeyPF + ip
+		if !allow(req.Context(), lim, key) {
 			write(w, http.StatusTooManyRequests, 3, "尝试过于频繁，请稍后再试", nil)
 			return
 		}
@@ -378,18 +380,14 @@ func adminPasswordReset(id idcontract.Facade, cfg config.Config, reg *settings.R
 		}
 		phone := strings.TrimSpace(body.Phone)
 		if phone != strings.TrimSpace(cfg.AdminPhone) {
-			if lim != nil {
-				lim.fail(ip)
-			}
+			addHit(req.Context(), lim, key)
 			recordAdminDenied(req, rec, 0, "admin:password:reset")
 			write(w, http.StatusBadRequest, 1, "账号不存在或不可重置", nil)
 			return
 		}
 		uid, err := id.UserIDByPhone(req.Context(), phone)
 		if err != nil {
-			if lim != nil {
-				lim.fail(ip)
-			}
+			addHit(req.Context(), lim, key)
 			recordAdminDenied(req, rec, 0, "admin:password:reset")
 			write(w, http.StatusBadRequest, 1, "账号不存在或不可重置", nil)
 			return
@@ -403,9 +401,7 @@ func adminPasswordReset(id idcontract.Facade, cfg config.Config, reg *settings.R
 			return
 		}
 		if err := id.VerifyPasswordResetCode(req.Context(), uid, strings.TrimSpace(body.Code)); err != nil {
-			if lim != nil {
-				lim.fail(ip)
-			}
+			addHit(req.Context(), lim, key)
 			recordAdminDenied(req, rec, uid, "admin:password:reset")
 			write(w, http.StatusBadRequest, 2, "验证码无效或已过期", nil)
 			return
@@ -429,15 +425,19 @@ func adminPasswordReset(id idcontract.Facade, cfg config.Config, reg *settings.R
 			write(w, http.StatusInternalServerError, 9, "密码保存失败", nil)
 			return
 		}
-		if lim != nil {
-			lim.reset(ip)
+		// 止损：重置密码后吊销全部会话并递增 authz_ver（旧 refresh 不能继续续签）
+		revoked, rerr := id.ForceLogoutAll(req.Context(), uid)
+		if rerr != nil {
+			slog.Error("重置密码后清理会话失败", "user_id", uid, "err", rerr)
 		}
+		clearHits(req.Context(), lim, key)
 		if rec != nil {
 			_ = rec.Record(req.Context(), nil, audit.Entry{
 				ActorID: uid, ActorType: audit.ActorAdmin, Channel: "admin", Action: "admin:password:reset",
+				Detail: map[string]any{"revoked_sessions": revoked, "revoke_err": errString(rerr)},
 				Result: audit.ResultOK, IP: ip, RequestID: obs.RequestID(req.Context()),
 			})
 		}
-		write(w, http.StatusOK, 0, "ok", map[string]any{"changed": true})
+		write(w, http.StatusOK, 0, "ok", map[string]any{"changed": true, "relogin": true, "revoked_sessions": revoked})
 	}
 }

@@ -7,32 +7,54 @@ package ids
 import (
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
+	"os"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const (
-	epochMillis   = 1735689600000 // 2025-01-01T00:00:00Z
-	seqBits       = 12
-	nodeBits      = 10
-	maxSeq        = 1<<seqBits - 1
-	maxNode       = 1<<nodeBits - 1
-	tsShift       = seqBits + nodeBits
+	epochMillis = 1735689600000 // 2025-01-01T00:00:00Z
+	seqBits     = 12
+	nodeBits    = 10
+	maxSeq      = 1<<seqBits - 1
+	// MaxNode 节点号上限（10 bit）。
+	MaxNode = 1<<nodeBits - 1
+	tsShift = seqBits + nodeBits
 )
 
 // ID 时间有序 int64 主键。
 type ID int64
 
 var (
-	mu       sync.Mutex
-	node     int64 = 1
+	mu         sync.Mutex
+	node       atomic.Int64
 	lastMillis int64
-	seq      int64
+	seq        int64
 )
 
-// SetNode 设置节点号（0~1023），多实例部署时按实例分配。
-func SetNode(n int64) { node = n & maxNode }
+func init() { node.Store(1) }
+
+// SetNode 设置节点号（0~MaxNode），多实例部署时按实例分配。
+// 未显式设置时应使用 NodeFromHostname 派生，避免多副本 node 相同导致主键冲突。
+func SetNode(n int64) { node.Store(n & MaxNode) }
+
+// Node 当前节点号（诊断/日志用）。
+func Node() int64 { return node.Load() }
+
+// NodeFromHostname 由主机名稳定派生节点号（0~MaxNode）。
+// 用于多副本/容器部署未显式配置 CATCUBE_NODE_ID 时的兜底：同一实例重启后派生值不变。
+func NodeFromHostname() int64 {
+	h, err := os.Hostname()
+	if err != nil || h == "" {
+		return 1
+	}
+	sum := fnv.New32a()
+	_, _ = sum.Write([]byte(h))
+	return int64(sum.Sum32() & MaxNode)
+}
 
 // New 生成一个时间有序 ID。
 func New() ID {
@@ -50,7 +72,7 @@ func New() ID {
 		seq = 0
 	}
 	lastMillis = now
-	return ID(now<<tsShift | node<<seqBits | seq)
+	return ID(now<<tsShift | node.Load()<<seqBits | seq)
 }
 
 func (i ID) String() string { return strconv.FormatInt(int64(i), 10) }

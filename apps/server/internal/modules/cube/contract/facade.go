@@ -229,6 +229,8 @@ type Facade interface {
 	ListResearch(ctx context.Context, cubeID, projectID, userID int64) ([]Research, error)
 	CreateTask(ctx context.Context, cubeID, userID int64, in TaskInput) (Task, error)
 	ListTasks(ctx context.Context, cubeID, projectID int64) ([]Task, error)
+	// TaskCounts 批量统计各立方的未完成任务数（首页待办聚合，避免逐立方拉全量任务）。
+	TaskCounts(ctx context.Context, cubeIDs []int64) (map[int64]int, error)
 	StartTask(ctx context.Context, taskID, userID int64) error
 	SubmitTask(ctx context.Context, taskID, userID int64, progress int16) error
 	ConfirmTask(ctx context.Context, taskID, userID int64, approve bool, reason string) error

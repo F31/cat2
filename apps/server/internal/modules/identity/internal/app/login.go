@@ -28,6 +28,16 @@ const RefreshTTL = 7 * 24 * time.Hour
 // SMSCodeTTL 验证码有效期。
 const SMSCodeTTL = 5 * time.Minute
 
+// 验证码场景：不同场景的码互不通用（登录码不能拿去二次验证或重置密码）。
+const (
+	SceneLogin  = "login"
+	SceneStepUp = "step_up"
+	SceneReset  = "reset"
+)
+
+// SMSCodeMaxAttempts 单个验证码允许的最大校验次数，超过即作废。
+const SMSCodeMaxAttempts = 5
+
 // PhoneExchanger 微信手机号获取（真实实现与开发态假实现都满足）。
 type PhoneExchanger interface {
 	Code2Session(ctx context.Context, code string) (openID, sessionKey string, err error)
@@ -50,17 +60,22 @@ type Repo interface {
 	TouchActive(ctx context.Context, userID int64) error
 	ActiveSessions(ctx context.Context, userID int64) ([]domain.SessionBrief, error)
 	RevokeSessions(ctx context.Context, tx db.Tx, ids []int64) error
+	RevokeSession(ctx context.Context, sessionID int64) error
+	RevokeAllSessions(ctx context.Context, tx db.Tx, userID int64) (int64, error)
+	BumpAuthzVer(ctx context.Context, tx db.Tx, userID int64) error
+	SessionAlive(ctx context.Context, sessionID int64) (bool, error)
 	CreateSession(ctx context.Context, tx db.Tx, userID int64, refreshHash []byte, device string, ttl time.Duration) (int64, error)
 	SessionByRefreshHash(ctx context.Context, hash []byte) (infra.Session, error)
 	RotateSession(ctx context.Context, tx db.Tx, sessionID int64, newHash []byte, ttl time.Duration) error
 	RecordAttempt(ctx context.Context, tx db.Tx, userID int64, phoneHMAC []byte, success bool, ip string) error
 	RecentFailures(ctx context.Context, phoneHMAC []byte) (int, time.Time, error)
 	FailuresSinceLastSuccess(ctx context.Context, phoneHMAC []byte) (int, error)
-	ConsumeSMSCode(ctx context.Context, phoneHMAC, codeHash []byte) (bool, error)
+	ConsumeSMSCode(ctx context.Context, phoneHMAC, codeHash []byte, scene string) (bool, error)
+	FailSMSCode(ctx context.Context, phoneHMAC []byte, scene string, maxAttempts int) error
 	// 短信发送台账（p7 双路径注册：先落库再发送）
 	CreateSMSCodeAndMessage(ctx context.Context, phoneHMAC, codeHash, phoneEnc []byte,
 		ttl time.Duration, scene, templateID, ip string) (int64, error)
-	RefreshSMSCode(ctx context.Context, phoneHMAC, codeHash []byte, ttl time.Duration) error
+	RefreshSMSCode(ctx context.Context, phoneHMAC, codeHash []byte, scene string, ttl time.Duration) error
 	RecentSMSSent(ctx context.Context, phoneHMAC []byte, scene string, window time.Duration) (time.Time, bool, error)
 	CountSMSToday(ctx context.Context, phoneHMAC []byte, ip string) (phoneN, ipN int, err error)
 	ListDueSMS(ctx context.Context, limit int) ([]infra.SMSMessage, error)
@@ -140,17 +155,17 @@ func (s *Service) AdminStepUpRequired(ctx context.Context, userID int64) (bool, 
 	return n >= s.threshold(ctx), nil
 }
 
-// SendStepUpCode 向账号绑定手机号发送二次验证码（复用登录短信码通道）。
+// SendStepUpCode 向账号绑定手机号发送二次验证码（独立场景，login 码不可复用）。
 func (s *Service) SendStepUpCode(ctx context.Context, userID int64) error {
-	return s.sendSMSCodeToUser(ctx, userID, "login")
+	return s.sendSMSCodeToUser(ctx, userID, SceneStepUp)
 }
 
-// SendPasswordResetCode 向账号绑定手机号发送找回密码验证码。
+// SendPasswordResetCode 向账号绑定手机号发送找回密码验证码（独立场景）。
 func (s *Service) SendPasswordResetCode(ctx context.Context, userID int64) error {
-	return s.sendSMSCodeToUser(ctx, userID, "reset_password")
+	return s.sendSMSCodeToUser(ctx, userID, SceneReset)
 }
 
-func (s *Service) sendSMSCodeToUser(ctx context.Context, userID int64, templateID string) error {
+func (s *Service) sendSMSCodeToUser(ctx context.Context, userID int64, scene string) error {
 	u, err := s.repo.UserByID(ctx, userID)
 	if err != nil {
 		return domain.ErrPhoneRequired
@@ -159,20 +174,21 @@ func (s *Service) sendSMSCodeToUser(ctx context.Context, userID int64, templateI
 	if err != nil || phone == "" {
 		return domain.ErrPhoneRequired
 	}
-	return s.requestSMSCode(ctx, phone, templateID, "")
+	return s.requestSMSCode(ctx, phone, scene, "")
 }
 
 // VerifyStepUpCode 校验二次验证码；成功记录一次成功尝试（清除失败计数）。
 func (s *Service) VerifyStepUpCode(ctx context.Context, userID int64, code string) error {
-	return s.verifySMSCode(ctx, userID, code)
+	return s.verifySMSCode(ctx, userID, code, SceneStepUp)
 }
 
 // VerifyPasswordResetCode 校验找回密码验证码；成功记录一次成功尝试。
 func (s *Service) VerifyPasswordResetCode(ctx context.Context, userID int64, code string) error {
-	return s.verifySMSCode(ctx, userID, code)
+	return s.verifySMSCode(ctx, userID, code, SceneReset)
 }
 
-func (s *Service) verifySMSCode(ctx context.Context, userID int64, code string) error {
+// verifySMSCode 按场景校验验证码：失败累计该码尝试次数，达到上限即作废。
+func (s *Service) verifySMSCode(ctx context.Context, userID int64, code, scene string) error {
 	if code == "" {
 		return domain.ErrCodeInvalid
 	}
@@ -180,11 +196,13 @@ func (s *Service) verifySMSCode(ctx context.Context, userID int64, code string) 
 	if err != nil {
 		return domain.ErrCodeInvalid
 	}
-	ok, err := s.repo.ConsumeSMSCode(ctx, u.PhoneHMAC, codeHash(u.PhoneHMAC, code))
+	ok, err := s.repo.ConsumeSMSCode(ctx, u.PhoneHMAC, codeHash(u.PhoneHMAC, code), scene)
 	if err != nil {
 		return err
 	}
 	if !ok {
+		// 单码限次：与按 IP 的登录限流互补，封住"同一码无限猜"
+		_ = s.repo.FailSMSCode(ctx, u.PhoneHMAC, scene, SMSCodeMaxAttempts)
 		_ = s.pool.InTx(ctx, func(tx db.Tx) error {
 			return s.repo.RecordAttempt(ctx, tx, u.ID, u.PhoneHMAC, false, "")
 		})
@@ -193,6 +211,39 @@ func (s *Service) verifySMSCode(ctx context.Context, userID int64, code string) 
 	return s.pool.InTx(ctx, func(tx db.Tx) error {
 		return s.repo.RecordAttempt(ctx, tx, u.ID, u.PhoneHMAC, true, "")
 	})
+}
+
+// Logout 登出当前会话：按 Access Token 里的 sid 吊销，重复调用幂等。
+func (s *Service) Logout(ctx context.Context, accessToken string) error {
+	if s.tokens == nil || accessToken == "" {
+		return nil
+	}
+	claims, err := s.tokens.Verify(accessToken)
+	if err != nil {
+		return nil // 令牌已失效：无需吊销
+	}
+	if claims.Sid <= 0 {
+		return nil
+	}
+	return s.repo.RevokeSession(ctx, claims.Sid)
+}
+
+// ForceLogoutAll 强制下线：吊销该账号全部会话并递增 authz_ver。
+// 用于改密 / 短信重置密码后的止损：旧 Access（2h）与 Refresh（7 天）必须立即作废。
+func (s *Service) ForceLogoutAll(ctx context.Context, userID int64) (int64, error) {
+	var revoked int64
+	err := s.pool.InTx(ctx, func(tx db.Tx) error {
+		n, err := s.repo.RevokeAllSessions(ctx, tx, userID)
+		if err != nil {
+			return err
+		}
+		if err := s.repo.BumpAuthzVer(ctx, tx, userID); err != nil {
+			return err
+		}
+		revoked = n
+		return nil
+	})
+	return revoked, err
 }
 
 // plainPhone 解密账号手机号。
@@ -415,11 +466,12 @@ func (s *Service) SMSLogin(ctx context.Context, phone, code, device, ip string, 
 	if domain.LockedN(fails, lastFail, time.Now(), s.threshold(ctx)) {
 		return LoginResult{}, domain.ErrLocked
 	}
-	ok, err := s.repo.ConsumeSMSCode(ctx, hmac, codeHash(hmac, code))
+	ok, err := s.repo.ConsumeSMSCode(ctx, hmac, codeHash(hmac, code), SceneLogin)
 	if err != nil {
 		return LoginResult{}, err
 	}
 	if !ok {
+		_ = s.repo.FailSMSCode(ctx, hmac, SceneLogin, SMSCodeMaxAttempts)
 		_ = s.pool.InTx(ctx, func(tx db.Tx) error {
 			return s.repo.RecordAttempt(ctx, tx, 0, hmac, false, ip)
 		})

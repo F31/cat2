@@ -6,7 +6,15 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"sync"
+	"time"
 )
+
+// defaultCacheTTL 配置读缓存有效期。
+// sys_settings 只有几十行，却是后台每请求、媒体上传、推荐权重计算等热路径的读点，
+// 每次 Get 都是一次 DB 往返。写路径（Set）会立即失效本进程缓存；
+// 多副本部署下最长滞后一个 TTL，且绕过 Store 直接改库（仅测试/运维）不会触发失效。
+const defaultCacheTTL = 30 * time.Second
 
 // ValueType 配置值类型。
 type ValueType string
@@ -69,17 +77,42 @@ func (r *Registry) Set(ctx context.Context, spaceID int16, key, value string, op
 	if spaceID > 1 {
 		scope = fmt.Sprintf("space:%d", spaceID)
 	}
-	return r.store.Set(ctx, Entry{Scope: scope, Key: key, Value: value, Operator: operator})
+	if err := r.store.Set(ctx, Entry{Scope: scope, Key: key, Value: value, Operator: operator}); err != nil {
+		return err
+	}
+	r.invalidateKey(scope, key)
+	return nil
 }
 
 // Registry 配置注册与读取。
 type Registry struct {
 	schemas map[string]Schema
 	store   Store
+
+	ttl   time.Duration
+	mu    sync.RWMutex
+	cache map[string]cachedValue
+}
+
+// cachedValue 一条缓存（含「库中不存在」的负缓存，避免反复穿透）。
+type cachedValue struct {
+	entry Entry
+	found bool
+	exp   time.Time
 }
 
 func NewRegistry(store Store) *Registry {
-	return &Registry{schemas: map[string]Schema{}, store: store}
+	return &Registry{schemas: map[string]Schema{}, store: store, ttl: defaultCacheTTL, cache: map[string]cachedValue{}}
+}
+
+// SetTTL 覆盖缓存有效期（0 关闭缓存；测试用）。
+func (r *Registry) SetTTL(d time.Duration) { r.ttl = d }
+
+// Invalidate 清空本进程缓存（运维/测试用；写路径按 key 精确失效）。
+func (r *Registry) Invalidate() {
+	r.mu.Lock()
+	r.cache = map[string]cachedValue{}
+	r.mu.Unlock()
 }
 
 func (r *Registry) Register(ss []Schema) {
@@ -101,13 +134,13 @@ func (r *Registry) Schemas() []Schema {
 func (r *Registry) Get(ctx context.Context, spaceID int16, key string) (string, error) {
 	if r.store != nil {
 		if spaceID > 1 {
-			if e, ok, err := r.store.Get(ctx, fmt.Sprintf("space:%d", spaceID), key); err != nil {
+			if e, ok, err := r.cachedGet(ctx, fmt.Sprintf("space:%d", spaceID), key); err != nil {
 				return "", err
 			} else if ok {
 				return e.Value, nil
 			}
 		}
-		if e, ok, err := r.store.Get(ctx, "platform", key); err != nil {
+		if e, ok, err := r.cachedGet(ctx, "platform", key); err != nil {
 			return "", err
 		} else if ok {
 			return e.Value, nil
@@ -117,6 +150,35 @@ func (r *Registry) Get(ctx context.Context, spaceID int16, key string) (string, 
 		return s.Default, nil
 	}
 	return "", fmt.Errorf("settings: 未登记的配置键 %q", key)
+}
+
+// cachedGet 带 TTL 的存储读取：命中直接返回（含未配置的负缓存），写路径精确失效。
+func (r *Registry) cachedGet(ctx context.Context, scope, key string) (Entry, bool, error) {
+	if r.ttl <= 0 {
+		return r.store.Get(ctx, scope, key)
+	}
+	ck := scope + "\x00" + key
+	r.mu.RLock()
+	c, hit := r.cache[ck]
+	r.mu.RUnlock()
+	if hit && time.Now().Before(c.exp) {
+		return c.entry, c.found, nil
+	}
+	e, found, err := r.store.Get(ctx, scope, key)
+	if err != nil {
+		return Entry{}, false, err
+	}
+	r.mu.Lock()
+	r.cache[ck] = cachedValue{entry: e, found: found, exp: time.Now().Add(r.ttl)}
+	r.mu.Unlock()
+	return e, found, nil
+}
+
+// invalidateKey 写后失效对应缓存项。
+func (r *Registry) invalidateKey(scope, key string) {
+	r.mu.Lock()
+	delete(r.cache, scope+"\x00"+key)
+	r.mu.Unlock()
 }
 
 // Int 读取整数配置。

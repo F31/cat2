@@ -1,7 +1,11 @@
 // archcheck 自检测试：故意违规的样例必须被检出。
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestSQLPrefixViolation(t *testing.T) {
 	// cube 模块 SQL 访问了 content 的 cnt_ 表 → 违规
@@ -27,13 +31,65 @@ func TestSQLSysTableViolation(t *testing.T) {
 }
 
 func TestRankTableComplete(t *testing.T) {
-	// 依赖阶梯表与表前缀表必须覆盖同一批模块（entityref 无独立表）
+	// 依赖阶梯表与表前缀表必须覆盖同一批模块；shared 轻量包没有独立表。
+	sharedNoTables := map[string]bool{"entityref": true, "blobstore": true}
 	for m := range rank {
-		if m == "entityref" {
+		if sharedNoTables[m] {
 			continue
 		}
 		if _, ok := tablePrefix[m]; !ok {
 			t.Fatalf("模块 %s 缺表前缀登记", m)
+		}
+	}
+}
+
+// TestTableAllowlistSuppressesAndRecords 白名单命中的跨模块只读访问不报错，且被记为已使用。
+func TestTableAllowlistSuppressesAndRecords(t *testing.T) {
+	usedAllow = map[string]bool{}
+	path := filepath.Join("..", "..", "apps", "server", "internal", "modules",
+		"notice", "internal", "app", "service.go")
+	vs := checkSQLText(path, "notice", `SELECT id, title FROM cnt_item WHERE id=$1`)
+	if len(vs) != 0 {
+		t.Fatalf("白名单内的只读访问不应违规: %v", vs)
+	}
+	if !usedAllow["notice|internal/app/service.go|cnt_item"] {
+		t.Fatal("应记录白名单命中（否则会被判为过期条目）")
+	}
+}
+
+// TestTableAllowlistScopedByFile 白名单只对登记的文件生效：同模块其它文件仍必须违规。
+func TestTableAllowlistScopedByFile(t *testing.T) {
+	usedAllow = map[string]bool{}
+	path := filepath.Join("..", "..", "apps", "server", "internal", "modules",
+		"notice", "internal", "app", "other.go")
+	vs := checkSQLText(path, "notice", `SELECT id FROM cnt_item`)
+	if len(vs) == 0 {
+		t.Fatal("未登记的文件访问外部表必须违规")
+	}
+}
+
+// TestTableAllowlistCovered 清单里每一条都必须能在代码中命中（防腐烂）。
+func TestTableAllowlistCovered(t *testing.T) {
+	usedAllow = map[string]bool{}
+	root := filepath.Join("..", "..", "apps", "server")
+	for _, base := range []string{
+		filepath.Join(root, "internal", "modules"),
+		filepath.Join(root, "internal", "shared"),
+	} {
+		entries, err := os.ReadDir(base)
+		if err != nil {
+			t.Fatalf("读取 %s: %v", base, err)
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			checkModule(filepath.Join(base, e.Name()), e.Name())
+		}
+	}
+	for key := range tableAllowlist {
+		if !usedAllow[key] {
+			t.Fatalf("白名单条目已失效（代码中不再出现该访问），请删除: %s", key)
 		}
 	}
 }

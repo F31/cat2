@@ -20,8 +20,11 @@ import (
 	"sync"
 	"time"
 
+	"catcube/internal/kernel/adminauth"
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/module"
+	"catcube/internal/kernel/ratelimit"
+	"catcube/internal/kernel/rbac"
 	"catcube/internal/kernel/settings"
 	"catcube/internal/ports"
 	"catcube/internal/shared/blobstore"
@@ -58,17 +61,49 @@ type Module struct {
 	authUser func(ctx context.Context, token string) (int64, error)
 	// signKey 小程序侧图片读取链接的签名密钥（<Image> 无法带 Authorization 头，改用短时签名 URL）。
 	signKey []byte
-	// urlLimit 防止单账号批量枚举文件 ID 取签名 URL；窗口内计数。
-	urlMu    sync.Mutex
-	urlLimit map[int64]*urlWindow
-	// uploadLimit 防止单账号刷上传；窗口内计数。
-	uploadMu    sync.Mutex
-	uploadLimit map[int64]*urlWindow
+	// counter 单账号上传/取签名 URL 的窗口计数（默认进程内；装配根注入 Redis 后跨副本共享）。
+	counter ratelimit.WindowCounter
 	// settings 后台可热更新的上传/访问限制；为 nil 时使用默认值。
 	settings *settings.Registry
 	// configCache 避免签名 URL/上传每次请求都查配置库。
 	configMu    sync.Mutex
 	configCache map[string]cachedInt
+	// privateReadGuard 私有材料（owner_ref = user:<id>）的后台读取守卫，
+	// 由装配根注入（通常判定"认证审核权限或超管"）；为 nil 时对私有材料 fail-closed。
+	privateReadGuard func(ctx context.Context, uid int64) bool
+}
+
+// SetWindowCounter 注入窗口计数（装配根配置 Redis 后调用），未注入时用进程内计数。
+func (m *Module) SetWindowCounter(c ratelimit.WindowCounter) {
+	if c != nil {
+		m.counter = c
+	}
+}
+
+// SetPrivateReadGuard 注入私有材料读取守卫（装配根调用）。
+func (m *Module) SetPrivateReadGuard(fn func(ctx context.Context, uid int64) bool) {
+	m.privateReadGuard = fn
+}
+
+// adminReadable 判断后台操作者是否可读取该文件：
+// 未绑定归属或绑定到非 user 主体（封面/头像/组织素材）→ 放行；
+// 绑定到 user:<id>（证件、资质等私有材料）→ 需私有读取守卫通过（未注入时拒绝）。
+func (m *Module) adminReadable(ctx context.Context, fileID int64) bool {
+	var ownerRef *string
+	if err := m.pool.QueryRow(ctx, `SELECT owner_ref->>'ref' FROM med_file WHERE id=$1`, fileID).Scan(&ownerRef); err != nil {
+		return false
+	}
+	if ownerRef == nil || !strings.HasPrefix(*ownerRef, "user:") {
+		return true
+	}
+	if m.privateReadGuard == nil {
+		return false
+	}
+	uid, ok := adminauth.UserIDFrom(ctx)
+	if !ok || uid <= 0 {
+		return false
+	}
+	return m.privateReadGuard(ctx, uid)
 }
 
 type cachedInt struct {
@@ -76,15 +111,10 @@ type cachedInt struct {
 	expires time.Time
 }
 
-type urlWindow struct {
-	start time.Time
-	count int
-}
-
 // New 构造媒体模块；authUser 由装配根注入，避免共享层直接依赖高阶 identity 模块。
 func New(pool *db.Pool, storage ports.Storage, authUser func(ctx context.Context, token string) (int64, error), signKey []byte, settingsReg *settings.Registry) *Module {
 	return &Module{pool: pool, storage: storage, authUser: authUser, signKey: signKey,
-		urlLimit: make(map[int64]*urlWindow), uploadLimit: make(map[int64]*urlWindow),
+		counter:  ratelimit.NewMemoryCounter(),
 		settings: settingsReg, configCache: make(map[string]cachedInt)}
 }
 
@@ -148,10 +178,10 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/media/{id}", Handler: m.auth(m.handleUserURL)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/media/{id}/raw", Handler: m.handleUserRaw},
 		// 后台：组织资质等材料上传与访问（运营管理）
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/media/uploads", Handler: m.handleAdminUpload, Admin: true},
-		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/media/upload", Handler: m.handleAdminMultipartUpload, Admin: true},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/media/{id}", Handler: m.handleAdminURL, Admin: true},
-		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/media/{id}/raw", Handler: m.handleAdminRaw, Admin: true},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/media/uploads", Handler: m.handleAdminUpload, Admin: true, Perm: rbac.PermMediaWrite},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/media/upload", Handler: m.handleAdminMultipartUpload, Admin: true, Perm: rbac.PermMediaWrite},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/media/{id}", Handler: m.handleAdminURL, Admin: true, Perm: rbac.PermMediaRead},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/media/{id}/raw", Handler: m.handleAdminRaw, Admin: true, Perm: rbac.PermMediaRead},
 		// 后台：统一存储配置状态、连接测试与用量
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/storage/status", Handler: m.handleStorageStatus, Admin: true, Perm: "ops:settings:read"},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/storage/usage", Handler: m.handleStorageUsage, Admin: true, Perm: "ops:settings:read"},
@@ -525,40 +555,31 @@ func mediaUserID(req *http.Request) int64 {
 	return v
 }
 
-// allowUpload 单账号每分钟上传次数由后台配置。
+// urlWindow 已移除：窗口计数改由 ratelimit.WindowCounter 提供（可跨副本）。
+
+// allowUpload 单账号每分钟上传次数由后台配置；计数在共享计数器里（配置 Redis 后跨副本）。
 func (m *Module) allowUpload(ctx context.Context, uid int64) bool {
-	m.uploadMu.Lock()
-	defer m.uploadMu.Unlock()
-	limit := int(m.intSetting(ctx, settingUploadPerMinute, defaultUploadPerMinute))
-	now := time.Now()
-	w := m.uploadLimit[uid]
-	if w == nil || now.Sub(w.start) >= time.Minute {
-		m.uploadLimit[uid] = &urlWindow{start: now, count: 1}
-		return true
-	}
-	if w.count >= limit {
-		return false
-	}
-	w.count++
-	return true
+	limit := m.intSetting(ctx, settingUploadPerMinute, defaultUploadPerMinute)
+	return m.hitWindow(ctx, "media:upload:"+strconv.FormatInt(uid, 10), limit)
 }
 
 // allowURL 单账号每分钟签名 URL 次数由后台配置，降低批量枚举风险。
 func (m *Module) allowURL(ctx context.Context, uid int64) bool {
-	m.urlMu.Lock()
-	defer m.urlMu.Unlock()
-	limit := int(m.intSetting(ctx, settingURLPerMinute, defaultURLPerMinute))
-	now := time.Now()
-	w := m.urlLimit[uid]
-	if w == nil || now.Sub(w.start) >= time.Minute {
-		m.urlLimit[uid] = &urlWindow{start: now, count: 1}
+	limit := m.intSetting(ctx, settingURLPerMinute, defaultURLPerMinute)
+	return m.hitWindow(ctx, "media:url:"+strconv.FormatInt(uid, 10), limit)
+}
+
+// hitWindow 计数并判定是否放行：计数故障放行（限流不应阻断上传）。
+func (m *Module) hitWindow(ctx context.Context, key string, limit int64) bool {
+	if limit <= 0 || m.counter == nil {
 		return true
 	}
-	if w.count >= limit {
-		return false
+	n, err := m.counter.Hit(ctx, key, time.Minute)
+	if err != nil {
+		slog.Warn("媒体限流计数失败，放行", "key", key, "err", err)
+		return true
 	}
-	w.count++
-	return true
+	return n <= limit
 }
 
 func (m *Module) handleMediaLimits(w http.ResponseWriter, req *http.Request) {
@@ -632,6 +653,11 @@ func (m *Module) handleAdminRaw(w http.ResponseWriter, req *http.Request) {
 		writeMediaErr(w, http.StatusBadRequest, 1, "参数错误")
 		return
 	}
+	// 私有材料（绑定 user:<id> 的证件/资质）需额外的认证审核权限，避免任意后台角色按 ID 遍历
+	if !m.adminReadable(req.Context(), id) {
+		writeMediaErr(w, http.StatusForbidden, 3, "无权访问该文件")
+		return
+	}
 	mime, data, err := m.Raw(req.Context(), id)
 	if err != nil {
 		writeMediaErr(w, http.StatusNotFound, 9, "文件不存在")
@@ -668,6 +694,10 @@ func (m *Module) handleAdminURL(w http.ResponseWriter, req *http.Request) {
 	id, err := strconv.ParseInt(req.PathValue("id"), 10, 64)
 	if err != nil || id == 0 {
 		writeMediaErr(w, http.StatusBadRequest, 1, "参数错误")
+		return
+	}
+	if !m.adminReadable(req.Context(), id) {
+		writeMediaErr(w, http.StatusForbidden, 3, "无权访问该文件")
 		return
 	}
 	if m.BlobExists(req.Context(), id) {

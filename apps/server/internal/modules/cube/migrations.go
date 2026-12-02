@@ -110,6 +110,8 @@ CREATE TABLE IF NOT EXISTS cub_task (
 );
 CREATE INDEX IF NOT EXISTS idx_cub_task_cube ON cub_task(cube_id, project_id, status);
 CREATE INDEX IF NOT EXISTS idx_cub_task_assignee ON cub_task(assignee_id, status);
+-- 立方首页待办计数：按 cube_id 统计未完成任务（部分索引，只覆盖活跃行）
+CREATE INDEX IF NOT EXISTS idx_cub_task_open ON cub_task(cube_id) WHERE status IN (0, 1);
 
 CREATE TABLE IF NOT EXISTS cub_report (
 	id bigint PRIMARY KEY,

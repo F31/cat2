@@ -32,6 +32,12 @@ type OwnerRef struct {
 	ID   int64  `json:"id,string"`
 }
 
+// CardMeta 列表卡片投影（批量查询用）：只含列表渲染必需的两项。
+type CardMeta struct {
+	OwnerID     int64 `json:"owner_id,string"`
+	CoverFileID int64 `json:"cover_file_id,string,omitempty"`
+}
+
 // Item 内容信封 + 类型字段。
 type Item struct {
 	ID            int64               `json:"id,string"`
@@ -122,6 +128,10 @@ type Facade interface {
 	Update(ctx context.Context, userID, itemID int64, in PublishInput) (Item, error)
 	Submit(ctx context.Context, userID, itemID int64) (Item, error)
 	Get(ctx context.Context, viewerID, itemID int64) (Item, error)
+	// CardMetasOf 批量取列表卡片投影（发布人 / 封面）。
+	// 仅返回展示中的内容；缺失的 id 不出现在结果中（调用方按"取不到"处理）。
+	// 用于 BFF 首屏/列表聚合，避免逐条 Get 造成 N+1。
+	CardMetasOf(ctx context.Context, itemIDs []int64) (map[int64]CardMeta, error)
 	ListByOwner(ctx context.Context, ownerID int64, kind string) ([]Item, error)
 	Close(ctx context.Context, userID, itemID int64) (Item, error)
 	// CreateFromCube 由猫立方引入的项目创建平台草稿（只带标题+正文；字段可在平台补全）。

@@ -16,6 +16,15 @@ interface FetchInit {
   body?: string
 }
 
+// 令牌被服务端判定无效时的恢复钩子（由 app 入口注册：静默重新登录）。
+// 没有它时，一次 401 会清掉本地令牌，但没有任何页面负责补登录，
+// 用户就会卡在"未登录"（详情页显示去登录、我的页空白）直到手动切换页面。
+let onUnauthorized: (() => void) | null = null
+
+export function setUnauthorizedHandler(fn: (() => void) | null): void {
+  onUnauthorized = fn
+}
+
 // fetch 适配器：小程序无 fetch，桥接 Taro.request。
 async function taroFetch(input: string, init?: FetchInit): Promise<{ json: () => Promise<unknown> }> {
   const res = await Taro.request({
@@ -24,10 +33,12 @@ async function taroFetch(input: string, init?: FetchInit): Promise<{ json: () =>
     header: init?.headers,
     data: init?.body ? JSON.parse(init.body) : undefined,
   })
-  // 令牌失效（如服务端轮换签名密钥）：清掉本地令牌，避免所有页面持续 401
+  // 令牌失效（如服务端轮换签名密钥/会话被吊销）：清掉本地令牌，并通知入口补一次静默登录
   const data = res.data as { code?: number } | undefined
   if (res.statusCode === 401 || data?.code === 2) {
+    const had = getToken()
     clearTokens()
+    if (had) onUnauthorized?.()
   }
   return { json: async () => res.data }
 }

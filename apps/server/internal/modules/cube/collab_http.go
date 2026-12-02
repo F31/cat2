@@ -43,6 +43,11 @@ func (m *Module) CreateTask(ctx context.Context, cubeID, userID int64, in contra
 func (m *Module) ListTasks(ctx context.Context, cubeID, projectID int64) ([]contract.Task, error) {
 	return m.svc.ListTasks(ctx, cubeID, projectID)
 }
+
+// TaskCounts 批量统计各立方未完成任务数（BFF 首页待办聚合）。
+func (m *Module) TaskCounts(ctx context.Context, cubeIDs []int64) (map[int64]int, error) {
+	return m.svc.TaskCounts(ctx, cubeIDs)
+}
 func (m *Module) StartTask(ctx context.Context, taskID, userID int64) error {
 	return m.svc.StartTask(ctx, taskID, userID)
 }

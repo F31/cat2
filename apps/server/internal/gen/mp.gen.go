@@ -498,6 +498,24 @@ func (e SearchParamsType) Valid() bool {
 	}
 }
 
+// Defines values for UpdateMyIdentityJSONBodyIdentityType.
+const (
+	UpdateMyIdentityJSONBodyIdentityTypeN1 UpdateMyIdentityJSONBodyIdentityType = 1
+	UpdateMyIdentityJSONBodyIdentityTypeN2 UpdateMyIdentityJSONBodyIdentityType = 2
+)
+
+// Valid indicates whether the value is a known member of the UpdateMyIdentityJSONBodyIdentityType enum.
+func (e UpdateMyIdentityJSONBodyIdentityType) Valid() bool {
+	switch e {
+	case UpdateMyIdentityJSONBodyIdentityTypeN1:
+		return true
+	case UpdateMyIdentityJSONBodyIdentityTypeN2:
+		return true
+	default:
+		return false
+	}
+}
+
 // AiCSReply defines model for AiCSReply.
 type AiCSReply struct {
 	Answer string `json:"answer"`
@@ -1138,10 +1156,13 @@ type DetailData struct {
 
 // DictItem defines model for DictItem.
 type DictItem struct {
-	Code       string  `json:"code"`
-	Name       string  `json:"name"`
-	ParentCode *string `json:"parent_code,omitempty"`
-	Sort       *int    `json:"sort,omitempty"`
+	Code string `json:"code"`
+
+	// HasChildren 是否有下一级（用于分级选择）
+	HasChildren *bool   `json:"has_children,omitempty"`
+	Name        string  `json:"name"`
+	ParentCode  *string `json:"parent_code,omitempty"`
+	Sort        *int    `json:"sort,omitempty"`
 }
 
 // DiscoveryCard defines model for DiscoveryCard.
@@ -1478,6 +1499,9 @@ type UserBrief struct {
 	Id       string `json:"id"`
 	Nickname string `json:"nickname"`
 
+	// PhoneMasked 掩码手机号（仅本人视图；未绑定为空）
+	PhoneMasked *string `json:"phone_masked,omitempty"`
+
 	// Status 0正常/1限制/2封禁/3已注销
 	Status int `json:"status"`
 }
@@ -1641,6 +1665,11 @@ type WechatLoginJSONBodyIdentityType int
 // UpdateMyCardParams defines parameters for UpdateMyCard.
 type UpdateMyCardParams struct {
 	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// UpdateMyAvatarJSONBody defines parameters for UpdateMyAvatar.
+type UpdateMyAvatarJSONBody struct {
+	FileId string `json:"file_id"`
 }
 
 // ShareMyCardParams defines parameters for ShareMyCard.
@@ -1880,13 +1909,24 @@ type TransferCubeJSONBody struct {
 	ToUserId string `json:"to_user_id"`
 }
 
+// DictOptionsParams defines parameters for DictOptions.
+type DictOptionsParams struct {
+	Dimension string `form:"dimension" json:"dimension"`
+}
+
 // ListDictParams defines parameters for ListDict.
 type ListDictParams struct {
 	ParentCode *string `form:"parent_code,omitempty" json:"parent_code,omitempty"`
+	Q          *string `form:"q,omitempty" json:"q,omitempty"`
 }
 
 // ListDictParamsDimension defines parameters for ListDict.
 type ListDictParamsDimension string
+
+// DictRecentTouchJSONBody defines parameters for DictRecentTouch.
+type DictRecentTouchJSONBody struct {
+	Codes []string `json:"codes"`
+}
 
 // ListFavoritesParams defines parameters for ListFavorites.
 type ListFavoritesParams struct {
@@ -1925,6 +1965,12 @@ type FeedRefreshParams struct {
 // FeedRefreshParamsType defines parameters for FeedRefresh.
 type FeedRefreshParamsType string
 
+// SubmitFeedbackJSONBody defines parameters for SubmitFeedback.
+type SubmitFeedbackJSONBody struct {
+	Content      string    `json:"content"`
+	ImageFileIds *[]string `json:"image_file_ids,omitempty"`
+}
+
 // FollowTargetParams defines parameters for FollowTarget.
 type FollowTargetParams struct {
 	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
@@ -1954,6 +2000,12 @@ type CreateUploadParams struct {
 
 // CreateUploadJSONBodyContentType defines parameters for CreateUpload.
 type CreateUploadJSONBodyContentType string
+
+// MediaRawParams defines parameters for MediaRaw.
+type MediaRawParams struct {
+	Exp int    `form:"exp" json:"exp"`
+	Sig string `form:"sig" json:"sig"`
+}
 
 // QuoteMembershipParams defines parameters for QuoteMembership.
 type QuoteMembershipParams struct {
@@ -2056,10 +2108,23 @@ type ReportTelemetryJSONBody struct {
 	} `json:"events"`
 }
 
+// UpdateMeJSONBody defines parameters for UpdateMe.
+type UpdateMeJSONBody struct {
+	Nickname string `json:"nickname"`
+}
+
 // DeactivateAccountParams defines parameters for DeactivateAccount.
 type DeactivateAccountParams struct {
 	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
+
+// UpdateMyIdentityJSONBody defines parameters for UpdateMyIdentity.
+type UpdateMyIdentityJSONBody struct {
+	IdentityType UpdateMyIdentityJSONBodyIdentityType `json:"identity_type"`
+}
+
+// UpdateMyIdentityJSONBodyIdentityType defines parameters for UpdateMyIdentity.
+type UpdateMyIdentityJSONBodyIdentityType int
 
 // ApplyAffiliationJSONRequestBody defines body for ApplyAffiliation for application/json ContentType.
 type ApplyAffiliationJSONRequestBody ApplyAffiliationJSONBody
@@ -2096,6 +2161,9 @@ type WechatLoginJSONRequestBody WechatLoginJSONBody
 
 // UpdateMyCardJSONRequestBody defines body for UpdateMyCard for application/json ContentType.
 type UpdateMyCardJSONRequestBody = CardUpdate
+
+// UpdateMyAvatarJSONRequestBody defines body for UpdateMyAvatar for application/json ContentType.
+type UpdateMyAvatarJSONRequestBody UpdateMyAvatarJSONBody
 
 // SubmitCertJSONRequestBody defines body for SubmitCert for application/json ContentType.
 type SubmitCertJSONRequestBody = CertifyInput
@@ -2141,6 +2209,9 @@ type RecordConsentJSONRequestBody RecordConsentJSONBody
 
 // PublishContentJSONRequestBody defines body for PublishContent for application/json ContentType.
 type PublishContentJSONRequestBody = ContentPublishInput
+
+// UpdateContentJSONRequestBody defines body for UpdateContent for application/json ContentType.
+type UpdateContentJSONRequestBody = ContentPublishInput
 
 // CreateCubeJSONRequestBody defines body for CreateCube for application/json ContentType.
 type CreateCubeJSONRequestBody = CubeCreateInput
@@ -2199,8 +2270,14 @@ type SubmitCubeTaskJSONRequestBody SubmitCubeTaskJSONBody
 // TransferCubeJSONRequestBody defines body for TransferCube for application/json ContentType.
 type TransferCubeJSONRequestBody TransferCubeJSONBody
 
+// DictRecentTouchJSONRequestBody defines body for DictRecentTouch for application/json ContentType.
+type DictRecentTouchJSONRequestBody DictRecentTouchJSONBody
+
 // FavoriteTargetJSONRequestBody defines body for FavoriteTarget for application/json ContentType.
 type FavoriteTargetJSONRequestBody = TargetRefInput
+
+// SubmitFeedbackJSONRequestBody defines body for SubmitFeedback for application/json ContentType.
+type SubmitFeedbackJSONRequestBody SubmitFeedbackJSONBody
 
 // FollowTargetJSONRequestBody defines body for FollowTarget for application/json ContentType.
 type FollowTargetJSONRequestBody = TargetRefInput
@@ -2250,11 +2327,20 @@ type ApplySubscribeQuotaJSONRequestBody ApplySubscribeQuotaJSONBody
 // ReportTelemetryJSONRequestBody defines body for ReportTelemetry for application/json ContentType.
 type ReportTelemetryJSONRequestBody ReportTelemetryJSONBody
 
+// UpdateMeJSONRequestBody defines body for UpdateMe for application/json ContentType.
+type UpdateMeJSONRequestBody UpdateMeJSONBody
+
+// UpdateMyIdentityJSONRequestBody defines body for UpdateMyIdentity for application/json ContentType.
+type UpdateMyIdentityJSONRequestBody UpdateMyIdentityJSONBody
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ApplyAffiliation 申请加入组织（一人多单位，待组织管理员核验）
 	// (POST /affiliations)
 	ApplyAffiliation(w http.ResponseWriter, r *http.Request)
+	// ManagedAffiliations 我作为管理员可核验的组织归属
+	// (GET /affiliations/managed)
+	ManagedAffiliations(w http.ResponseWriter, r *http.Request)
 	// MyAffiliations 我的单位归属（含待核验/已核验/主单位）
 	// (GET /affiliations/mine)
 	MyAffiliations(w http.ResponseWriter, r *http.Request)
@@ -2297,6 +2383,9 @@ type ServerInterface interface {
 	// AiSearch 自然语言搜索 → 结构化检索条件（开关 ai.search）
 	// (POST /ai/search)
 	AiSearch(w http.ResponseWriter, r *http.Request)
+	// Logout 登出当前会话（按令牌 sid 吊销；幂等）
+	// (POST /auth/logout)
+	Logout(w http.ResponseWriter, r *http.Request)
 	// PhoneLogin 手机号 + 短信验证码登录（备选通道，注册/登录一体化）
 	// (POST /auth/phone)
 	PhoneLogin(w http.ResponseWriter, r *http.Request, params PhoneLoginParams)
@@ -2315,9 +2404,15 @@ type ServerInterface interface {
 	// UpdateMyCard 更新我的名片（全量覆盖）
 	// (PUT /cards/me)
 	UpdateMyCard(w http.ResponseWriter, r *http.Request, params UpdateMyCardParams)
+	// UpdateMyAvatar 设置本人头像（媒体文件 ID）
+	// (PUT /cards/me/avatar)
+	UpdateMyAvatar(w http.ResponseWriter, r *http.Request)
 	// GetCardCompletion 画像完成度（第二层五项任一为空即未完成；驱动「完善资料」提示条）
 	// (GET /cards/me/completion)
 	GetCardCompletion(w http.ResponseWriter, r *http.Request)
+	// MyCardContact 本人联系方式（明文，仅本人可见）
+	// (GET /cards/me/contact)
+	MyCardContact(w http.ResponseWriter, r *http.Request)
 	// ShareMyCard 生成名片分享（小程序分享路径）
 	// (POST /cards/me/share)
 	ShareMyCard(w http.ResponseWriter, r *http.Request, params ShareMyCardParams)
@@ -2375,9 +2470,18 @@ type ServerInterface interface {
 	// JoinCircle 凭邀请链接/二维码加入（=授权凭证直接加入）
 	// (POST /circles/join)
 	JoinCircle(w http.ResponseWriter, r *http.Request)
+	// MyAppliedMounts 我提交的挂载申请及状态
+	// (GET /circles/mounts/applied)
+	MyAppliedMounts(w http.ResponseWriter, r *http.Request)
+	// MyCircleMounts 我在各圈子的挂载（我的作品）
+	// (GET /circles/mounts/mine)
+	MyCircleMounts(w http.ResponseWriter, r *http.Request)
 	// ListPendingMounts 内容所有者待确认挂载（跨圈，不要求圈成员）
 	// (GET /circles/mounts/pending)
 	ListPendingMounts(w http.ResponseWriter, r *http.Request)
+	// UnmountCircle 撤下我的挂载
+	// (DELETE /circles/mounts/{mid})
+	UnmountCircle(w http.ResponseWriter, r *http.Request, mid string)
 	// DecideCircleMount 内容所有者确认/拒绝挂载申请
 	// (POST /circles/mounts/{mid}/decide)
 	DecideCircleMount(w http.ResponseWriter, r *http.Request, mid string)
@@ -2438,6 +2542,9 @@ type ServerInterface interface {
 	// RecordConsent 记录用户协议/隐私政策同意（按版本留痕）
 	// (POST /consents)
 	RecordConsent(w http.ResponseWriter, r *http.Request)
+	// ContentKinds 内容类型与字段 schema（发布页渲染）
+	// (GET /content-kinds)
+	ContentKinds(w http.ResponseWriter, r *http.Request)
 	// PublishContent 创建内容（草稿=审核中；kind 区分四类，Fields 按 ContentKind schema 校验）
 	// (POST /contents)
 	PublishContent(w http.ResponseWriter, r *http.Request, params PublishContentParams)
@@ -2450,9 +2557,15 @@ type ServerInterface interface {
 	// GetContent 内容详情（未展示内容非本人不可见；非会员过滤会员可见字段）
 	// (GET /contents/{id})
 	GetContent(w http.ResponseWriter, r *http.Request, id string)
+	// UpdateContent 本人修改内容（审核中/展示中；已展示的修改回到审核中，需后台重新审核）
+	// (PUT /contents/{id})
+	UpdateContent(w http.ResponseWriter, r *http.Request, id string)
 	// CloseContent 本人关闭内容（展示中→已下架）
 	// (POST /contents/{id}/close)
 	CloseContent(w http.ResponseWriter, r *http.Request, id string)
+	// RestoreContent 本人申请恢复被下架内容
+	// (POST /contents/{id}/restore)
+	RestoreContent(w http.ResponseWriter, r *http.Request, id string)
 	// CancelSignup 取消报名（未报名幂等）
 	// (DELETE /contents/{id}/signup)
 	CancelSignup(w http.ResponseWriter, r *http.Request, id string)
@@ -2486,6 +2599,9 @@ type ServerInterface interface {
 	// ListCubePlans 订阅三档（settings 后台可配）
 	// (GET /cubes/plans)
 	ListCubePlans(w http.ResponseWriter, r *http.Request)
+	// MyCubeQuota 建立方配额与已用量
+	// (GET /cubes/quota)
+	MyCubeQuota(w http.ResponseWriter, r *http.Request)
 	// GetCube 猫立方详情（含我的角色）
 	// (GET /cubes/{id})
 	GetCube(w http.ResponseWriter, r *http.Request, id string)
@@ -2591,9 +2707,21 @@ type ServerInterface interface {
 	// TransferCube 转让猫王（仅猫王；目标须为成员）
 	// (POST /cubes/{id}/transfer)
 	TransferCube(w http.ResponseWriter, r *http.Request, id string)
+	// DictOptions 字典选项（按维度；含启用状态与排序）
+	// (GET /dict/options)
+	DictOptions(w http.ResponseWriter, r *http.Request, params DictOptionsParams)
+	// DictSubjectTypes 主体类型与所属选项树
+	// (GET /dict/subject-types)
+	DictSubjectTypes(w http.ResponseWriter, r *http.Request)
 	// ListDict 查询字典维度（行业/区域/合作需求/合作供给/领域/主体类型）
 	// (GET /dict/{dimension})
 	ListDict(w http.ResponseWriter, r *http.Request, dimension ListDictParamsDimension, params ListDictParams)
+	// DictRecent 当前用户该维度最近使用 Top3（跨设备）
+	// (GET /dict/{dimension}/recent)
+	DictRecent(w http.ResponseWriter, r *http.Request, dimension string)
+	// DictRecentTouch 记录一次字典使用（选择后调用），返回更新后的 Top3
+	// (POST /dict/{dimension}/recent)
+	DictRecentTouch(w http.ResponseWriter, r *http.Request, dimension string)
 	// ListFavorites 我的收藏（六类分 Tab）
 	// (GET /favorites)
 	ListFavorites(w http.ResponseWriter, r *http.Request, params ListFavoritesParams)
@@ -2609,6 +2737,15 @@ type ServerInterface interface {
 	// FeedRefresh 换一批（同一聚合，客户端传 offset 下翻）
 	// (POST /feed/refresh)
 	FeedRefresh(w http.ResponseWriter, r *http.Request, params FeedRefreshParams)
+	// MyFeedback 我的反馈列表
+	// (GET /feedback)
+	MyFeedback(w http.ResponseWriter, r *http.Request)
+	// SubmitFeedback 提交反馈（文字/图片）
+	// (POST /feedback)
+	SubmitFeedback(w http.ResponseWriter, r *http.Request)
+	// FeatureFlags 客户端特性开关（灰度）
+	// (GET /flags)
+	FeatureFlags(w http.ResponseWriter, r *http.Request)
 	// GetFollowUnread 关注动态未读数
 	// (GET /follow-unread)
 	GetFollowUnread(w http.ResponseWriter, r *http.Request)
@@ -2627,15 +2764,27 @@ type ServerInterface interface {
 	// ListMatches 我的匹配（与 /feed 同源）
 	// (GET /matches)
 	ListMatches(w http.ResponseWriter, r *http.Request, params ListMatchesParams)
+	// ClickMatch 记录推荐点击（匹配效果归因）
+	// (POST /matches/{ref}/click)
+	ClickMatch(w http.ResponseWriter, r *http.Request, ref string)
 	// ExplainMatch 匹配解释（规则模板生成，不依赖 LLM）
 	// (GET /matches/{ref}/explain)
 	ExplainMatch(w http.ResponseWriter, r *http.Request, ref string)
+	// MediaLimits 上传限制（大小/尺寸/像素；客户端预校验）
+	// (GET /media/limits)
+	MediaLimits(w http.ResponseWriter, r *http.Request)
 	// UploadMedia 直接上传图片（multipart/form-data，JPG/PNG ≤5MB；未配置 OSS 时本地落库）
 	// (POST /media/upload)
 	UploadMedia(w http.ResponseWriter, r *http.Request)
 	// CreateUpload 申请预签名上传（JPG/PNG ≤5MB）
 	// (POST /media/uploads)
 	CreateUpload(w http.ResponseWriter, r *http.Request, params CreateUploadParams)
+	// MediaURL 取图片访问地址（短时签名 URL，小程序 <Image> 可直接加载）
+	// (GET /media/{id})
+	MediaURL(w http.ResponseWriter, r *http.Request, id string)
+	// MediaRaw 读取图片字节（exp+sig 签名校验，供 <Image> 直接加载，无 Bearer）
+	// (GET /media/{id}/raw)
+	MediaRaw(w http.ResponseWriter, r *http.Request, id string, params MediaRawParams)
 	// GetMyMembership 我的会员状态
 	// (GET /membership/me)
 	GetMyMembership(w http.ResponseWriter, r *http.Request)
@@ -2705,6 +2854,9 @@ type ServerInterface interface {
 	// EnsureSession 发起单聊（幂等；同一对用户唯一会话；发起=会员权益）
 	// (POST /sessions)
 	EnsureSession(w http.ResponseWriter, r *http.Request)
+	// SessionsUnread 全部会话未读总数（轻量轮询）
+	// (GET /sessions/unread)
+	SessionsUnread(w http.ResponseWriter, r *http.Request)
 	// SyncMessages 增量拉取消息（cursor=已拉取最大 seq）
 	// (GET /sessions/{id}/messages)
 	SyncMessages(w http.ResponseWriter, r *http.Request, id string, params SyncMessagesParams)
@@ -2726,9 +2878,21 @@ type ServerInterface interface {
 	// GetMe 当前用户摘要
 	// (GET /users/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// UpdateMe 修改昵称（1–20 字；姓名在名片里维护）
+	// (PUT /users/me)
+	UpdateMe(w http.ResponseWriter, r *http.Request)
 	// DeactivateAccount 账号注销（匿名化，其他模块订阅 UserDeactivated 各自清理）
 	// (POST /users/me/deactivate)
 	DeactivateAccount(w http.ResponseWriter, r *http.Request, params DeactivateAccountParams)
+	// MyDeactivation 注销冷静期状态
+	// (GET /users/me/deactivation)
+	MyDeactivation(w http.ResponseWriter, r *http.Request)
+	// CancelMyDeactivation 撤销注销申请（冷静期内）
+	// (POST /users/me/deactivation/cancel)
+	CancelMyDeactivation(w http.ResponseWriter, r *http.Request)
+	// UpdateMyIdentity 更新本人身份类型（个人/组织；实名前置校验）
+	// (PUT /users/me/identity)
+	UpdateMyIdentity(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -2745,6 +2909,20 @@ func (siw *ServerInterfaceWrapper) ApplyAffiliation(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ApplyAffiliation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ManagedAffiliations operation middleware
+func (siw *ServerInterfaceWrapper) ManagedAffiliations(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ManagedAffiliations(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3076,6 +3254,20 @@ func (siw *ServerInterfaceWrapper) AiSearch(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// Logout operation middleware
+func (siw *ServerInterfaceWrapper) Logout(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Logout(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // PhoneLogin operation middleware
 func (siw *ServerInterfaceWrapper) PhoneLogin(w http.ResponseWriter, r *http.Request) {
 
@@ -3284,11 +3476,39 @@ func (siw *ServerInterfaceWrapper) UpdateMyCard(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// UpdateMyAvatar operation middleware
+func (siw *ServerInterfaceWrapper) UpdateMyAvatar(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateMyAvatar(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetCardCompletion operation middleware
 func (siw *ServerInterfaceWrapper) GetCardCompletion(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetCardCompletion(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MyCardContact operation middleware
+func (siw *ServerInterfaceWrapper) MyCardContact(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MyCardContact(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3784,11 +4004,65 @@ func (siw *ServerInterfaceWrapper) JoinCircle(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// MyAppliedMounts operation middleware
+func (siw *ServerInterfaceWrapper) MyAppliedMounts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MyAppliedMounts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MyCircleMounts operation middleware
+func (siw *ServerInterfaceWrapper) MyCircleMounts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MyCircleMounts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListPendingMounts operation middleware
 func (siw *ServerInterfaceWrapper) ListPendingMounts(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListPendingMounts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UnmountCircle operation middleware
+func (siw *ServerInterfaceWrapper) UnmountCircle(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "mid" -------------
+	var mid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "mid", r.PathValue("mid"), &mid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "mid", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UnmountCircle(w, r, mid)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4381,6 +4655,20 @@ func (siw *ServerInterfaceWrapper) RecordConsent(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ContentKinds operation middleware
+func (siw *ServerInterfaceWrapper) ContentKinds(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ContentKinds(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // PublishContent operation middleware
 func (siw *ServerInterfaceWrapper) PublishContent(w http.ResponseWriter, r *http.Request) {
 
@@ -4499,6 +4787,32 @@ func (siw *ServerInterfaceWrapper) GetContent(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// UpdateContent operation middleware
+func (siw *ServerInterfaceWrapper) UpdateContent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateContent(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CloseContent operation middleware
 func (siw *ServerInterfaceWrapper) CloseContent(w http.ResponseWriter, r *http.Request) {
 
@@ -4516,6 +4830,32 @@ func (siw *ServerInterfaceWrapper) CloseContent(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CloseContent(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreContent operation middleware
+func (siw *ServerInterfaceWrapper) RestoreContent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreContent(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4761,6 +5101,20 @@ func (siw *ServerInterfaceWrapper) ListCubePlans(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListCubePlans(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MyCubeQuota operation middleware
+func (siw *ServerInterfaceWrapper) MyCubeQuota(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MyCubeQuota(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5854,6 +6208,53 @@ func (siw *ServerInterfaceWrapper) TransferCube(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// DictOptions operation middleware
+func (siw *ServerInterfaceWrapper) DictOptions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DictOptionsParams
+
+	// ------------- Required query parameter "dimension" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "dimension", r.URL.Query(), &params.Dimension, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "dimension"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dimension", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DictOptions(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DictSubjectTypes operation middleware
+func (siw *ServerInterfaceWrapper) DictSubjectTypes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DictSubjectTypes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListDict operation middleware
 func (siw *ServerInterfaceWrapper) ListDict(w http.ResponseWriter, r *http.Request) {
 
@@ -5885,8 +6286,73 @@ func (siw *ServerInterfaceWrapper) ListDict(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListDict(w, r, dimension, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DictRecent operation middleware
+func (siw *ServerInterfaceWrapper) DictRecent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "dimension" -------------
+	var dimension string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "dimension", r.PathValue("dimension"), &dimension, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dimension", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DictRecent(w, r, dimension)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DictRecentTouch operation middleware
+func (siw *ServerInterfaceWrapper) DictRecentTouch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "dimension" -------------
+	var dimension string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "dimension", r.PathValue("dimension"), &dimension, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dimension", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DictRecentTouch(w, r, dimension)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6118,6 +6584,48 @@ func (siw *ServerInterfaceWrapper) FeedRefresh(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// MyFeedback operation middleware
+func (siw *ServerInterfaceWrapper) MyFeedback(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MyFeedback(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SubmitFeedback operation middleware
+func (siw *ServerInterfaceWrapper) SubmitFeedback(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SubmitFeedback(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// FeatureFlags operation middleware
+func (siw *ServerInterfaceWrapper) FeatureFlags(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FeatureFlags(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetFollowUnread operation middleware
 func (siw *ServerInterfaceWrapper) GetFollowUnread(w http.ResponseWriter, r *http.Request) {
 
@@ -6264,6 +6772,32 @@ func (siw *ServerInterfaceWrapper) ListMatches(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// ClickMatch operation middleware
+func (siw *ServerInterfaceWrapper) ClickMatch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "ref" -------------
+	var ref string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ref", r.PathValue("ref"), &ref, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ref", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClickMatch(w, r, ref)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ExplainMatch operation middleware
 func (siw *ServerInterfaceWrapper) ExplainMatch(w http.ResponseWriter, r *http.Request) {
 
@@ -6281,6 +6815,20 @@ func (siw *ServerInterfaceWrapper) ExplainMatch(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ExplainMatch(w, r, ref)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MediaLimits operation middleware
+func (siw *ServerInterfaceWrapper) MediaLimits(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MediaLimits(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6340,6 +6888,87 @@ func (siw *ServerInterfaceWrapper) CreateUpload(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateUpload(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MediaURL operation middleware
+func (siw *ServerInterfaceWrapper) MediaURL(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MediaURL(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MediaRaw operation middleware
+func (siw *ServerInterfaceWrapper) MediaRaw(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params MediaRawParams
+
+	// ------------- Required query parameter "exp" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "exp", r.URL.Query(), &params.Exp, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "exp"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "exp", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "sig" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "sig", r.URL.Query(), &params.Sig, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sig"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sig", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MediaRaw(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6978,6 +7607,20 @@ func (siw *ServerInterfaceWrapper) EnsureSession(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// SessionsUnread operation middleware
+func (siw *ServerInterfaceWrapper) SessionsUnread(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SessionsUnread(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SyncMessages operation middleware
 func (siw *ServerInterfaceWrapper) SyncMessages(w http.ResponseWriter, r *http.Request) {
 
@@ -7141,6 +7784,20 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 	handler.ServeHTTP(w, r)
 }
 
+// UpdateMe operation middleware
+func (siw *ServerInterfaceWrapper) UpdateMe(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeactivateAccount operation middleware
 func (siw *ServerInterfaceWrapper) DeactivateAccount(w http.ResponseWriter, r *http.Request) {
 
@@ -7177,6 +7834,48 @@ func (siw *ServerInterfaceWrapper) DeactivateAccount(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeactivateAccount(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MyDeactivation operation middleware
+func (siw *ServerInterfaceWrapper) MyDeactivation(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MyDeactivation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CancelMyDeactivation operation middleware
+func (siw *ServerInterfaceWrapper) CancelMyDeactivation(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelMyDeactivation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateMyIdentity operation middleware
+func (siw *ServerInterfaceWrapper) UpdateMyIdentity(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateMyIdentity(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7311,6 +8010,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/phone", wrapper.PhoneLogin)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/refresh", wrapper.RefreshToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/me", wrapper.GetMe)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/users/me", wrapper.UpdateMe)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/users/me/deactivate", wrapper.DeactivateAccount)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/cards/me", wrapper.GetMyCard)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/cards/me", wrapper.UpdateMyCard)
@@ -7328,6 +8028,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/contents/{id}/signup", wrapper.SignupContent)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/contents/{id}/submit", wrapper.SubmitContent)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/contents/{id}", wrapper.GetContent)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/contents/{id}", wrapper.UpdateContent)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/contents/{id}/close", wrapper.CloseContent)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/report-reasons", wrapper.ListReportReasons)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/reports", wrapper.ReportTarget)
@@ -7366,8 +8067,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/membership/sub-accounts", wrapper.InviteSubAccount)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/membership/sub-accounts/{subUserID}", wrapper.RemoveSubAccount)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dict/{dimension}", wrapper.ListDict)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dict/{dimension}/recent", wrapper.DictRecent)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dict/{dimension}/recent", wrapper.DictRecentTouch)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/media/upload", wrapper.UploadMedia)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/media/uploads", wrapper.CreateUpload)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/media/{id}", wrapper.MediaURL)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/media/{id}/raw", wrapper.MediaRaw)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/cubes", wrapper.ListMyCubes)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/cubes", wrapper.CreateCube)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/cubes/join", wrapper.JoinCube)
@@ -7465,6 +8170,27 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/orgs/{id}/admins", wrapper.OrgAdmins)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/orgs/{id}/admins", wrapper.InviteOrgAdmin)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/org-admin-invites/{id}/confirm", wrapper.ConfirmOrgAdmin)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/logout", wrapper.Logout)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/cards/me/contact", wrapper.MyCardContact)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/cards/me/avatar", wrapper.UpdateMyAvatar)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/users/me/identity", wrapper.UpdateMyIdentity)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/me/deactivation", wrapper.MyDeactivation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/users/me/deactivation/cancel", wrapper.CancelMyDeactivation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/circles/mounts/mine", wrapper.MyCircleMounts)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/circles/mounts/applied", wrapper.MyAppliedMounts)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/circles/mounts/{mid}", wrapper.UnmountCircle)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/contents/{id}/restore", wrapper.RestoreContent)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/content-kinds", wrapper.ContentKinds)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dict/options", wrapper.DictOptions)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dict/subject-types", wrapper.DictSubjectTypes)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/cubes/quota", wrapper.MyCubeQuota)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/sessions/unread", wrapper.SessionsUnread)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/matches/{ref}/click", wrapper.ClickMatch)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/flags", wrapper.FeatureFlags)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/feedback", wrapper.MyFeedback)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/feedback", wrapper.SubmitFeedback)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/affiliations/managed", wrapper.ManagedAffiliations)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/media/limits", wrapper.MediaLimits)
 
 	return m
 }

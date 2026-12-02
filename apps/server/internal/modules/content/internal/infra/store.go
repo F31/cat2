@@ -81,6 +81,31 @@ func (s *Store) GetItem(ctx context.Context, id int64) (Item, error) {
 	return scanItem(s.pool.QueryRow(ctx, `SELECT `+itemCols+` FROM cnt_item WHERE id=$1`, id))
 }
 
+// CardMetas 批量取列表卡片投影（发布人 + 封面），只返回展示中的内容。
+// 一次查询替代"每条一次 GetItem"，供 BFF 列表聚合使用。
+func (s *Store) CardMetas(ctx context.Context, ids []int64) (map[int64]contract.CardMeta, error) {
+	out := make(map[int64]contract.CardMeta, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, owner_id, COALESCE(cover_file_id,0)
+		FROM cnt_item WHERE id = ANY($1) AND status = $2`, ids, contract.StatusPublished)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var m contract.CardMeta
+		if err := rows.Scan(&id, &m.OwnerID, &m.CoverFileID); err != nil {
+			return out, err
+		}
+		out[id] = m
+	}
+	return out, rows.Err()
+}
+
 // ListByOwner 某账号发布列表（可按 kind 过滤，新→旧）。
 func (s *Store) ListByOwner(ctx context.Context, ownerID int64, kind string) ([]Item, error) {
 	q := `SELECT ` + itemCols + ` FROM cnt_item WHERE owner_id=$1`

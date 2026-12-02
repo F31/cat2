@@ -35,6 +35,8 @@ ALTER TABLE dsc_search_doc ADD COLUMN IF NOT EXISTS summary text NOT NULL DEFAUL
 ALTER TABLE dsc_search_doc ADD COLUMN IF NOT EXISTS meta jsonb;
 ALTER TABLE dsc_search_doc ADD COLUMN IF NOT EXISTS owner_ref text;
 CREATE INDEX IF NOT EXISTS idx_dsc_doc_owner ON dsc_search_doc(owner_ref, active);
+-- 空关键词（游客广场/按类型 tab）走 last_active_at 排序，避免对活跃全集算 similarity 再排序
+CREATE INDEX IF NOT EXISTS idx_dsc_doc_active_time ON dsc_search_doc(last_active_at DESC) WHERE active=true;
 
 DROP VIEW IF EXISTS obj_object;
 CREATE OR REPLACE VIEW obj_object AS
@@ -54,6 +56,8 @@ CREATE TABLE IF NOT EXISTS dsc_match_candidates (
 	PRIMARY KEY (user_id, candidate_ref)
 );
 CREATE INDEX IF NOT EXISTS idx_dsc_match_user ON dsc_match_candidates(user_id, rank, score DESC);
+-- 首页"为你推荐"按 score DESC, rank 排序：索引列序必须与 ORDER BY 一致才能免排序
+CREATE INDEX IF NOT EXISTS idx_dsc_match_user_order ON dsc_match_candidates(user_id, score DESC, rank, candidate_ref);
 
 CREATE TABLE IF NOT EXISTS dsc_projection_meta (
 	name text PRIMARY KEY,

@@ -1,5 +1,5 @@
 import { fontClass } from '../../services/font'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Taro, { useDidShow, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button, Input, Canvas } from '@tarojs/components'
 import type { Card, Completion, Member, Me } from '@catcube/api-client'
@@ -122,6 +122,16 @@ export default function Mine() {
     void load()
     void Taro.showShareMenu({ withShareTicket: true }).catch(() => undefined)
   })
+
+  // 静默登录可能在 useDidShow 之后才完成：登录态一变就要补加载，
+  // 否则页面会停在"已登录但没有任何数据"的空白态，直到再次切入。
+  // 初值取当前登录态，避免首次挂载与 useDidShow 各拉一次。
+  const lastAuthed = useRef<boolean>(Boolean(authed))
+  useEffect(() => {
+    if (lastAuthed.current === authed) return
+    lastAuthed.current = authed
+    if (authed) void load()
+  }, [authed])
 
   useShareAppMessage(() => {
     const uid = card?.user_id || userId

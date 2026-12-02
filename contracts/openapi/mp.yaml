@@ -3715,6 +3715,224 @@ paths:
       responses:
         '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
         '404': { $ref: '#/components/responses/NotFound' }
+  # ---- 会话与本人资料 ----
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: 登出当前会话（按令牌 sid 吊销；幂等）
+      operationId: logout
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+  /cards/me/contact:
+    get:
+      tags: [profile]
+      summary: 本人联系方式（明文，仅本人可见）
+      operationId: myCardContact
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /cards/me/avatar:
+    put:
+      tags: [profile]
+      summary: 设置本人头像（媒体文件 ID）
+      operationId: updateMyAvatar
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [file_id]
+              properties:
+                file_id: { type: string }
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /users/me/identity:
+    put:
+      tags: [profile]
+      summary: 更新本人身份类型（个人/组织；实名前置校验）
+      operationId: updateMyIdentity
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identity_type]
+              properties:
+                identity_type: { type: integer, enum: [1, 2] }
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /users/me/deactivation:
+    get:
+      tags: [profile]
+      summary: 注销冷静期状态
+      operationId: myDeactivation
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /users/me/deactivation/cancel:
+    post:
+      tags: [profile]
+      summary: 撤销注销申请（冷静期内）
+      operationId: cancelMyDeactivation
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  # ---- 圈子挂载 ----
+  /circles/mounts/mine:
+    get:
+      tags: [circle]
+      summary: 我在各圈子的挂载（我的作品）
+      operationId: myCircleMounts
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: 列表, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /circles/mounts/applied:
+    get:
+      tags: [circle]
+      summary: 我提交的挂载申请及状态
+      operationId: myAppliedMounts
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: 列表, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /circles/mounts/{mid}:
+    delete:
+      tags: [circle]
+      summary: 撤下我的挂载
+      operationId: unmountCircle
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: mid, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  # ---- 内容 ----
+  /contents/{id}/restore:
+    post:
+      tags: [content]
+      summary: 本人申请恢复被下架内容
+      operationId: restoreContent
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /content-kinds:
+    get:
+      tags: [content]
+      summary: 内容类型与字段 schema（发布页渲染）
+      operationId: contentKinds
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+  # ---- 字典 ----
+  /dict/options:
+    get:
+      tags: [dict]
+      summary: 字典选项（按维度；含启用状态与排序）
+      operationId: dictOptions
+      parameters:
+        - { name: dimension, in: query, required: true, schema: { type: string } }
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+  /dict/subject-types:
+    get:
+      tags: [dict]
+      summary: 主体类型与所属选项树
+      operationId: dictSubjectTypes
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+  # ---- 猫立方 / 消息 / 匹配 ----
+  /cubes/quota:
+    get:
+      tags: [cube]
+      summary: 建立方配额与已用量
+      operationId: myCubeQuota
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /sessions/unread:
+    get:
+      tags: [msg]
+      summary: 全部会话未读总数（轻量轮询）
+      operationId: sessionsUnread
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /matches/{ref}/click:
+    post:
+      tags: [discovery]
+      summary: 记录推荐点击（匹配效果归因）
+      operationId: clickMatch
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: ref, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+  # ---- 特性开关 / 反馈 / 归属 / 媒体 ----
+  /flags:
+    get:
+      tags: [identity]
+      summary: 客户端特性开关（灰度）
+      operationId: featureFlags
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+  /feedback:
+    get:
+      tags: [identity]
+      summary: 我的反馈列表
+      operationId: myFeedback
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: 列表, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [identity]
+      summary: 提交反馈（文字/图片）
+      operationId: submitFeedback
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string, maxLength: 1000 }
+                image_file_ids: { type: array, items: { type: string } }
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /affiliations/managed:
+    get:
+      tags: [verify]
+      summary: 我作为管理员可核验的组织归属
+      operationId: managedAffiliations
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: 列表, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /media/limits:
+    get:
+      tags: [media]
+      summary: 上传限制（大小/尺寸/像素；客户端预校验）
+      operationId: mediaLimits
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
 components:
   securitySchemes:
     bearerAuth:

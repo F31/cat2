@@ -23,6 +23,9 @@ CREATE TABLE IF NOT EXISTS cnt_item (
 	updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_cnt_item_owner ON cnt_item(owner_type, owner_id, kind, status);
+-- 详情页"作者其它内容"只按 owner_id 过滤并按时间取前 N 条：
+-- 原索引最左列是 owner_type 无法命中；补以 owner_id 起头的索引，避免顺序扫描大字段
+CREATE INDEX IF NOT EXISTS idx_cnt_item_owner_time ON cnt_item(owner_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_cnt_item_status ON cnt_item(kind, status, published_at DESC);
 
 CREATE TABLE IF NOT EXISTS cnt_project (

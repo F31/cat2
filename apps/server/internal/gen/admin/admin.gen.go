@@ -560,6 +560,11 @@ type AdminOverdueAffiliationsParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// AdminPendingAffiliationsParams defines parameters for AdminPendingAffiliations.
+type AdminPendingAffiliationsParams struct {
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // AdminResolveAffiliationJSONBody defines parameters for AdminResolveAffiliation.
 type AdminResolveAffiliationJSONBody struct {
 	Pass   bool    `json:"pass"`
@@ -588,6 +593,12 @@ type AdminAuditsParams struct {
 	From      *string `form:"from,omitempty" json:"from,omitempty"`
 	To        *string `form:"to,omitempty" json:"to,omitempty"`
 	Limit     *int    `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// AdminPasswordLoginJSONBody defines parameters for AdminPasswordLogin.
+type AdminPasswordLoginJSONBody struct {
+	Password string `json:"password"`
+	Phone    string `json:"phone"`
 }
 
 // AdminPasswordChangeJSONBody defines parameters for AdminPasswordChange.
@@ -649,6 +660,13 @@ type AdminChannelCorrectAttributionJSONBody struct {
 	Reason     *string `json:"reason,omitempty"`
 }
 
+// AdminChannelCreateOperatorJSONBody defines parameters for AdminChannelCreateOperator.
+type AdminChannelCreateOperatorJSONBody struct {
+	Name       string  `json:"name"`
+	RegionCode string  `json:"region_code"`
+	UserId     *string `json:"user_id,omitempty"`
+}
+
 // AdminChannelRecordFeesJSONBody defines parameters for AdminChannelRecordFees.
 type AdminChannelRecordFeesJSONBody struct {
 	AgencyFeeFen  *int `json:"agency_fee_fen,omitempty"`
@@ -659,6 +677,17 @@ type AdminChannelRecordFeesJSONBody struct {
 // AdminChannelRefundGuaranteeJSONBody defines parameters for AdminChannelRefundGuarantee.
 type AdminChannelRefundGuaranteeJSONBody struct {
 	Reason *string `json:"reason,omitempty"`
+}
+
+// AdminChannelReconciliationParams defines parameters for AdminChannelReconciliation.
+type AdminChannelReconciliationParams struct {
+	Date  *string `form:"date,omitempty" json:"date,omitempty"`
+	Limit *int    `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// AdminChannelReconciliationExportParams defines parameters for AdminChannelReconciliationExport.
+type AdminChannelReconciliationExportParams struct {
+	Date *string `form:"date,omitempty" json:"date,omitempty"`
 }
 
 // AdminChannelGenerateSettlementJSONBody defines parameters for AdminChannelGenerateSettlement.
@@ -675,6 +704,11 @@ type AdminChannelPaySettlementJSONBody struct {
 // AdminChannelRejectSettlementJSONBody defines parameters for AdminChannelRejectSettlement.
 type AdminChannelRejectSettlementJSONBody struct {
 	Reason *string `json:"reason,omitempty"`
+}
+
+// AdminChannelTargetsParams defines parameters for AdminChannelTargets.
+type AdminChannelTargetsParams struct {
+	Period *string `form:"period,omitempty" json:"period,omitempty"`
 }
 
 // AdminCirclesParams defines parameters for AdminCircles.
@@ -769,6 +803,13 @@ type AdminDashboardFunnelParams struct {
 	Days *int `form:"days,omitempty" json:"days,omitempty"`
 }
 
+// AdminUpdateDictOptionJSONBody defines parameters for AdminUpdateDictOption.
+type AdminUpdateDictOptionJSONBody struct {
+	Enabled *bool   `json:"enabled,omitempty"`
+	Name    *string `json:"name,omitempty"`
+	Sort    *int    `json:"sort,omitempty"`
+}
+
 // AdminExportsParams defines parameters for AdminExports.
 type AdminExportsParams struct {
 	All   *string `form:"all,omitempty" json:"all,omitempty"`
@@ -790,6 +831,12 @@ type AdminSetFeatureFlagJSONBody struct {
 	Enabled bool   `json:"enabled"`
 	Ratio   *int   `json:"ratio,omitempty"`
 	Users   *[]int `json:"users,omitempty"`
+}
+
+// AdminUpdateFeedbackJSONBody defines parameters for AdminUpdateFeedback.
+type AdminUpdateFeedbackJSONBody struct {
+	Note   *string `json:"note,omitempty"`
+	Status *int    `json:"status,omitempty"`
 }
 
 // AdminGovernanceUsersParams defines parameters for AdminGovernanceUsers.
@@ -901,6 +948,18 @@ type AdminCreateProductJSONBody struct {
 	Title      string  `json:"title"`
 }
 
+// AdminIdentityChangesParams defines parameters for AdminIdentityChanges.
+type AdminIdentityChangesParams struct {
+	Status *int `form:"status,omitempty" json:"status,omitempty"`
+	Limit  *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// AdminIdentityChangeReviewJSONBody defines parameters for AdminIdentityChangeReview.
+type AdminIdentityChangeReviewJSONBody struct {
+	Pass   bool    `json:"pass"`
+	Reason *string `json:"reason,omitempty"`
+}
+
 // AdminRefundJSONBody defines parameters for AdminRefund.
 type AdminRefundJSONBody struct {
 	AmountFen int     `json:"amount_fen"`
@@ -941,6 +1000,12 @@ type AdminSetRoleScopeJSONBody struct {
 // AdminSetSettingJSONBody defines parameters for AdminSetSetting.
 type AdminSetSettingJSONBody struct {
 	Value string `json:"value"`
+}
+
+// AdminTestSMSJSONBody defines parameters for AdminTestSMS.
+type AdminTestSMSJSONBody struct {
+	// Phone 11 位手机号
+	Phone string `json:"phone"`
 }
 
 // AdminListUsersParams defines parameters for AdminListUsers.
@@ -987,6 +1052,12 @@ type AdminRestrictUserJSONBody struct {
 	Reason string `json:"reason"`
 }
 
+// AdminViolationsParams defines parameters for AdminViolations.
+type AdminViolationsParams struct {
+	Status *int `form:"status,omitempty" json:"status,omitempty"`
+	Limit  *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // AdminAssignRolesJSONRequestBody defines body for AdminAssignRoles for application/json ContentType.
 type AdminAssignRolesJSONRequestBody AdminAssignRolesJSONBody
 
@@ -995,6 +1066,9 @@ type AdminResolveAffiliationJSONRequestBody AdminResolveAffiliationJSONBody
 
 // AdminAiSavePromptJSONRequestBody defines body for AdminAiSavePrompt for application/json ContentType.
 type AdminAiSavePromptJSONRequestBody AdminAiSavePromptJSONBody
+
+// AdminPasswordLoginJSONRequestBody defines body for AdminPasswordLogin for application/json ContentType.
+type AdminPasswordLoginJSONRequestBody AdminPasswordLoginJSONBody
 
 // AdminPasswordChangeJSONRequestBody defines body for AdminPasswordChange for application/json ContentType.
 type AdminPasswordChangeJSONRequestBody AdminPasswordChangeJSONBody
@@ -1019,6 +1093,9 @@ type AdminReviewCertJSONRequestBody AdminReviewCertJSONBody
 
 // AdminChannelCorrectAttributionJSONRequestBody defines body for AdminChannelCorrectAttribution for application/json ContentType.
 type AdminChannelCorrectAttributionJSONRequestBody AdminChannelCorrectAttributionJSONBody
+
+// AdminChannelCreateOperatorJSONRequestBody defines body for AdminChannelCreateOperator for application/json ContentType.
+type AdminChannelCreateOperatorJSONRequestBody AdminChannelCreateOperatorJSONBody
 
 // AdminChannelRecordFeesJSONRequestBody defines body for AdminChannelRecordFees for application/json ContentType.
 type AdminChannelRecordFeesJSONRequestBody AdminChannelRecordFeesJSONBody
@@ -1071,11 +1148,17 @@ type AdminCubeSetLeaderJSONRequestBody AdminCubeSetLeaderJSONBody
 // AdminCubeRemoveMemberJSONRequestBody defines body for AdminCubeRemoveMember for application/json ContentType.
 type AdminCubeRemoveMemberJSONRequestBody AdminCubeRemoveMemberJSONBody
 
+// AdminUpdateDictOptionJSONRequestBody defines body for AdminUpdateDictOption for application/json ContentType.
+type AdminUpdateDictOptionJSONRequestBody AdminUpdateDictOptionJSONBody
+
 // AdminCreateExportJSONRequestBody defines body for AdminCreateExport for application/json ContentType.
 type AdminCreateExportJSONRequestBody AdminCreateExportJSONBody
 
 // AdminSetFeatureFlagJSONRequestBody defines body for AdminSetFeatureFlag for application/json ContentType.
 type AdminSetFeatureFlagJSONRequestBody AdminSetFeatureFlagJSONBody
+
+// AdminUpdateFeedbackJSONRequestBody defines body for AdminUpdateFeedback for application/json ContentType.
+type AdminUpdateFeedbackJSONRequestBody AdminUpdateFeedbackJSONBody
 
 // AdminMediaUploadFileMultipartRequestBody defines body for AdminMediaUploadFile for multipart/form-data ContentType.
 type AdminMediaUploadFileMultipartRequestBody AdminMediaUploadFileMultipartBody
@@ -1110,6 +1193,9 @@ type AdminAddOrgMemberJSONRequestBody = AdminOrgMemberInput
 // AdminCreateProductJSONRequestBody defines body for AdminCreateProduct for application/json ContentType.
 type AdminCreateProductJSONRequestBody AdminCreateProductJSONBody
 
+// AdminIdentityChangeReviewJSONRequestBody defines body for AdminIdentityChangeReview for application/json ContentType.
+type AdminIdentityChangeReviewJSONRequestBody AdminIdentityChangeReviewJSONBody
+
 // AdminRefundJSONRequestBody defines body for AdminRefund for application/json ContentType.
 type AdminRefundJSONRequestBody AdminRefundJSONBody
 
@@ -1127,6 +1213,9 @@ type AdminSetRoleScopeJSONRequestBody AdminSetRoleScopeJSONBody
 
 // AdminSetSettingJSONRequestBody defines body for AdminSetSetting for application/json ContentType.
 type AdminSetSettingJSONRequestBody AdminSetSettingJSONBody
+
+// AdminTestSMSJSONRequestBody defines body for AdminTestSMS for application/json ContentType.
+type AdminTestSMSJSONRequestBody AdminTestSMSJSONBody
 
 // AdminCreateUserJSONRequestBody defines body for AdminCreateUser for application/json ContentType.
 type AdminCreateUserJSONRequestBody AdminCreateUserJSONBody
@@ -1154,6 +1243,9 @@ type ServerInterface interface {
 	// AdminOverdueAffiliations 超期未核验归属（平台代处理队列）
 	// (GET /affiliations/overdue)
 	AdminOverdueAffiliations(w http.ResponseWriter, r *http.Request, params AdminOverdueAffiliationsParams)
+	// AdminPendingAffiliations 待核验的组织归属（一人多单位）
+	// (GET /affiliations/pending)
+	AdminPendingAffiliations(w http.ResponseWriter, r *http.Request, params AdminPendingAffiliationsParams)
 	// AdminResolveAffiliation 平台代处理归属核验（组织管理员超 7 天未处理）
 	// (POST /affiliations/{id}/resolve)
 	AdminResolveAffiliation(w http.ResponseWriter, r *http.Request, id string)
@@ -1172,6 +1264,9 @@ type ServerInterface interface {
 	// AdminAuditDetail 审计详情（含哈希链字段与快照）
 	// (GET /audits/{id})
 	AdminAuditDetail(w http.ResponseWriter, r *http.Request, id string)
+	// AdminPasswordLogin 后台口令登录（手机号+密码；PBKDF2 校验，失败按 IP 限流）
+	// (POST /auth/password)
+	AdminPasswordLogin(w http.ResponseWriter, r *http.Request)
 	// AdminPasswordChange 修改后台主管理员密码（校验旧密码，写入 DB 后热生效）
 	// (POST /auth/password/change)
 	AdminPasswordChange(w http.ResponseWriter, r *http.Request)
@@ -1196,6 +1291,9 @@ type ServerInterface interface {
 	// AdminUpsertBadge 新增/更新认证标识定义
 	// (PUT /badges/{code})
 	AdminUpsertBadge(w http.ResponseWriter, r *http.Request, code string)
+	// GetCerts 认证列表
+	// (GET /certs)
+	GetCerts(w http.ResponseWriter, r *http.Request)
 	// AdminPendingCerts 待审认证列表（reviewer_type：1 平台/2 企业）
 	// (GET /certs/pending)
 	AdminPendingCerts(w http.ResponseWriter, r *http.Request, params AdminPendingCertsParams)
@@ -1214,6 +1312,12 @@ type ServerInterface interface {
 	// AdminChannelOperators 运营商列表（状态/区域过滤）
 	// (GET /channel/operators)
 	AdminChannelOperators(w http.ResponseWriter, r *http.Request)
+	// AdminChannelCreateOperator 新建运营商（区域+主体；审计）
+	// (POST /channel/operators)
+	AdminChannelCreateOperator(w http.ResponseWriter, r *http.Request)
+	// AdminChannelOperatorDetail 运营商详情（含分账与保证金额度）
+	// (GET /channel/operators/{id})
+	AdminChannelOperatorDetail(w http.ResponseWriter, r *http.Request, id string)
 	// AdminChannelOperatorFees 代理费/保证金台账
 	// (GET /channel/operators/{id}/fees)
 	AdminChannelOperatorFees(w http.ResponseWriter, r *http.Request, id string)
@@ -1229,6 +1333,12 @@ type ServerInterface interface {
 	// AdminChannelSuspendOperator 停用运营商（审计）
 	// (POST /channel/operators/{id}/suspend)
 	AdminChannelSuspendOperator(w http.ResponseWriter, r *http.Request, id string)
+	// AdminChannelReconciliation 渠道对账列表（按日/渠道）
+	// (GET /channel/reconciliation)
+	AdminChannelReconciliation(w http.ResponseWriter, r *http.Request, params AdminChannelReconciliationParams)
+	// AdminChannelReconciliationExport 导出对账单（CSV；审计）
+	// (GET /channel/reconciliation/export)
+	AdminChannelReconciliationExport(w http.ResponseWriter, r *http.Request, params AdminChannelReconciliationExportParams)
 	// AdminChannelSettlements 结算单列表
 	// (GET /channel/settlements)
 	AdminChannelSettlements(w http.ResponseWriter, r *http.Request)
@@ -1244,6 +1354,9 @@ type ServerInterface interface {
 	// AdminChannelReviewSettlement 复核结算单
 	// (POST /channel/settlements/{id}/review)
 	AdminChannelReviewSettlement(w http.ResponseWriter, r *http.Request, id string)
+	// AdminChannelTargets 渠道目标与达成
+	// (GET /channel/targets)
+	AdminChannelTargets(w http.ResponseWriter, r *http.Request, params AdminChannelTargetsParams)
 	// AdminCircles 圈子列表（后台）
 	// (GET /circles)
 	AdminCircles(w http.ResponseWriter, r *http.Request, params AdminCirclesParams)
@@ -1271,15 +1384,42 @@ type ServerInterface interface {
 	// AdminListContents 内容列表（按类型/状态）
 	// (GET /contents)
 	AdminListContents(w http.ResponseWriter, r *http.Request, params AdminListContentsParams)
+	// PostContentsBatch 批量内容操作
+	// (POST /contents/batch)
+	PostContentsBatch(w http.ResponseWriter, r *http.Request)
+	// AdminDeleteContent 删除内容（软删，可后台恢复）
+	// (DELETE /contents/{id})
+	AdminDeleteContent(w http.ResponseWriter, r *http.Request, id string)
 	// AdminGetContent 后台内容完整详情
 	// (GET /contents/{id})
 	AdminGetContent(w http.ResponseWriter, r *http.Request, id string)
+	// GetContentsIdPrevious 内容修改前版本
+	// (GET /contents/{id}/previous)
+	GetContentsIdPrevious(w http.ResponseWriter, r *http.Request, id string)
+	// DeleteContentsIdPurge 彻底删除内容
+	// (DELETE /contents/{id}/purge)
+	DeleteContentsIdPurge(w http.ResponseWriter, r *http.Request, id string)
+	// PostContentsIdRestore 恢复内容
+	// (POST /contents/{id}/restore)
+	PostContentsIdRestore(w http.ResponseWriter, r *http.Request, id string)
+	// PostContentsIdRestoreReject 驳回恢复申请
+	// (POST /contents/{id}/restore/reject)
+	PostContentsIdRestoreReject(w http.ResponseWriter, r *http.Request, id string)
+	// PostContentsIdRestoreRequest 申请恢复内容
+	// (POST /contents/{id}/restore/request)
+	PostContentsIdRestoreRequest(w http.ResponseWriter, r *http.Request, id string)
 	// AdminReviewContent 内容/产品入库人工审核
 	// (POST /contents/{id}/review)
 	AdminReviewContent(w http.ResponseWriter, r *http.Request, id string)
+	// GetContentsIdSignups 内容报名名单
+	// (GET /contents/{id}/signups)
+	GetContentsIdSignups(w http.ResponseWriter, r *http.Request, id string)
 	// AdminTakedownContent 下架内容（记录原因）
 	// (POST /contents/{id}/takedown)
 	AdminTakedownContent(w http.ResponseWriter, r *http.Request, id string)
+	// PostContentsIdUndelete 恢复已删除内容
+	// (POST /contents/{id}/undelete)
+	PostContentsIdUndelete(w http.ResponseWriter, r *http.Request, id string)
 	// AdminCubes 猫立方列表（后台）
 	// (GET /cubes)
 	AdminCubes(w http.ResponseWriter, r *http.Request)
@@ -1319,6 +1459,18 @@ type ServerInterface interface {
 	// AdminReplayDeadLetter 死信重放（复位 status=0/retry=0）
 	// (POST /dead-letters/{eventID}/replay)
 	AdminReplayDeadLetter(w http.ResponseWriter, r *http.Request, eventID string)
+	// AdminUpdateDictOption 更新字典选项（别名/排序/启用状态）
+	// (PUT /dict/options/{code})
+	AdminUpdateDictOption(w http.ResponseWriter, r *http.Request, code string)
+	// GetDiscoveryMetrics 匹配曝光指标
+	// (GET /discovery/metrics)
+	GetDiscoveryMetrics(w http.ResponseWriter, r *http.Request)
+	// PostDiscoveryRebuild 影子表重建
+	// (POST /discovery/rebuild)
+	PostDiscoveryRebuild(w http.ResponseWriter, r *http.Request)
+	// PostDiscoveryReconcile 投影对账
+	// (POST /discovery/reconcile)
+	PostDiscoveryReconcile(w http.ResponseWriter, r *http.Request)
 	// AdminExports 导出任务列表（管理员）
 	// (GET /exports)
 	AdminExports(w http.ResponseWriter, r *http.Request, params AdminExportsParams)
@@ -1337,6 +1489,18 @@ type ServerInterface interface {
 	// AdminSetFeatureFlag 配置特性开关（enabled/ratio/users）
 	// (PUT /feature-flags/{key})
 	AdminSetFeatureFlag(w http.ResponseWriter, r *http.Request, key string)
+	// GetFeedback 反馈列表
+	// (GET /feedback)
+	GetFeedback(w http.ResponseWriter, r *http.Request)
+	// PostFeedback 提交反馈
+	// (POST /feedback)
+	PostFeedback(w http.ResponseWriter, r *http.Request)
+	// GetFeedbackId 反馈详情
+	// (GET /feedback/{id})
+	GetFeedbackId(w http.ResponseWriter, r *http.Request, id string)
+	// AdminUpdateFeedback 更新反馈处理结果（状态/备注）
+	// (PUT /feedback/{id})
+	AdminUpdateFeedback(w http.ResponseWriter, r *http.Request, id string)
 	// AdminRetryFulfillment 履约补偿重试（死信重置）
 	// (POST /fulfillments/{orderID}/retry)
 	AdminRetryFulfillment(w http.ResponseWriter, r *http.Request, orderID string)
@@ -1349,6 +1513,9 @@ type ServerInterface interface {
 	// AdminRunJob 手动重跑任务一次（审计）
 	// (POST /jobs/{name}/run)
 	AdminRunJob(w http.ResponseWriter, r *http.Request, name string)
+	// AdminMe 当前后台账号、角色与权限点（后台菜单/按钮判定）
+	// (GET /me)
+	AdminMe(w http.ResponseWriter, r *http.Request)
 	// AdminMediaUploadFile 后台上传资质材料（multipart/form-data，JPG/PNG ≤5MB）
 	// (POST /media/upload)
 	AdminMediaUploadFile(w http.ResponseWriter, r *http.Request)
@@ -1388,6 +1555,15 @@ type ServerInterface interface {
 	// AdminListOrders 订单列表（按状态）
 	// (GET /orders)
 	AdminListOrders(w http.ResponseWriter, r *http.Request, params AdminListOrdersParams)
+	// PostOrdersBatchDelete 批量删除已关闭订单
+	// (POST /orders/batch-delete)
+	PostOrdersBatchDelete(w http.ResponseWriter, r *http.Request)
+	// AdminDeleteOrder 删除订单（软删；仅无支付记录的订单）
+	// (DELETE /orders/{id})
+	AdminDeleteOrder(w http.ResponseWriter, r *http.Request, id string)
+	// GetOrdersId 订单详情
+	// (GET /orders/{id})
+	GetOrdersId(w http.ResponseWriter, r *http.Request, id string)
 	// AdminOrgs 组织列表（六类主体；运营管理）
 	// (GET /orgs)
 	AdminOrgs(w http.ResponseWriter, r *http.Request, params AdminOrgsParams)
@@ -1421,6 +1597,12 @@ type ServerInterface interface {
 	// AdminProfileTemplates 画像字段模板（主体类型 × 字段 + 字段池）
 	// (GET /profile-templates)
 	AdminProfileTemplates(w http.ResponseWriter, r *http.Request)
+	// AdminIdentityChanges 身份变更审核列表（个人/组织切换）
+	// (GET /profile/identity-changes)
+	AdminIdentityChanges(w http.ResponseWriter, r *http.Request, params AdminIdentityChangesParams)
+	// AdminIdentityChangeReview 审核身份变更（通过/驳回；审计）
+	// (POST /profile/identity-changes/{id}/review)
+	AdminIdentityChangeReview(w http.ResponseWriter, r *http.Request, id string)
 	// AdminRefund 发起退款
 	// (POST /refunds)
 	AdminRefund(w http.ResponseWriter, r *http.Request)
@@ -1430,6 +1612,12 @@ type ServerInterface interface {
 	// AdminReviewQueue 审核队列（按 SLA 到期升序）
 	// (GET /review-tasks)
 	AdminReviewQueue(w http.ResponseWriter, r *http.Request, params AdminReviewQueueParams)
+	// PostReviewTasksBatchResolve 批量处理审核任务
+	// (POST /review-tasks/batch-resolve)
+	PostReviewTasksBatchResolve(w http.ResponseWriter, r *http.Request)
+	// GetReviewTasksId 审核任务详情
+	// (GET /review-tasks/{id})
+	GetReviewTasksId(w http.ResponseWriter, r *http.Request, id string)
 	// AdminResolveReview 复核结论（通过/驳回，驳回须填原因）
 	// (POST /review-tasks/{id}/resolve)
 	AdminResolveReview(w http.ResponseWriter, r *http.Request, id string)
@@ -1460,15 +1648,33 @@ type ServerInterface interface {
 	// AdminSetSetting 修改业务配置（热生效）
 	// (PUT /settings/{key})
 	AdminSetSetting(w http.ResponseWriter, r *http.Request, key string)
+	// AdminTestSMS 测试短信发送（真实发送 1 条，不生成登录验证码）
+	// (POST /sms/test)
+	AdminTestSMS(w http.ResponseWriter, r *http.Request)
+	// AdminStorageStatus 存储配置状态（本地/COS/OSS）
+	// (GET /storage/status)
+	AdminStorageStatus(w http.ResponseWriter, r *http.Request)
+	// AdminStorageTest 存储连通性测试
+	// (POST /storage/test)
+	AdminStorageTest(w http.ResponseWriter, r *http.Request)
+	// AdminStorageUsage 存储用量（文件数与字节数）
+	// (GET /storage/usage)
+	AdminStorageUsage(w http.ResponseWriter, r *http.Request)
 	// AdminListUsers 用户列表（按状态/关键字）
 	// (GET /users)
 	AdminListUsers(w http.ResponseWriter, r *http.Request, params AdminListUsersParams)
 	// AdminCreateUser 新增用户（后台代建；手机号唯一）
 	// (POST /users)
 	AdminCreateUser(w http.ResponseWriter, r *http.Request)
+	// PostUsersBrief 批量用户摘要
+	// (POST /users/brief)
+	PostUsersBrief(w http.ResponseWriter, r *http.Request)
 	// AdminDeleteUser 软删除/注销用户（保留历史数据，禁止登录）
 	// (DELETE /users/{id})
 	AdminDeleteUser(w http.ResponseWriter, r *http.Request, id string)
+	// AdminGetUser 用户详情（状态/实名/会员等治理字段）
+	// (GET /users/{id})
+	AdminGetUser(w http.ResponseWriter, r *http.Request, id string)
 	// AdminUpdateUser 编辑用户资料（昵称/手机号/主体类型；手机号留空不改）
 	// (PUT /users/{id})
 	AdminUpdateUser(w http.ResponseWriter, r *http.Request, id string)
@@ -1490,6 +1696,9 @@ type ServerInterface interface {
 	// AdminUnbanUser 解封账号
 	// (POST /users/{id}/unban)
 	AdminUnbanUser(w http.ResponseWriter, r *http.Request, id PathUserID)
+	// AdminViolations 用户违规记录列表（治理）
+	// (GET /violations)
+	AdminViolations(w http.ResponseWriter, r *http.Request, params AdminViolationsParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1590,6 +1799,39 @@ func (siw *ServerInterfaceWrapper) AdminOverdueAffiliations(w http.ResponseWrite
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminOverdueAffiliations(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminPendingAffiliations operation middleware
+func (siw *ServerInterfaceWrapper) AdminPendingAffiliations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminPendingAffiliationsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPendingAffiliations(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1823,6 +2065,20 @@ func (siw *ServerInterfaceWrapper) AdminAuditDetail(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// AdminPasswordLogin operation middleware
+func (siw *ServerInterfaceWrapper) AdminPasswordLogin(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPasswordLogin(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminPasswordChange operation middleware
 func (siw *ServerInterfaceWrapper) AdminPasswordChange(w http.ResponseWriter, r *http.Request) {
 
@@ -1938,6 +2194,20 @@ func (siw *ServerInterfaceWrapper) AdminUpsertBadge(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminUpsertBadge(w, r, code)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCerts operation middleware
+func (siw *ServerInterfaceWrapper) GetCerts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCerts(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2099,6 +2369,46 @@ func (siw *ServerInterfaceWrapper) AdminChannelOperators(w http.ResponseWriter, 
 	handler.ServeHTTP(w, r)
 }
 
+// AdminChannelCreateOperator operation middleware
+func (siw *ServerInterfaceWrapper) AdminChannelCreateOperator(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminChannelCreateOperator(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminChannelOperatorDetail operation middleware
+func (siw *ServerInterfaceWrapper) AdminChannelOperatorDetail(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminChannelOperatorDetail(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminChannelOperatorFees operation middleware
 func (siw *ServerInterfaceWrapper) AdminChannelOperatorFees(w http.ResponseWriter, r *http.Request) {
 
@@ -2229,6 +2539,85 @@ func (siw *ServerInterfaceWrapper) AdminChannelSuspendOperator(w http.ResponseWr
 	handler.ServeHTTP(w, r)
 }
 
+// AdminChannelReconciliation operation middleware
+func (siw *ServerInterfaceWrapper) AdminChannelReconciliation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminChannelReconciliationParams
+
+	// ------------- Optional query parameter "date" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "date", r.URL.Query(), &params.Date, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "date"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "date", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminChannelReconciliation(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminChannelReconciliationExport operation middleware
+func (siw *ServerInterfaceWrapper) AdminChannelReconciliationExport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminChannelReconciliationExportParams
+
+	// ------------- Optional query parameter "date" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "date", r.URL.Query(), &params.Date, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "date"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "date", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminChannelReconciliationExport(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminChannelSettlements operation middleware
 func (siw *ServerInterfaceWrapper) AdminChannelSettlements(w http.ResponseWriter, r *http.Request) {
 
@@ -2326,6 +2715,39 @@ func (siw *ServerInterfaceWrapper) AdminChannelReviewSettlement(w http.ResponseW
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminChannelReviewSettlement(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminChannelTargets operation middleware
+func (siw *ServerInterfaceWrapper) AdminChannelTargets(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminChannelTargetsParams
+
+	// ------------- Optional query parameter "period" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "period", r.URL.Query(), &params.Period, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "period"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "period", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminChannelTargets(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2644,6 +3066,46 @@ func (siw *ServerInterfaceWrapper) AdminListContents(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// PostContentsBatch operation middleware
+func (siw *ServerInterfaceWrapper) PostContentsBatch(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostContentsBatch(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminDeleteContent operation middleware
+func (siw *ServerInterfaceWrapper) AdminDeleteContent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminDeleteContent(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminGetContent operation middleware
 func (siw *ServerInterfaceWrapper) AdminGetContent(w http.ResponseWriter, r *http.Request) {
 
@@ -2661,6 +3123,136 @@ func (siw *ServerInterfaceWrapper) AdminGetContent(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminGetContent(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetContentsIdPrevious operation middleware
+func (siw *ServerInterfaceWrapper) GetContentsIdPrevious(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetContentsIdPrevious(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteContentsIdPurge operation middleware
+func (siw *ServerInterfaceWrapper) DeleteContentsIdPurge(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteContentsIdPurge(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostContentsIdRestore operation middleware
+func (siw *ServerInterfaceWrapper) PostContentsIdRestore(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostContentsIdRestore(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostContentsIdRestoreReject operation middleware
+func (siw *ServerInterfaceWrapper) PostContentsIdRestoreReject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostContentsIdRestoreReject(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostContentsIdRestoreRequest operation middleware
+func (siw *ServerInterfaceWrapper) PostContentsIdRestoreRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostContentsIdRestoreRequest(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2696,6 +3288,32 @@ func (siw *ServerInterfaceWrapper) AdminReviewContent(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// GetContentsIdSignups operation middleware
+func (siw *ServerInterfaceWrapper) GetContentsIdSignups(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetContentsIdSignups(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminTakedownContent operation middleware
 func (siw *ServerInterfaceWrapper) AdminTakedownContent(w http.ResponseWriter, r *http.Request) {
 
@@ -2713,6 +3331,32 @@ func (siw *ServerInterfaceWrapper) AdminTakedownContent(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminTakedownContent(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostContentsIdUndelete operation middleware
+func (siw *ServerInterfaceWrapper) PostContentsIdUndelete(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostContentsIdUndelete(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3040,6 +3684,74 @@ func (siw *ServerInterfaceWrapper) AdminReplayDeadLetter(w http.ResponseWriter, 
 	handler.ServeHTTP(w, r)
 }
 
+// AdminUpdateDictOption operation middleware
+func (siw *ServerInterfaceWrapper) AdminUpdateDictOption(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "code" -------------
+	var code string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "code", r.PathValue("code"), &code, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "code", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminUpdateDictOption(w, r, code)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetDiscoveryMetrics operation middleware
+func (siw *ServerInterfaceWrapper) GetDiscoveryMetrics(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDiscoveryMetrics(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostDiscoveryRebuild operation middleware
+func (siw *ServerInterfaceWrapper) PostDiscoveryRebuild(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostDiscoveryRebuild(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostDiscoveryReconcile operation middleware
+func (siw *ServerInterfaceWrapper) PostDiscoveryReconcile(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostDiscoveryReconcile(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminExports operation middleware
 func (siw *ServerInterfaceWrapper) AdminExports(w http.ResponseWriter, r *http.Request) {
 
@@ -3183,6 +3895,86 @@ func (siw *ServerInterfaceWrapper) AdminSetFeatureFlag(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminSetFeatureFlag(w, r, key)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetFeedback operation middleware
+func (siw *ServerInterfaceWrapper) GetFeedback(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetFeedback(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostFeedback operation middleware
+func (siw *ServerInterfaceWrapper) PostFeedback(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostFeedback(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetFeedbackId operation middleware
+func (siw *ServerInterfaceWrapper) GetFeedbackId(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetFeedbackId(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminUpdateFeedback operation middleware
+func (siw *ServerInterfaceWrapper) AdminUpdateFeedback(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminUpdateFeedback(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3399,6 +4191,20 @@ func (siw *ServerInterfaceWrapper) AdminRunJob(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminRunJob(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminMe operation middleware
+func (siw *ServerInterfaceWrapper) AdminMe(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminMe(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3727,6 +4533,72 @@ func (siw *ServerInterfaceWrapper) AdminListOrders(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// PostOrdersBatchDelete operation middleware
+func (siw *ServerInterfaceWrapper) PostOrdersBatchDelete(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostOrdersBatchDelete(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminDeleteOrder operation middleware
+func (siw *ServerInterfaceWrapper) AdminDeleteOrder(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminDeleteOrder(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOrdersId operation middleware
+func (siw *ServerInterfaceWrapper) GetOrdersId(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOrdersId(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminOrgs operation middleware
 func (siw *ServerInterfaceWrapper) AdminOrgs(w http.ResponseWriter, r *http.Request) {
 
@@ -4032,6 +4904,78 @@ func (siw *ServerInterfaceWrapper) AdminProfileTemplates(w http.ResponseWriter, 
 	handler.ServeHTTP(w, r)
 }
 
+// AdminIdentityChanges operation middleware
+func (siw *ServerInterfaceWrapper) AdminIdentityChanges(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminIdentityChangesParams
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminIdentityChanges(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminIdentityChangeReview operation middleware
+func (siw *ServerInterfaceWrapper) AdminIdentityChangeReview(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminIdentityChangeReview(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminRefund operation middleware
 func (siw *ServerInterfaceWrapper) AdminRefund(w http.ResponseWriter, r *http.Request) {
 
@@ -4084,6 +5028,46 @@ func (siw *ServerInterfaceWrapper) AdminReviewQueue(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminReviewQueue(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostReviewTasksBatchResolve operation middleware
+func (siw *ServerInterfaceWrapper) PostReviewTasksBatchResolve(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostReviewTasksBatchResolve(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetReviewTasksId operation middleware
+func (siw *ServerInterfaceWrapper) GetReviewTasksId(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetReviewTasksId(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4317,6 +5301,62 @@ func (siw *ServerInterfaceWrapper) AdminSetSetting(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// AdminTestSMS operation middleware
+func (siw *ServerInterfaceWrapper) AdminTestSMS(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminTestSMS(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminStorageStatus operation middleware
+func (siw *ServerInterfaceWrapper) AdminStorageStatus(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminStorageStatus(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminStorageTest operation middleware
+func (siw *ServerInterfaceWrapper) AdminStorageTest(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminStorageTest(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminStorageUsage operation middleware
+func (siw *ServerInterfaceWrapper) AdminStorageUsage(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminStorageUsage(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminListUsers operation middleware
 func (siw *ServerInterfaceWrapper) AdminListUsers(w http.ResponseWriter, r *http.Request) {
 
@@ -4390,6 +5430,20 @@ func (siw *ServerInterfaceWrapper) AdminCreateUser(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// PostUsersBrief operation middleware
+func (siw *ServerInterfaceWrapper) PostUsersBrief(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostUsersBrief(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminDeleteUser operation middleware
 func (siw *ServerInterfaceWrapper) AdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 
@@ -4407,6 +5461,32 @@ func (siw *ServerInterfaceWrapper) AdminDeleteUser(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminDeleteUser(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminGetUser operation middleware
+func (siw *ServerInterfaceWrapper) AdminGetUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminGetUser(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4598,6 +5678,52 @@ func (siw *ServerInterfaceWrapper) AdminUnbanUser(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// AdminViolations operation middleware
+func (siw *ServerInterfaceWrapper) AdminViolations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminViolationsParams
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminViolations(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -4762,6 +5888,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin-users/{id}/roles", wrapper.AdminUserRoles)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/admin-users/{id}/roles", wrapper.AdminAssignRoles)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/channel/operators", wrapper.AdminChannelOperators)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/channel/operators", wrapper.AdminChannelCreateOperator)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/channel/operators/{id}/open", wrapper.AdminChannelOpenOperator)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/channel/operators/{id}/suspend", wrapper.AdminChannelSuspendOperator)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/channel/operators/{id}/fees", wrapper.AdminChannelOperatorFees)
@@ -4801,6 +5928,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/review-tasks/{id}/suggestion", wrapper.AdminReviewSuggestion)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings", wrapper.AdminSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/settings/{key}", wrapper.AdminSetSetting)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/sms/test", wrapper.AdminTestSMS)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/feature-flags", wrapper.AdminFeatureFlags)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/feature-flags/{key}", wrapper.AdminSetFeatureFlag)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dead-letters", wrapper.AdminDeadLetters)
@@ -4810,6 +5938,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users", wrapper.AdminListUsers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/users", wrapper.AdminCreateUser)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{id}", wrapper.AdminDeleteUser)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{id}", wrapper.AdminGetUser)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/users/{id}", wrapper.AdminUpdateUser)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{id}/card", wrapper.AdminGetUserCard)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/users/{id}/card", wrapper.AdminUpdateOrgCard)
@@ -4818,6 +5947,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/contents", wrapper.AdminListContents)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/contents/{id}/takedown", wrapper.AdminTakedownContent)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/products", wrapper.AdminCreateProduct)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/contents/{id}", wrapper.AdminDeleteContent)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/contents/{id}", wrapper.AdminGetContent)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/contents/{id}/review", wrapper.AdminReviewContent)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/review-tasks", wrapper.AdminReviewQueue)
@@ -4833,6 +5963,42 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/affiliations/{id}/resolve", wrapper.AdminResolveAffiliation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/orgs/{id}/admins/reset", wrapper.AdminResetOrgAdmin)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/exports/{id}/raw", wrapper.DownloadExportRaw)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/users/brief", wrapper.PostUsersBrief)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/feedback", wrapper.GetFeedback)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/feedback", wrapper.PostFeedback)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/feedback/{id}", wrapper.GetFeedbackId)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/feedback/{id}", wrapper.AdminUpdateFeedback)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/review-tasks/batch-resolve", wrapper.PostReviewTasksBatchResolve)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/review-tasks/{id}", wrapper.GetReviewTasksId)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certs", wrapper.GetCerts)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/contents/batch", wrapper.PostContentsBatch)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/contents/{id}/previous", wrapper.GetContentsIdPrevious)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/contents/{id}/signups", wrapper.GetContentsIdSignups)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/contents/{id}/restore", wrapper.PostContentsIdRestore)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/contents/{id}/restore/request", wrapper.PostContentsIdRestoreRequest)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/contents/{id}/restore/reject", wrapper.PostContentsIdRestoreReject)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/contents/{id}/purge", wrapper.DeleteContentsIdPurge)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/contents/{id}/undelete", wrapper.PostContentsIdUndelete)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/orders/batch-delete", wrapper.PostOrdersBatchDelete)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/orders/{id}", wrapper.AdminDeleteOrder)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/orders/{id}", wrapper.GetOrdersId)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/discovery/metrics", wrapper.GetDiscoveryMetrics)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/discovery/reconcile", wrapper.PostDiscoveryReconcile)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/discovery/rebuild", wrapper.PostDiscoveryRebuild)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/password", wrapper.AdminPasswordLogin)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me", wrapper.AdminMe)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/violations", wrapper.AdminViolations)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/profile/identity-changes", wrapper.AdminIdentityChanges)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/profile/identity-changes/{id}/review", wrapper.AdminIdentityChangeReview)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/dict/options/{code}", wrapper.AdminUpdateDictOption)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/affiliations/pending", wrapper.AdminPendingAffiliations)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/channel/operators/{id}", wrapper.AdminChannelOperatorDetail)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/channel/reconciliation", wrapper.AdminChannelReconciliation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/channel/reconciliation/export", wrapper.AdminChannelReconciliationExport)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/channel/targets", wrapper.AdminChannelTargets)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/status", wrapper.AdminStorageStatus)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/usage", wrapper.AdminStorageUsage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/test", wrapper.AdminStorageTest)
 
 	return m
 }

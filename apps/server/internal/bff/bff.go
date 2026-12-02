@@ -15,9 +15,11 @@ import (
 
 	"catcube/internal/kernel/adminauth"
 	"catcube/internal/kernel/audit"
+	"catcube/internal/kernel/netutil"
 	"catcube/internal/kernel/obs"
 	"catcube/internal/kernel/pagination"
 	"catcube/internal/kernel/rbac"
+	"catcube/internal/kernel/settings"
 	circlecontract "catcube/internal/modules/circle/contract"
 	contentcontract "catcube/internal/modules/content/contract"
 	cubecontract "catcube/internal/modules/cube/contract"
@@ -52,6 +54,8 @@ type Deps struct {
 	// ContactDailyLimit 单用户每日联系方式查看上限（0=不限）；防批量抓取（p6 §1.5）
 	ContactDailyLimit int
 	Audit             *audit.Recorder
+	// Settings 后台配置（后台聚合路由复用 admin.security.* 策略：IP 白名单/短信二次验证）
+	Settings *settings.Registry
 }
 
 // Aggregator 只读聚合器。
@@ -108,21 +112,23 @@ func (a *Aggregator) handleCubeHome(w http.ResponseWriter, req *http.Request) {
 		writeErrCode(w, http.StatusInternalServerError, 9, "服务错误")
 		return
 	}
+	// 待办数：一次分组聚合，替代"逐立方拉全量任务再计数"（立方多、任务多时是 N+1 + 大结果集）
 	todo := 0
-	for _, c := range cubes {
-		if ts, err := a.deps.Cube.ListTasks(req.Context(), c.ID, 0); err == nil {
-			for _, t := range ts {
-				if t.Status == 0 || t.Status == 1 {
-					todo++ // 待办/进行中
-				}
+	if len(cubes) > 0 {
+		ids := make([]int64, 0, len(cubes))
+		for _, c := range cubes {
+			ids = append(ids, c.ID)
+		}
+		if counts, err := a.deps.Cube.TaskCounts(req.Context(), ids); err == nil {
+			for _, n := range counts {
+				todo += n
 			}
 		}
 	}
+	// 未读：单次聚合，替代拉全部会话再累加
 	unread := 0
-	if sessions, err := a.deps.Msg.Sessions(req.Context(), uid); err == nil {
-		for _, s := range sessions {
-			unread += s.Unread
-		}
+	if n, err := a.deps.Msg.UnreadTotal(req.Context(), uid); err == nil {
+		unread = n
 	}
 	data := CubeHomeData{Cubes: cubes, TodoCount: todo, Unread: unread}
 	if a.deps.Cache != nil {
@@ -179,8 +185,18 @@ type HomeFeedData struct {
 	Unread          UnreadData                 `json:"unread"`
 }
 
+// enrichCardOwners 为列表卡片补全发布人信息与封面。
+// 两段式批量查询（内容投影一次 + 名片一次），替代原先"每条内容一次 Get、每个作者一次 CardOf"
+// 的串行 N+1（50 条列表最多约 80 次往返）。
 func (a *Aggregator) enrichCardOwners(ctx context.Context, cards []discoverycontract.Card) {
-	cache := map[int64]profilecontract.Card{}
+	type fill struct {
+		idx       int
+		ownerID   int64
+		contentID int64
+		meta      contentcontract.CardMeta
+	}
+	fills := make([]fill, 0, len(cards))
+	itemIDs := make([]int64, 0, len(cards))
 	for i := range cards {
 		if cards[i].Type != "user" && cards[i].Type != "org" && !strings.HasPrefix(cards[i].Type, "content.") {
 			continue
@@ -193,43 +209,88 @@ func (a *Aggregator) enrichCardOwners(ctx context.Context, cards []discoverycont
 		if err != nil || id == 0 {
 			continue
 		}
-		ownerID := id
 		if strings.HasPrefix(cards[i].Type, "content.") {
-			item, err := a.deps.Content.Get(ctx, 0, id)
-			if err != nil {
+			fills = append(fills, fill{idx: i, contentID: id})
+			itemIDs = append(itemIDs, id)
+			continue
+		}
+		fills = append(fills, fill{idx: i, ownerID: id})
+	}
+	if len(fills) == 0 {
+		return
+	}
+
+	// 1) 内容投影：一次查询取回发布人与封面；取不到的卡片按旧行为跳过
+	if len(itemIDs) > 0 {
+		metas, err := a.deps.Content.CardMetasOf(ctx, itemIDs)
+		if err != nil {
+			metas = map[int64]contentcontract.CardMeta{}
+		}
+		kept := fills[:0]
+		for _, f := range fills {
+			if f.contentID == 0 {
+				kept = append(kept, f)
 				continue
 			}
-			ownerID = item.OwnerRef.ID
-			cards[i].Cover = strconv.FormatInt(item.CoverFileID, 10)
-			if item.CoverFileID == 0 {
-				cards[i].Cover = ""
+			meta, ok := metas[f.contentID]
+			if !ok || meta.OwnerID == 0 {
+				continue
 			}
-			cards[i].Images = mediaList(item.Fields, "carousel_file_ids", "image_file_ids")
-			if len(cards[i].Images) == 0 && cards[i].Cover != "" {
-				cards[i].Images = []string{cards[i].Cover}
+			f.meta = meta
+			f.ownerID = meta.OwnerID
+			kept = append(kept, f)
+		}
+		fills = kept
+	}
+
+	// 2) 名片：按去重后的发布人批量查询
+	ownerIDs := make([]int64, 0, len(fills))
+	seen := make(map[int64]bool, len(fills))
+	for _, f := range fills {
+		if f.ownerID == 0 || seen[f.ownerID] {
+			continue
+		}
+		seen[f.ownerID] = true
+		ownerIDs = append(ownerIDs, f.ownerID)
+	}
+	profiles := map[int64]profilecontract.Card{}
+	if len(ownerIDs) > 0 {
+		if m, err := a.deps.Profile.CardsOfMany(ctx, ownerIDs); err == nil {
+			profiles = m
+		}
+	}
+
+	// 3) 回填（名片缺失时用零值，与旧实现一致）
+	for _, f := range fills {
+		if f.contentID != 0 {
+			cover := ""
+			if f.meta.CoverFileID != 0 {
+				cover = strconv.FormatInt(f.meta.CoverFileID, 10)
+			}
+			cards[f.idx].Cover = cover
+			if cover != "" {
+				cards[f.idx].Images = []string{cover}
+			} else {
+				cards[f.idx].Images = nil
 			}
 		}
-		p, ok := cache[ownerID]
-		if !ok {
-			p, _ = a.deps.Profile.CardOf(ctx, ownerID)
-			cache[ownerID] = p
+		p := profiles[f.ownerID]
+		cards[f.idx].OwnerName = p.Name
+		cards[f.idx].OwnerID = strconv.FormatInt(f.ownerID, 10)
+		cards[f.idx].OwnerOrg = p.Company
+		if cards[f.idx].OwnerOrg == "" {
+			cards[f.idx].OwnerOrg = p.Name
 		}
-		cards[i].OwnerName = p.Name
-		cards[i].OwnerID = strconv.FormatInt(ownerID, 10)
-		cards[i].OwnerOrg = p.Company
-		if cards[i].OwnerOrg == "" {
-			cards[i].OwnerOrg = p.Name
+		cards[f.idx].OwnerSub = strings.Trim(strings.Join([]string{p.Company, p.JobTitle}, " · "), " ·")
+		if cards[f.idx].OwnerSub == "" {
+			cards[f.idx].OwnerSub = p.Background
 		}
-		cards[i].OwnerSub = strings.Trim(strings.Join([]string{p.Company, p.JobTitle}, " · "), " ·")
-		if cards[i].OwnerSub == "" {
-			cards[i].OwnerSub = p.Background
-		}
-		cards[i].OwnerExtra = strings.Trim(strings.Join([]string{p.Association, p.IdentityTag}, " · "), " ·")
-		cards[i].OwnerAssociation = p.Association
-		cards[i].OwnerIdentity = p.IdentityTag
-		cards[i].OwnerAdvantage = p.AdvantageField
+		cards[f.idx].OwnerExtra = strings.Trim(strings.Join([]string{p.Association, p.IdentityTag}, " · "), " ·")
+		cards[f.idx].OwnerAssociation = p.Association
+		cards[f.idx].OwnerIdentity = p.IdentityTag
+		cards[f.idx].OwnerAdvantage = p.AdvantageField
 		if p.AvatarFileID != 0 {
-			cards[i].Avatar = strconv.FormatInt(p.AvatarFileID, 10)
+			cards[f.idx].Avatar = strconv.FormatInt(p.AvatarFileID, 10)
 		}
 	}
 }
@@ -260,6 +321,8 @@ func withoutSelf(cards []discoverycontract.Card, uid int64) []discoverycontract.
 	return out
 }
 
+// mediaList 取字段里第一个非空媒体 id 列表。
+// 列表卡片目前只下发封面（见 content.CardMetasOf）；接入轮播图时复用此函数。
 func mediaList(fields map[string]any, keys ...string) []string {
 	for _, key := range keys {
 		raw, ok := fields[key]
@@ -900,47 +963,79 @@ func (a *Aggregator) adminAuth(next http.HandlerFunc) http.HandlerFunc {
 	return a.adminAuthPerm("", next)
 }
 
+// adminGuard 后台守卫：与 wire 的后台路由共用 adminauth 的同一套策略
+// （认证 → 管理员准入 → IP 白名单 → 短信二次验证 → 数据范围），避免两处实现漂移。
+func (a *Aggregator) adminGuard() adminauth.Guard {
+	g := adminauth.Guard{
+		Authenticate: a.deps.Identity.Authenticate,
+		UserBrief: func(ctx context.Context, uid int64) (int, int16, error) {
+			b, err := a.deps.Identity.UserBrief(ctx, uid)
+			return b.AuthzVer, b.Status, err
+		},
+		IsAdmin: func(ctx context.Context, uid int64) (bool, error) {
+			if a.deps.RBAC != nil {
+				return a.deps.RBAC.IsAdmin(ctx, uid)
+			}
+			return a.deps.Identity.IsAdmin(ctx, uid)
+		},
+		HasPerm: func(ctx context.Context, uid int64, p string) (bool, error) {
+			if a.deps.RBAC == nil {
+				return true, nil
+			}
+			return a.deps.RBAC.HasPerm(ctx, uid, p)
+		},
+		// 后台聚合接口同样受后台安全策略约束：BFF 不能再绕过 IP 白名单与二次验证
+		IPAllowlist: func(ctx context.Context) string {
+			if a.deps.Settings == nil {
+				return ""
+			}
+			v, err := a.deps.Settings.Get(ctx, 1, "admin.security.ip_allowlist")
+			if err != nil {
+				return ""
+			}
+			return v
+		},
+		StepUpRequired: func(ctx context.Context, uid int64) (bool, error) {
+			if a.deps.Settings == nil || a.deps.Identity == nil {
+				return false, nil
+			}
+			en, err := a.deps.Settings.Get(ctx, 1, "admin.security.sms_2fa_enabled")
+			if err != nil || !strings.EqualFold(strings.TrimSpace(en), "true") {
+				return false, nil
+			}
+			return a.deps.Identity.AdminStepUpRequired(ctx, uid)
+		},
+		WriteError: writeErrCode,
+		OnDenied: func(ctx context.Context, req *http.Request, uid int64, action string) {
+			if a.deps.Audit == nil {
+				return
+			}
+			_ = a.deps.Audit.Record(ctx, nil, audit.Entry{
+				ActorID: uid, ActorType: audit.ActorAdmin, Channel: "admin", Action: action,
+				Detail: map[string]any{"path": req.URL.Path, "method": req.Method},
+				Result: audit.ResultDenied,
+				IP:     netutil.ClientIP(req), RequestID: obs.RequestID(ctx),
+			})
+		},
+	}
+	if a.deps.RBAC != nil {
+		g.IsSuper = a.deps.RBAC.IsSuper
+		g.RegionScope = a.deps.RBAC.RegionScope
+	}
+	return g
+}
+
 // adminAuthPerm 在管理员门槛上追加权限点（perm="" 表示仅要求管理员）。
 func (a *Aggregator) adminAuthPerm(perm string, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, req *http.Request) {
-		token := strings.TrimSpace(req.Header.Get("X-Admin-Token"))
-		if token == "" {
-			if h := req.Header.Get("Authorization"); len(h) > 7 && h[:7] == "Bearer " {
-				token = h[7:]
-			}
-		}
-		guard := adminauth.Guard{
-			Authenticate: a.deps.Identity.Authenticate,
-			UserBrief: func(ctx context.Context, uid int64) (int, int16, error) {
-				b, err := a.deps.Identity.UserBrief(ctx, uid)
-				return b.AuthzVer, b.Status, err
-			},
-			IsAdmin: func(ctx context.Context, uid int64) (bool, error) {
-				if a.deps.RBAC != nil {
-					return a.deps.RBAC.IsAdmin(ctx, uid)
-				}
-				return a.deps.Identity.IsAdmin(ctx, uid)
-			},
-			HasPerm: func(ctx context.Context, uid int64, p string) (bool, error) {
-				if a.deps.RBAC == nil {
-					return true, nil
-				}
-				return a.deps.RBAC.HasPerm(ctx, uid, p)
-			},
-		}
-		uid, gerr := guard.Check(req.Context(), token, perm)
-		if gerr != nil {
-			writeErrCode(w, gerr.Status, gerr.Code, gerr.Message)
-			return
-		}
-		ctx := req.Context()
-		if a.deps.RBAC != nil {
-			super, _ := a.deps.RBAC.IsSuper(ctx, uid)
-			codes, subtree, _ := a.deps.RBAC.RegionScope(ctx, uid)
-			ctx = adminauth.WithScope(ctx, adminauth.Scope{Codes: codes, Subtree: subtree, Restricted: !super})
-		}
-		next(w, req.WithContext(context.WithValue(ctx, ctxUserID{}, uid)))
+	g := a.adminGuard()
+	inner := next
+	if perm != "" {
+		inner = g.RequirePerm(perm, next)
 	}
+	return g.WrapAdmin(func(w http.ResponseWriter, req *http.Request) {
+		uid, _ := adminauth.UserIDFrom(req.Context())
+		inner(w, req.WithContext(context.WithValue(req.Context(), ctxUserID{}, uid)))
+	})
 }
 
 func (a *Aggregator) auth(next http.HandlerFunc) http.HandlerFunc {

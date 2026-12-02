@@ -75,6 +75,18 @@ type Store interface {
 	Append(ctx context.Context, tx any, e Entry) error
 }
 
+// ChainedStore 可选能力：在"链锁"内完成「取链尾 → 计算哈希 → 写入」三步。
+//
+// 为什么需要：哈希链要求「本条 prev_hash == 上一条 hash」。若三条语句分离执行，
+// 并发请求（多 goroutine / 多副本）会读到同一链尾，写出两条 prev_hash 相同的记录，
+// 链分叉后增量校验必然误报"链断裂"。
+//
+// 实现方约定：同一事务内先取链锁（如 pg_advisory_xact_lock），再读链尾、调 build、
+// 落库；锁与事务同生命周期，保证跨进程串行。
+type ChainedStore interface {
+	AppendChained(ctx context.Context, tx any, build func(prev string) Entry) error
+}
+
 // Hash 计算本条哈希：SHA256(prev_hash + canonical)。
 func Hash(prev string, e Entry) string {
 	c := canonical(e)
@@ -166,19 +178,28 @@ type Recorder struct {
 func NewRecorder(store Store) *Recorder { return &Recorder{store: store} }
 
 // Record 追加一条审计（自动补哈希链）。写失败不阻断业务由调用方决定。
+// 存储实现 ChainedStore 时，「取链尾 + 计算 hash + 写入」在同一临界区内完成，
+// 避免并发写入造成链分叉（见 ChainedStore）。
 func (r *Recorder) Record(ctx context.Context, tx any, e Entry) error {
 	if e.CreatedAt == 0 {
 		e.CreatedAt = time.Now().Unix() // 参与哈希，必须与落库时间一致
 	}
-	prev, err := r.store.LastHash(ctx)
-	if err != nil {
-		return err
-	}
-	e.PrevHash = prev
-	e.Hash = Hash(prev, e)
 	if e.Result == ResultDenied {
 		deniedCounter.Inc("catcube_audit_denied_total")
 	}
 	appendedCounter.Inc("catcube_audit_total")
-	return r.store.Append(ctx, tx, e)
+	build := func(prev string) Entry {
+		e.PrevHash = prev
+		e.Hash = Hash(prev, e)
+		return e
+	}
+	if cs, ok := r.store.(ChainedStore); ok {
+		return cs.AppendChained(ctx, tx, build)
+	}
+	// 兜底（无链锁能力的存储/测试替身）：先读链尾再写，调用方需自行保证不并发。
+	prev, err := r.store.LastHash(ctx)
+	if err != nil {
+		return err
+	}
+	return r.store.Append(ctx, tx, build(prev))
 }

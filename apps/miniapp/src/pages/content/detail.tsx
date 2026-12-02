@@ -1,11 +1,12 @@
 import { fontClass } from '../../services/font'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Taro, { useRouter, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
 import { ApiError, type ContentKindSchema, type DetailData, type SignupState, type CircleMount } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { getToken } from '../../utils/token'
+import { useLoginState } from '../../hooks/useLoginState'
 import StateView from '../../components/StateView'
 import SubscribeAsk from '../../components/SubscribeAsk'
 import { askSubscribe } from '../../services/subscribe'
@@ -141,7 +142,9 @@ export default function ContentDetail() {
   const [mounting, setMounting] = useState(false)
   const [mounts, setMounts] = useState<CircleMount[]>([])
   const [schemas, setSchemas] = useState<Record<string, ContentKindSchema>>({})
-  const loggedIn = Boolean(getToken())
+  // 登录态必须是可响应的：冷启动瞬间令牌可能尚未恢复，直接用 getToken() 会把页面
+  // 固化成"未登录"（一直显示「去登录」），直到下次进入页面才恢复。
+  const { logged: loggedIn, settling: authSettling } = useLoginState()
 
   const load = async () => {
     setLoading(true)
@@ -162,7 +165,7 @@ export default function ContentDetail() {
           .catch(() => undefined)
       }
       const kind = data.content?.kind
-      if (getToken()) {
+      if (loggedIn) {
         try {
           const me = await api.me()
           setMyUserId(me.id)
@@ -170,7 +173,7 @@ export default function ContentDetail() {
           setMyUserId('')
         }
       }
-      if (data.content && kind && SIGNUP_KINDS.has(kind) && getToken()) {
+      if (data.content && kind && SIGNUP_KINDS.has(kind) && loggedIn) {
         try {
           setSignup(await api.signupState(data.content.id))
         } catch {
@@ -184,8 +187,15 @@ export default function ContentDetail() {
     }
   }
 
+  // 首次进入加载一次；登录态从"未登录"变为"已登录"后再补一次（取完整详情/报名状态）。
+  const lastLogged = useRef<boolean | null>(null)
   useEffect(() => {
+    if (lastLogged.current === loggedIn) return
+    lastLogged.current = loggedIn
     void load()
+  }, [loggedIn])
+
+  useEffect(() => {
     void Taro.showShareMenu({ withShareTicket: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -571,13 +581,20 @@ export default function ContentDetail() {
         <>
           {content.summary ? <Block title="摘要">{content.summary}</Block> : null}
           {!loggedIn ? (
-            <View className="detail-lock">
-              <Text className="detail-lock__title">登录后查看完整资料</Text>
-              <Text className="detail-lock__desc">项目详情、合作需求、供给与联系方式需登录后查看。</Text>
-              <Button className="btn-primary detail-lock__btn" onClick={() => void Taro.navigateTo({ url: '/pages/auth/enter' })}>
-                去登录
-              </Button>
-            </View>
+            authSettling ? (
+              <View className="detail-lock">
+                <Text className="detail-lock__title">正在恢复登录状态…</Text>
+                <Text className="detail-lock__desc">正在自动登录，稍候即可查看完整资料。</Text>
+              </View>
+            ) : (
+              <View className="detail-lock">
+                <Text className="detail-lock__title">登录后查看完整资料</Text>
+                <Text className="detail-lock__desc">项目详情、合作需求、供给与联系方式需登录后查看。</Text>
+                <Button className="btn-primary detail-lock__btn" onClick={() => void Taro.navigateTo({ url: '/pages/auth/enter' })}>
+                  去登录
+                </Button>
+              </View>
+            )
           ) : null}
           {content.region_code ? (
             <Block title="区域">{regionNames[content.region_code] || content.region_code}</Block>

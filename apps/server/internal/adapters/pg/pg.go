@@ -147,7 +147,8 @@ func (o *Outbox) Claim(ctx context.Context, limit int) ([]eventbus.Event, error)
 	rows, err := o.pool.Query(ctx,
 		`UPDATE sys_outbox SET status=1, locked_at=now()
 		 WHERE event_id IN (SELECT event_id FROM sys_outbox
-		   WHERE status=0 OR (status=2 AND retry_count<8)
+		   WHERE status=0
+		      OR (status=2 AND retry_count<8 AND (next_retry_at IS NULL OR next_retry_at <= now()))
 		      OR (status=1 AND locked_at < now() - interval '60 seconds')
 		   ORDER BY occurred_at LIMIT $1 FOR UPDATE SKIP LOCKED)
 		 RETURNING event_id, topic, payload, space_id, occurred_at, COALESCE(trace_id,'')`, limit)
@@ -225,7 +226,7 @@ func (o *Outbox) Stats(ctx context.Context) (eventbus.OutboxStats, error) {
 }
 
 func (o *Outbox) MarkDone(ctx context.Context, id string) error {
-	_, err := o.pool.Exec(ctx, `UPDATE sys_outbox SET status=3, delivered_at=now(), locked_at=NULL WHERE event_id=$1`, id)
+	_, err := o.pool.Exec(ctx, `UPDATE sys_outbox SET status=3, delivered_at=now(), locked_at=NULL, next_retry_at=NULL WHERE event_id=$1`, id)
 	return err
 }
 
@@ -235,18 +236,26 @@ func (o *Outbox) MarkDoneBatch(ctx context.Context, ids []string) error {
 		return nil
 	}
 	_, err := o.pool.Exec(ctx,
-		`UPDATE sys_outbox SET status=3, delivered_at=now(), locked_at=NULL WHERE event_id = ANY($1)`, ids)
+		`UPDATE sys_outbox SET status=3, delivered_at=now(), locked_at=NULL, next_retry_at=NULL WHERE event_id = ANY($1)`, ids)
 	return err
 }
 
+// MarkRetry 记录一次失败并安排下一次重试：指数退避（2s/4s/…/上限 5min），
+// 连续 8 次失败转死信。没有退避时，下游抖动几秒就会把重试次数烧完。
 func (o *Outbox) MarkRetry(ctx context.Context, id string) error {
-	_, err := o.pool.Exec(ctx,
-		`UPDATE sys_outbox SET status=CASE WHEN retry_count+1>=8 THEN 9 ELSE 2 END, retry_count=retry_count+1, locked_at=NULL WHERE event_id=$1`, id)
+	_, err := o.pool.Exec(ctx, `
+		UPDATE sys_outbox
+		SET status = CASE WHEN retry_count+1>=8 THEN 9 ELSE 2 END,
+		    retry_count = retry_count+1,
+		    next_retry_at = CASE WHEN retry_count+1>=8 THEN NULL
+		                         ELSE now() + make_interval(secs => LEAST(power(2, retry_count+1)::float8, 300)) END,
+		    locked_at = NULL
+		WHERE event_id=$1`, id)
 	return err
 }
 
 func (o *Outbox) MarkDead(ctx context.Context, id string) error {
-	_, err := o.pool.Exec(ctx, `UPDATE sys_outbox SET status=9, locked_at=NULL WHERE event_id=$1`, id)
+	_, err := o.pool.Exec(ctx, `UPDATE sys_outbox SET status=9, locked_at=NULL, next_retry_at=NULL WHERE event_id=$1`, id)
 	return err
 }
 
@@ -269,7 +278,7 @@ func (o *Outbox) ListDead(ctx context.Context) ([]eventbus.Event, error) {
 }
 
 func (o *Outbox) Replay(ctx context.Context, id string) error {
-	_, err := o.pool.Exec(ctx, `UPDATE sys_outbox SET status=0, retry_count=0 WHERE event_id=$1 AND status=9`, id)
+	_, err := o.pool.Exec(ctx, `UPDATE sys_outbox SET status=0, retry_count=0, next_retry_at=NULL WHERE event_id=$1 AND status=9`, id)
 	return err
 }
 
@@ -347,7 +356,11 @@ CREATE TABLE IF NOT EXISTS sys_outbox (
 -- 兼容既有库：CREATE 之后补列（新库已含）
 ALTER TABLE sys_outbox ADD COLUMN IF NOT EXISTS trace_id varchar(32);
 ALTER TABLE sys_outbox ADD COLUMN IF NOT EXISTS locked_at timestamptz;
+-- 退避重试：失败事件不立即重投，按指数退避到 next_retry_at 再取
+ALTER TABLE sys_outbox ADD COLUMN IF NOT EXISTS next_retry_at timestamptz;
 CREATE INDEX IF NOT EXISTS idx_sys_outbox_status ON sys_outbox(status, occurred_at);
+-- 待投递/待重试集合的部分索引：Claim 只扫描该子集，避免随已投递历史线性变慢
+CREATE INDEX IF NOT EXISTS idx_sys_outbox_pending ON sys_outbox(occurred_at) WHERE status IN (0, 2);
 
 CREATE TABLE IF NOT EXISTS sys_export_task (
 	id bigint PRIMARY KEY,
@@ -391,6 +404,8 @@ CREATE TABLE IF NOT EXISTS sys_job_queue (
 	locked_at timestamptz,
 	created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Dequeue 的谓词是 (topic,status) + ORDER BY id：缺索引会全表扫描
+CREATE INDEX IF NOT EXISTS idx_sys_job_queue_topic ON sys_job_queue(topic, status, id);
 
 CREATE TABLE IF NOT EXISTS sys_search_doc (
 	doc_type text NOT NULL,
@@ -438,6 +453,24 @@ CREATE TABLE IF NOT EXISTS sys_audit (
 	hash char(64) NOT NULL,
 	created_at timestamptz NOT NULL DEFAULT now()
 );
+-- 审计主键改由数据库序列分配：id 序即链序（不再依赖应用侧时钟/多副本），
+-- 取链尾退化为 ORDER BY id DESC LIMIT 1（主键索引 O(1)）。
+CREATE SEQUENCE IF NOT EXISTS sys_audit_id_seq OWNED BY sys_audit.id;
+ALTER TABLE sys_audit ALTER COLUMN id SET DEFAULT nextval('sys_audit_id_seq');
+-- 存量环境把序列推进到当前最大 id；只允许前进，避免回收已分配但未提交的 id。
+DO $$
+DECLARE
+	mx bigint;
+	cur bigint;
+BEGIN
+	SELECT COALESCE(max(id), 0) INTO mx FROM sys_audit;
+	SELECT last_value INTO cur FROM sys_audit_id_seq;
+	IF mx = 0 AND cur <= 1 THEN
+		PERFORM setval('sys_audit_id_seq', 1, false);
+	ELSE
+		PERFORM setval('sys_audit_id_seq', GREATEST(mx, cur), true);
+	END IF;
+END $$;
 -- 留存归档（p4 §5.7）：标记已归档行并记录边界哈希（链可离线续验）
 ALTER TABLE sys_audit ADD COLUMN IF NOT EXISTS archived_at timestamptz;
 CREATE INDEX IF NOT EXISTS idx_sys_audit_retention ON sys_audit(created_at) WHERE archived_at IS NULL;

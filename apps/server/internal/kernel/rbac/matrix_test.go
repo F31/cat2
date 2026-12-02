@@ -8,15 +8,15 @@ func TestDefaultPermissionMatrix(t *testing.T) {
 		RoleOps: setOf(
 			PermUserRead, PermUserRestrict, PermModeration, PermRestore, PermCertReview, PermBadgeSet, PermBroadcast,
 			PermOrderRead, PermCommissionSet, PermOperatorFeeSet, PermExportCreate, PermAuditRead, PermSettingsRead,
-			PermSettingsSet, PermJobRun, PermDashboardRead, PermRBACManage, PermOrgManage,
+			PermSettingsSet, PermJobRun, PermDashboardRead, PermRBACManage, PermOrgManage, PermMediaRead, PermMediaWrite,
 		),
-		RoleAuditor: setOf(PermUserRead, PermModeration, PermRestore, PermCertReview, PermDashboardRead),
+		RoleAuditor: setOf(PermUserRead, PermModeration, PermRestore, PermCertReview, PermDashboardRead, PermMediaRead),
 		RoleFinance: setOf(
 			PermUserRead, PermMemberAdjust, PermOrderRead, PermRefundApprove, PermCommissionSet, PermOperatorFeeSet,
-			PermSettleReview, PermSettlePay, PermExportCreate, PermAuditRead, PermDashboardRead,
+			PermSettleReview, PermSettlePay, PermExportCreate, PermAuditRead, PermDashboardRead, PermMediaRead,
 		),
 		RoleChannelManager: setOf(
-			PermUserRead, PermOperatorReview, PermSettleCreate, PermExportCreate, PermDashboardRead,
+			PermUserRead, PermOperatorReview, PermSettleCreate, PermExportCreate, PermDashboardRead, PermMediaRead,
 		),
 	}
 	for role, exp := range want {

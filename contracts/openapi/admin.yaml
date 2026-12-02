@@ -557,6 +557,24 @@ paths:
       operationId: adminChannelOperators
       responses:
         '200': { description: 列表, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    post:
+      tags: [admin-channel]
+      summary: 新建运营商（区域+主体；审计）
+      operationId: adminChannelCreateOperator
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, region_code]
+              properties:
+                name: { type: string, maxLength: 64 }
+                region_code: { type: string, maxLength: 12 }
+                user_id: { type: string }
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /channel/operators/{id}/open:
     post:
       tags: [admin-channel]
@@ -1322,6 +1340,16 @@ paths:
         '200': { description: 已创建, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
   /users/{id}:
+    get:
+      tags: [admin-identity]
+      summary: 用户详情（状态/实名/会员等治理字段）
+      operationId: adminGetUser
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: 用户详情, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
     put:
       tags: [admin-identity]
       summary: 编辑用户资料（昵称/手机号/主体类型；手机号留空不改）
@@ -1544,6 +1572,15 @@ paths:
                       data: { $ref: '#/components/schemas/ContentItem' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [admin-content]
+      summary: 删除内容（软删，可后台恢复）
+      operationId: adminDeleteContent
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: 已删除, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /contents/{id}/review:
     post:
       tags: [admin-content]
@@ -1874,9 +1911,29 @@ paths:
         '200': { description: OK }
   /feedback/{id}:
     get:
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
       summary: 反馈详情
       responses:
         '200': { description: OK }
+    put:
+      tags: [admin-governance]
+      summary: 更新反馈处理结果（状态/备注）
+      operationId: adminUpdateFeedback
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: integer }
+                note: { type: string, maxLength: 500 }
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /review-tasks/batch-resolve:
     post:
       summary: 批量处理审核任务
@@ -1884,6 +1941,8 @@ paths:
         '200': { description: OK }
   /review-tasks/{id}:
     get:
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
       summary: 审核任务详情
       responses:
         '200': { description: OK }
@@ -1899,36 +1958,50 @@ paths:
         '200': { description: OK }
   /contents/{id}/previous:
     get:
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
       summary: 内容修改前版本
       responses:
         '200': { description: OK }
   /contents/{id}/signups:
     get:
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
       summary: 内容报名名单
       responses:
         '200': { description: OK }
   /contents/{id}/restore:
     post:
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
       summary: 恢复内容
       responses:
         '200': { description: OK }
   /contents/{id}/restore/request:
     post:
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
       summary: 申请恢复内容
       responses:
         '200': { description: OK }
   /contents/{id}/restore/reject:
     post:
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
       summary: 驳回恢复申请
       responses:
         '200': { description: OK }
   /contents/{id}/purge:
     delete:
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
       summary: 彻底删除内容
       responses:
         '200': { description: OK }
   /contents/{id}/undelete:
     post:
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
       summary: 恢复已删除内容
       responses:
         '200': { description: OK }
@@ -1939,9 +2012,20 @@ paths:
         '200': { description: OK }
   /orders/{id}:
     get:
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
       summary: 订单详情
       responses:
         '200': { description: OK }
+    delete:
+      tags: [admin-trade]
+      summary: 删除订单（软删；仅无支付记录的订单）
+      operationId: adminDeleteOrder
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: 已删除, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /discovery/metrics:
     get:
       summary: 匹配曝光指标
@@ -1957,6 +2041,173 @@ paths:
       summary: 影子表重建
       responses:
         '200': { description: OK }
+  # ---- 后台登录与身份（wire 级路由；无权限点，仅需管理员身份）----
+  /auth/password:
+    post:
+      tags: [admin-security]
+      summary: 后台口令登录（手机号+密码；PBKDF2 校验，失败按 IP 限流）
+      operationId: adminPasswordLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, password]
+              properties:
+                phone: { type: string }
+                password: { type: string, format: password }
+      responses:
+        '200': { description: 登录结果（含 tokens）, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { description: 尝试过于频繁 }
+  /me:
+    get:
+      tags: [admin-governance]
+      summary: 当前后台账号、角色与权限点（后台菜单/按钮判定）
+      operationId: adminMe
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /violations:
+    get:
+      tags: [admin-trust]
+      summary: 用户违规记录列表（治理）
+      operationId: adminViolations
+      parameters:
+        - { name: status, in: query, schema: { type: integer } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+      responses:
+        '200': { description: 列表, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /profile/identity-changes:
+    get:
+      tags: [admin-profile]
+      summary: 身份变更审核列表（个人/组织切换）
+      operationId: adminIdentityChanges
+      parameters:
+        - { name: status, in: query, schema: { type: integer } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+      responses:
+        '200': { description: 列表, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /profile/identity-changes/{id}/review:
+    post:
+      tags: [admin-profile]
+      summary: 审核身份变更（通过/驳回；审计）
+      operationId: adminIdentityChangeReview
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pass]
+              properties:
+                pass: { type: boolean }
+                reason: { type: string, maxLength: 200 }
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /dict/options/{code}:
+    put:
+      tags: [admin-content]
+      summary: 更新字典选项（别名/排序/启用状态）
+      operationId: adminUpdateDictOption
+      parameters:
+        - { name: code, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 64 }
+                enabled: { type: boolean }
+                sort: { type: integer }
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /affiliations/pending:
+    get:
+      tags: [admin-governance]
+      summary: 待核验的组织归属（一人多单位）
+      operationId: adminPendingAffiliations
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+      responses:
+        '200': { description: 列表, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /channel/operators/{id}:
+    get:
+      tags: [admin-channel]
+      summary: 运营商详情（含分账与保证金额度）
+      operationId: adminChannelOperatorDetail
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: 详情, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /channel/reconciliation:
+    get:
+      tags: [admin-channel]
+      summary: 渠道对账列表（按日/渠道）
+      operationId: adminChannelReconciliation
+      parameters:
+        - { name: date, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+      responses:
+        '200': { description: 列表, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /channel/reconciliation/export:
+    get:
+      tags: [admin-channel]
+      summary: 导出对账单（CSV；审计）
+      operationId: adminChannelReconciliationExport
+      parameters:
+        - { name: date, in: query, schema: { type: string } }
+      responses:
+        '200': { description: 文件流, content: { text/csv: { schema: { type: string } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /channel/targets:
+    get:
+      tags: [admin-channel]
+      summary: 渠道目标与达成
+      operationId: adminChannelTargets
+      parameters:
+        - { name: period, in: query, schema: { type: string } }
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  # ---- 统一存储（media 模块后台接口）----
+  /storage/status:
+    get:
+      tags: [ops]
+      summary: 存储配置状态（本地/COS/OSS）
+      operationId: adminStorageStatus
+      responses:
+        '200': { description: 状态, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /storage/usage:
+    get:
+      tags: [ops]
+      summary: 存储用量（文件数与字节数）
+      operationId: adminStorageUsage
+      responses:
+        '200': { description: 用量, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /storage/test:
+    post:
+      tags: [ops]
+      summary: 存储连通性测试
+      operationId: adminStorageTest
+      responses:
+        '200': { description: 测试结果, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
 components:
   securitySchemes:

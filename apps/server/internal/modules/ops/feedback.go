@@ -8,9 +8,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/jackc/pgx/v5"
-
 	"catcube/internal/kernel/audit"
+	"catcube/internal/modules/ops/internal/infra"
 	"catcube/pkg/ids"
 )
 
@@ -26,8 +25,12 @@ const (
 	feedbackStatusDoing    = 1
 	feedbackStatusResolved = 2
 	feedbackStatusClosed   = 3
+
+	feedbackDailyLimit = 20
+	feedbackPageLimit  = 50
 )
 
+// feedbackItem 反馈的对外表示（ID 用字符串避免 JS 精度丢失）。
 type feedbackItem struct {
 	ID           int64     `json:"id,string"`
 	UserID       int64     `json:"user_id,string"`
@@ -41,21 +44,20 @@ type feedbackItem struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 
-func scanFeedback(rows pgx.Rows) ([]feedbackItem, error) {
-	out := make([]feedbackItem, 0)
-	for rows.Next() {
-		var it feedbackItem
-		var images []byte
-		if err := rows.Scan(&it.ID, &it.UserID, &it.Category, &it.Content, &it.Contact,
-			&images, &it.Status, &it.Reply, &it.CreatedAt, &it.UpdatedAt); err != nil {
-			return nil, err
-		}
-		if len(images) > 0 {
-			_ = json.Unmarshal(images, &it.ImageFileIDs)
-		}
-		out = append(out, it)
+func toFeedbackItem(f infra.Feedback) feedbackItem {
+	return feedbackItem{
+		ID: f.ID, UserID: f.UserID, Category: f.Category, Content: f.Content, Contact: f.Contact,
+		ImageFileIDs: f.ImageFileIDs, Status: f.Status, Reply: f.Reply,
+		CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt,
 	}
-	return out, rows.Err()
+}
+
+func toFeedbackItems(list []infra.Feedback) []feedbackItem {
+	out := make([]feedbackItem, 0, len(list))
+	for _, f := range list {
+		out = append(out, toFeedbackItem(f))
+	}
+	return out
 }
 
 // parseImageIDs 接受字符串或数字形式的文件 ID（uint64 避免 JS 精度丢失）。
@@ -108,89 +110,59 @@ func (m *Module) handleFeedbackCreate(w http.ResponseWriter, req *http.Request) 
 		writeErr(w, 1, "联系方式过长")
 		return
 	}
-	var today int
-	_ = m.deps.Pool.QueryRow(req.Context(), `
-		SELECT count(1) FROM ops_feedback
-		 WHERE user_id=$1 AND created_at >= date_trunc('day', now())`, uid).Scan(&today)
-	if today >= 20 {
+	st := infra.NewStore(m.deps.Pool)
+	today, err := st.CountFeedbackToday(req.Context(), uid)
+	if err != nil {
+		logErr("feedback count", err)
+	}
+	if today >= feedbackDailyLimit {
 		writeErr(w, 429, "今日反馈次数已达上限")
 		return
 	}
-	it := feedbackItem{
+	it := infra.Feedback{
 		ID: int64(ids.New()), UserID: uid, Category: category, Content: content,
 		Contact: contact, ImageFileIDs: imageIDs, Status: feedbackStatusPending,
 	}
-	imageJSON, _ := json.Marshal(it.ImageFileIDs)
-	if err := m.deps.Pool.QueryRow(req.Context(), `
-		INSERT INTO ops_feedback (id, user_id, category, content, contact, image_file_ids, status, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6::jsonb,0,now(),now())
-		RETURNING created_at, updated_at`, it.ID, uid, category, content, contact, string(imageJSON)).
-		Scan(&it.CreatedAt, &it.UpdatedAt); err != nil {
+	created, updated, err := st.InsertFeedback(req.Context(), it)
+	if err != nil {
 		logErr("feedback create", err)
 		writeErr(w, 9, "提交失败，请稍后重试")
 		return
 	}
-	writeData(w, it)
+	it.CreatedAt, it.UpdatedAt = created, updated
+	writeData(w, toFeedbackItem(it))
 }
 
 // handleFeedbackMine 我的反馈列表。
 func (m *Module) handleFeedbackMine(w http.ResponseWriter, req *http.Request) {
-	rows, err := m.deps.Pool.Query(req.Context(), `
-		SELECT id, user_id, category, content, COALESCE(contact,''), COALESCE(image_file_ids,'[]'::jsonb), status,
-		       COALESCE(reply,''), created_at, updated_at
-		  FROM ops_feedback WHERE user_id=$1
-		 ORDER BY created_at DESC LIMIT 50`, userIDFrom(req.Context()))
+	items, err := infra.NewStore(m.deps.Pool).ListFeedbackByUser(req.Context(), userIDFrom(req.Context()), feedbackPageLimit)
 	if err != nil {
 		writeErr(w, 9, "服务错误")
 		return
 	}
-	defer rows.Close()
-	items, err := scanFeedback(rows)
-	if err != nil {
-		writeErr(w, 9, "服务错误")
-		return
-	}
-	writeData(w, map[string]any{"items": items})
+	writeData(w, map[string]any{"items": toFeedbackItems(items)})
 }
 
 // handleAdminFeedbackList 后台反馈列表（按状态/分类筛选）。
 func (m *Module) handleAdminFeedbackList(w http.ResponseWriter, req *http.Request) {
 	q := req.URL.Query()
-	status := strings.TrimSpace(q.Get("status"))
+	status := -1 // -1 表示不按状态过滤
+	if v := strings.TrimSpace(q.Get("status")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			status = n
+		}
+	}
 	category := strings.TrimSpace(q.Get("category"))
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	if limit <= 0 || limit > 200 {
 		limit = 100
 	}
-	args := make([]any, 0, 3)
-	where := "WHERE 1=1"
-	if status != "" {
-		if v, err := strconv.Atoi(status); err == nil {
-			args = append(args, v)
-			where += " AND status=$" + strconv.Itoa(len(args))
-		}
-	}
-	if category != "" {
-		args = append(args, category)
-		where += " AND category=$" + strconv.Itoa(len(args))
-	}
-	args = append(args, limit)
-	rows, err := m.deps.Pool.Query(req.Context(), `
-		SELECT id, user_id, category, content, COALESCE(contact,''), COALESCE(image_file_ids,'[]'::jsonb), status,
-		       COALESCE(reply,''), created_at, updated_at
-		  FROM ops_feedback `+where+`
-		 ORDER BY created_at DESC LIMIT $`+strconv.Itoa(len(args)), args...)
+	items, err := infra.NewStore(m.deps.Pool).ListFeedbackAdmin(req.Context(), status, category, limit)
 	if err != nil {
 		writeErr(w, 9, "服务错误")
 		return
 	}
-	defer rows.Close()
-	items, err := scanFeedback(rows)
-	if err != nil {
-		writeErr(w, 9, "服务错误")
-		return
-	}
-	writeData(w, map[string]any{"items": items})
+	writeData(w, map[string]any{"items": toFeedbackItems(items)})
 }
 
 // handleAdminFeedbackCreate 后台新增用户反馈（可代用户录入）。
@@ -243,20 +215,17 @@ func (m *Module) handleAdminFeedbackCreate(w http.ResponseWriter, req *http.Requ
 		return
 	}
 	// 管理员后台代录时允许使用管理员账号 ID（不在 idn_user 也允许）。
-	it := feedbackItem{
-		ID: int64(ids.New()), UserID: uid, Category: category, Content: content,
-		Contact: contact, ImageFileIDs: imageIDs, Status: body.Status, Reply: reply,
+	it := infra.Feedback{
+		ID: int64(ids.New()), UserID: uid, Category: category, Content: content, Contact: contact,
+		ImageFileIDs: imageIDs, Status: body.Status, Reply: reply, HandledBy: userIDFrom(req.Context()),
 	}
-	imageJSON, _ := json.Marshal(it.ImageFileIDs)
-	if err := m.deps.Pool.QueryRow(req.Context(), `
-		INSERT INTO ops_feedback (id, user_id, category, content, contact, image_file_ids, status, reply, handled_by, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,now(),now())
-		RETURNING created_at, updated_at`, it.ID, uid, category, content, contact, string(imageJSON),
-		body.Status, reply, userIDFrom(req.Context())).Scan(&it.CreatedAt, &it.UpdatedAt); err != nil {
+	created, updated, err := infra.NewStore(m.deps.Pool).InsertFeedback(req.Context(), it)
+	if err != nil {
 		logErr("admin feedback create", err)
 		writeErr(w, 9, "新增失败")
 		return
 	}
+	it.CreatedAt, it.UpdatedAt = created, updated
 	if m.deps.Audit != nil {
 		_ = m.deps.Audit.Record(req.Context(), nil, audit.Entry{
 			ActorID: userIDFrom(req.Context()), ActorType: audit.ActorAdmin, Channel: "admin",
@@ -264,7 +233,7 @@ func (m *Module) handleAdminFeedbackCreate(w http.ResponseWriter, req *http.Requ
 			Result: audit.ResultOK, IP: audit.ClientIP(req), RequestID: audit.RequestIDOf(req.Context()),
 		})
 	}
-	writeData(w, it)
+	writeData(w, toFeedbackItem(it))
 }
 
 // handleAdminFeedbackUpdate 处理反馈：更新状态 + 回复。
@@ -296,19 +265,11 @@ func (m *Module) handleAdminFeedbackUpdate(w http.ResponseWriter, req *http.Requ
 		return
 	}
 	op := userIDFrom(req.Context())
-	var before feedbackItem
-	var beforeImages []byte
-	if err := m.deps.Pool.QueryRow(req.Context(), `
-		SELECT id, user_id, category, content, COALESCE(contact,''), COALESCE(image_file_ids,'[]'::jsonb), status,
-		       COALESCE(reply,''), created_at, updated_at
-		  FROM ops_feedback WHERE id=$1`, id).
-		Scan(&before.ID, &before.UserID, &before.Category, &before.Content, &before.Contact,
-			&beforeImages, &before.Status, &before.Reply, &before.CreatedAt, &before.UpdatedAt); err != nil {
+	st := infra.NewStore(m.deps.Pool)
+	before, err := st.GetFeedback(req.Context(), id)
+	if err != nil {
 		writeErr(w, 404, "反馈不存在")
 		return
-	}
-	if len(beforeImages) > 0 {
-		_ = json.Unmarshal(beforeImages, &before.ImageFileIDs)
 	}
 	category := before.Category
 	if v := strings.TrimSpace(body.Category); v != "" {
@@ -336,18 +297,18 @@ func (m *Module) handleAdminFeedbackUpdate(w http.ResponseWriter, req *http.Requ
 	}
 	images := before.ImageFileIDs
 	if body.ImageFileIDs != nil {
-		ids, perr := parseImageIDs(body.ImageFileIDs)
-		if perr != nil || len(ids) > 3 {
+		idsList, perr := parseImageIDs(body.ImageFileIDs)
+		if perr != nil || len(idsList) > 3 {
 			writeErr(w, 1, "图片参数错误（最多 3 张）")
 			return
 		}
-		images = ids
+		images = idsList
 	}
-	imageJSON, _ := json.Marshal(images)
-	if _, err := m.deps.Pool.Exec(req.Context(), `
-		UPDATE ops_feedback SET status=$2, reply=$3, category=$5, content=$6, contact=$7,
-		       image_file_ids=$8::jsonb, handled_by=$4, updated_at=now() WHERE id=$1`,
-		id, body.Status, reply, op, category, content, contact, string(imageJSON)); err != nil {
+	after := infra.Feedback{
+		ID: id, Status: body.Status, Reply: reply, Category: category, Content: content,
+		Contact: contact, ImageFileIDs: images, HandledBy: op,
+	}
+	if err := st.UpdateFeedback(req.Context(), after); err != nil {
 		writeErr(w, 9, "保存失败")
 		return
 	}

@@ -41,6 +41,7 @@ import (
 	"catcube/internal/kernel/obs"
 	"catcube/internal/kernel/pagination"
 	"catcube/internal/kernel/policy"
+	"catcube/internal/kernel/ratelimit"
 	"catcube/internal/kernel/rbac"
 	"catcube/internal/kernel/scheduler"
 	"catcube/internal/kernel/sensitive"
@@ -54,7 +55,6 @@ import (
 	"catcube/internal/modules/cube"
 	"catcube/internal/modules/discovery"
 	"catcube/internal/modules/identity"
-	idcontract "catcube/internal/modules/identity/contract"
 	"catcube/internal/modules/membership"
 	"catcube/internal/modules/msg"
 	"catcube/internal/modules/notice"
@@ -69,6 +69,7 @@ import (
 	"catcube/internal/shared/dict"
 	"catcube/internal/shared/entityref"
 	"catcube/internal/shared/media"
+	"catcube/pkg/ids"
 )
 
 // decodeHexKey 解析 hex 密钥；未配置时使用开发派生密钥并告警（生产必须配置）。
@@ -128,10 +129,38 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 			return nil, fmt.Errorf("生产环境必须配置 CATCUBE_MODERATION=wechat（禁止空/开发态内容安全）")
 		}
 	}
-	pool, err := db.Connect(ctx, cfg.DatabaseURL)
+	// 连接池与连接级超时：pgx 默认只有 max(4, NumCPU) 条连接且无语句超时，
+	// 首屏聚合 + 后台鉴权会迅速排队；慢 SQL 也会长期占住连接。
+	pool, err := db.Connect(ctx, cfg.DatabaseURL,
+		db.WithPoolSize(int32(cfg.DBMaxConns), int32(cfg.DBMinConns)),
+		db.WithConnLifetime(cfg.DBConnMaxLife, cfg.DBConnMaxIdle),
+		db.WithStatementTimeout(cfg.DBStatementLimit),
+		db.WithIdleTxTimeout(cfg.DBIdleTxLimit),
+		db.WithLockTimeout(cfg.DBLockLimit),
+	)
 	if err != nil {
 		return nil, err
 	}
+
+	// 客户端 IP 解析：只有来自回环/可信反代的请求才采信 X-Real-IP。
+	// 未配置 CATCUBE_TRUSTED_PROXIES 时仅信任回环（容器部署需显式配置反代网段）。
+	if err := netutil.Configure(cfg.TrustedProxies); err != nil {
+		return nil, err
+	}
+	slog.Info("客户端 IP 解析策略", "trusted_proxies", netutil.TrustedProxies(), "loopback_always_trusted", true)
+
+	// 雪花 ID 节点号：显式配置优先，否则按主机名稳定派生。
+	// 多副本必须落在不同 node，否则同毫秒会生成相同 ID 造成主键冲突。
+	nodeID, nodeSource := cfg.NodeID, "env:CATCUBE_NODE_ID"
+	if nodeID <= 0 {
+		nodeID = ids.NodeFromHostname()
+		nodeSource = "hostname"
+	}
+	if nodeID > ids.MaxNode {
+		return nil, fmt.Errorf("CATCUBE_NODE_ID 必须在 0..%d（当前 %d）", ids.MaxNode, nodeID)
+	}
+	ids.SetNode(nodeID)
+	slog.Info("雪花 ID 节点号", "node_id", ids.Node(), "source", nodeSource)
 
 	// 适配器选择（S0：pg 队列/搜索、local 缓存、wechat 登录骨架、oss 占位）
 	queue := pg.NewQueue(pool)
@@ -139,12 +168,20 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 	// 缓存：配 Redis 时主备（Redis 失败回退进程内，p6 §4.4）；否则纯进程内（S0）
 	memCache := local.NewCache()
 	var cache ports.Cache = memCache
+	// 限流计数后端：配置 Redis 时跨副本共享，否则 nil（纯进程内）
+	var limitBackend ratelimit.Backend
 	if cfg.RedisAddr != "" {
-		rc := redis.New(cfg.RedisAddr, cfg.RedisPassword)
+		// 连接池：单连接 + 全局锁会让所有缓存命令串行，Redis 抖动时还会持锁数秒
+		rc := redis.NewPool(cfg.RedisAddr, cfg.RedisPassword, redis.Options{
+			PoolSize:  int(cfg.RedisPoolSize),
+			OpTimeout: cfg.RedisOpTimeout,
+		})
 		_ = rc.Ping(ctx) // 启动探测，失败即降级（不阻断启动）
+		slog.Info("Redis 缓存启用", "addr", cfg.RedisAddr, "pool", rc.PoolSize(), "op_timeout", cfg.RedisOpTimeout)
 		cache = redis.NewFallback(rc, memCache, func(err error) {
 			slog.Warn("缓存降级至进程内", "err", err)
 		})
+		limitBackend = rc
 	}
 	// 敏感数据密钥：生产必配（缺失时开发态告警并使用派生密钥）
 	encKey := decodeHexKey(cfg.IdentityEncKey, "catcube-dev-enc-key-32bytes!!")
@@ -307,6 +344,18 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		Pool: pool, Bus: bus, Identity: identityMod.Facade(), Settings: settingsReg, Outbox: outbox,
 	})
 	rbacStore := rbac.New(pool)
+	// 私有材料（证件/资质）后台读取：需认证审核权限或超管；公共素材（封面/头像）不受限。
+	mediaMod.SetPrivateReadGuard(func(ctx context.Context, uid int64) bool {
+		if super, _ := rbacStore.IsSuper(ctx, uid); super {
+			return true
+		}
+		ok, _ := rbacStore.HasPerm(ctx, uid, rbac.PermCertReview)
+		return ok
+	})
+	// 上传/取签名 URL 的窗口计数：配 Redis 时跨副本，否则进程内
+	mediaMod.SetWindowCounter(ratelimit.NewCounter(limitBackend, func(err error) {
+		slog.Warn("媒体限流降级至进程内", "err", err)
+	}))
 	tradeMod := trade.New(trade.Deps{
 		Pool: pool, Bus: bus, Pay: payClient, Identity: identityMod.Facade(), Audit: auditRec,
 		Policy: policyEngine, RBAC: rbacStore, AlertRetryThreshold: cfg.AlertFulfillRetry,
@@ -376,6 +425,38 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 
 	a := &App{Config: cfg, Pool: pool, Bus: bus, Policy: policyEngine, Modules: ordered, Mux: http.NewServeMux(), Sched: schedRunner, Cache: cache, Audit: auditRec, RBAC: rbacStore, AlertTh: eventbus.AlertThresholds{Backlog: cfg.AlertOutboxBacklog, OldestAge: cfg.AlertOutboxOldestSec, DeadCount: cfg.AlertOutboxDead}}
 
+	// 后台统一守卫（唯一实现）：wire 路由、后台 RBAC 接口与 BFF 聚合路由共用同一套
+	// 认证/准入/IP 白名单/二次验证/数据范围策略，避免两套实现漂移。
+	adminGuard := adminauth.Guard{
+		Authenticate: identityMod.Facade().Authenticate,
+		UserBrief: func(ctx context.Context, uid int64) (int, int16, error) {
+			b, err := identityMod.Facade().UserBrief(ctx, uid)
+			return b.AuthzVer, b.Status, err
+		},
+		IsAdmin: rbacStore.IsAdmin,
+		HasPerm: rbacStore.HasPerm,
+		IsSuper: rbacStore.IsSuper,
+		IPAllowlist: func(ctx context.Context) string {
+			v, err := settingsReg.Get(ctx, 1, "admin.security.ip_allowlist")
+			if err != nil {
+				return ""
+			}
+			return v
+		},
+		RegionScope: rbacStore.RegionScope,
+		StepUpRequired: func(ctx context.Context, uid int64) (bool, error) {
+			// 先看总开关（超管后台可配），再判断该账号是否达阈值
+			en, err := settingsReg.Get(ctx, 1, "admin.security.sms_2fa_enabled")
+			if err != nil || !strings.EqualFold(strings.TrimSpace(en), "true") {
+				return false, nil
+			}
+			return identityMod.Facade().AdminStepUpRequired(ctx, uid)
+		},
+		OnDenied: func(ctx context.Context, req *http.Request, uid int64, action string) {
+			recordAdminDenied(req, a.Audit, uid, action)
+		},
+	}
+
 	// 逐模块 Register：收集路由/事件/任务/能力
 	for _, m := range ordered {
 		reg := module.NewRegistry(m.Name())
@@ -388,9 +469,9 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 			h := rt.Handler
 			if rt.Admin {
 				if rt.Perm != "" {
-					h = requirePerm(a.RBAC, a.Audit, rt.Perm, h)
+					h = adminGuard.RequirePerm(rt.Perm, h)
 				}
-				h = requireAdmin(identityMod.Facade(), a.RBAC, settingsReg, a.Audit, h) // 后台路由硬门槛（超管或任一角色）
+				h = adminGuard.WrapAdmin(h) // 后台路由硬门槛（超管或任一角色）
 			}
 			a.Mux.HandleFunc(rt.Method+" "+rt.Path, h)
 		}
@@ -427,7 +508,20 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 
 	// 事件投递 worker：轮询 Outbox 分发订阅（至少一次；订阅方幂等）
 	alertTh := eventbus.AlertThresholds{Backlog: cfg.AlertOutboxBacklog, OldestAge: cfg.AlertOutboxOldestSec, DeadCount: cfg.AlertOutboxDead}
+	// 保留期清理：Outbox/幂等/埋点/任务队列表只写不删会拖慢 Claim 与监控聚合
+	retention := pg.NewRetention(pool)
 	a.scheduler().Register([]scheduler.Job{
+		{
+			Name: "kernel.retention", Interval: 6 * time.Hour,
+			Run: func(ctx context.Context) error {
+				deleted, err := retention.Run(ctx)
+				if err != nil {
+					return err
+				}
+				slog.Info("保留期清理完成", "deleted", deleted)
+				return nil
+			},
+		},
 		{
 			Name: "kernel.outbox_relay", Interval: 2 * time.Second,
 			Run: func(ctx context.Context) error {
@@ -488,7 +582,7 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		Social: socialMod.Facade(), Msg: msgMod.Facade(), Verify: verifyMod.Facade(),
 		Membership: membershipMod.Facade(), Content: contentMod.Facade(),
 		Cube: cubeMod.Facade(), Circle: circleMod.Facade(), Trust: trustMod.Facade(), Cache: cache,
-		ContactDailyLimit: cfg.ContactDailyLimit, Audit: auditRec, RBAC: rbacStore,
+		ContactDailyLimit: cfg.ContactDailyLimit, Audit: auditRec, RBAC: rbacStore, Settings: settingsReg,
 	}).Register(a.Mux)
 
 	// 跨模块扩展点装配（装配根唯一 import 所有模块）：审核对象提供者
@@ -578,7 +672,7 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "message": "ok",
 			"data": map[string]any{"items": items, "groups": groups}})
 	}
-	a.Mux.HandleFunc("GET /api/admin/v1/menus", requireAdmin(identityMod.Facade(), a.RBAC, settingsReg, a.Audit, menusHandler))
+	a.Mux.HandleFunc("GET /api/admin/v1/menus", adminGuard.WrapAdmin(menusHandler))
 
 	// ---- 后台 RBAC 配置（p4 §3，ADR-002）----
 	adminJSON := func(w http.ResponseWriter, code int, msg string, data any) {
@@ -604,10 +698,10 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		return uid, super, perms
 	}
 	rbacAdmin := func(next http.HandlerFunc) http.HandlerFunc {
-		return requireAdmin(identityMod.Facade(), a.RBAC, settingsReg, a.Audit, next)
+		return adminGuard.WrapAdmin(next)
 	}
 	rbacWrite := func(next http.HandlerFunc) http.HandlerFunc {
-		return rbacAdmin(requirePerm(a.RBAC, a.Audit, rbac.PermRBACManage, next))
+		return rbacAdmin(adminGuard.RequirePerm(rbac.PermRBACManage, next))
 	}
 	a.Mux.HandleFunc("GET /api/admin/v1/me", rbacAdmin(func(w http.ResponseWriter, req *http.Request) {
 		uid, _ := adminUID(req)
@@ -748,8 +842,12 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 	}))
 
 	// 后台口令登录（生产主路径；手机号+密码，PBKDF2 哈希经 env 注入）
-	adminLoginLimiter := newLoginLimiter()
-	resetCodeLimiter := newSMSSendLimiter()
+	adminLoginLimiter := ratelimit.New(limitBackend,
+		ratelimit.Policy{Limit: adminLoginLimit, Window: adminLoginWindow},
+		func(err error) { slog.Warn("登录限流降级至进程内", "err", err) })
+	resetCodeLimiter := ratelimit.New(limitBackend,
+		ratelimit.Policy{Limit: adminSMSLimit, Window: adminSMSWindow},
+		func(err error) { slog.Warn("短信限流降级至进程内", "err", err) })
 	a.Mux.HandleFunc("POST /api/admin/v1/auth/password", adminPasswordLogin(identityMod.Facade(), cfg, settingsReg, a.Audit, adminLoginLimiter))
 	a.Mux.HandleFunc("POST /api/admin/v1/auth/password/reset/code", adminPasswordResetCode(identityMod.Facade(), cfg, a.Audit, resetCodeLimiter))
 	a.Mux.HandleFunc("POST /api/admin/v1/auth/password/reset", adminPasswordReset(identityMod.Facade(), cfg, settingsReg, a.Audit, adminLoginLimiter))
@@ -757,7 +855,7 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 	// 后台短信二次验证（p4 §3.4）：仅需已登录（令牌有效），不经后台准入/权限门禁
 	adminTokenAuth := func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, req *http.Request) {
-			token := adminToken(req)
+			token := adminauth.Token(req)
 			if token == "" {
 				http.Error(w, `{"code":2,"message":"未登录"}`, http.StatusUnauthorized)
 				return
@@ -767,7 +865,7 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 				http.Error(w, `{"code":2,"message":"登录已失效"}`, http.StatusUnauthorized)
 				return
 			}
-			next(w, req.WithContext(context.WithValue(req.Context(), adminCtxKey{}, uid)))
+			next(w, req.WithContext(adminauth.WithUserID(req.Context(), uid)))
 		}
 	}
 	a.Mux.HandleFunc("POST /api/admin/v1/auth/password/change", adminTokenAuth(adminPasswordChange(identityMod.Facade(), cfg, settingsReg, a.Audit, adminLoginLimiter)))
@@ -833,110 +931,13 @@ func toSchedulerJobs(jobs []module.JobDef) []scheduler.Job {
 	return out
 }
 
-// adminToken 后台令牌：优先 X-Admin-Token（便于 Nginx Basic Auth 占用 Authorization），
-// 兼容标准 Authorization: Bearer（脚本/测试）。
-func adminToken(req *http.Request) string {
-	if t := strings.TrimSpace(req.Header.Get("X-Admin-Token")); t != "" {
-		return t
-	}
-	if h := req.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-		return strings.TrimPrefix(h, "Bearer ")
-	}
-	return ""
-}
-
-// requireAdmin 后台路由守卫：先认证令牌，再校验后台准入（超管或任一 RBAC 角色），
-// 再校验 IP 白名单与短信二次验证（登录失败达阈值，p4 §3.4）。未登录→401；不允许→403 并记 denied 审计。
-func requireAdmin(id idcontract.Facade, rbacStore *rbac.Store, settingsReg *settings.Registry, rec *audit.Recorder, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, req *http.Request) {
-		guard := adminauth.Guard{
-			Authenticate: id.Authenticate,
-			UserBrief: func(ctx context.Context, uid int64) (int, int16, error) {
-				b, err := id.UserBrief(ctx, uid)
-				return b.AuthzVer, b.Status, err
-			},
-			IsAdmin: rbacStore.IsAdmin,
-		}
-		uid, gerr := guard.Check(req.Context(), adminToken(req), "")
-		if gerr != nil {
-			if gerr.Status == http.StatusForbidden {
-				recordAdminDenied(req, rec, uid, "admin:access:denied")
-			}
-			http.Error(w, fmt.Sprintf(`{"code":%d,"message":"%s"}`, gerr.Code, gerr.Message), gerr.Status)
-			return
-		}
-		// IP 白名单（超管后台可配；空=不限制，支持前缀）
-		if settingsReg != nil {
-			if list, err := settingsReg.Get(req.Context(), 1, "admin.security.ip_allowlist"); err == nil && strings.TrimSpace(list) != "" {
-				if !ipAllowed(clientIP(req), list) {
-					recordAdminDenied(req, rec, uid, "admin:ip:denied")
-					http.Error(w, `{"code":3,"message":"IP 不在允许范围"}`, http.StatusForbidden)
-					return
-				}
-			}
-			// 短信二次验证：登录失败达阈值（超管可配阈值/开关）
-			if en, err := settingsReg.Get(req.Context(), 1, "admin.security.sms_2fa_enabled"); err == nil && strings.EqualFold(strings.TrimSpace(en), "true") {
-				if need, _ := id.AdminStepUpRequired(req.Context(), uid); need {
-					http.Error(w, `{"code":4,"message":"需短信二次验证"}`, http.StatusForbidden)
-					return
-				}
-			}
-		}
-		super, _ := rbacStore.IsSuper(req.Context(), uid)
-		codes, subtree, _ := rbacStore.RegionScope(req.Context(), uid)
-		ctx := adminauth.WithScope(req.Context(), adminauth.Scope{Codes: codes, Subtree: subtree, Restricted: !super})
-		ctx = adminauth.WithUserID(ctx, uid)
-		next(w, req.WithContext(context.WithValue(ctx, adminCtxKey{}, uid)))
-	}
-}
-
-// ipAllowed 白名单匹配：逗号分隔；支持精确与前缀（如 10.0.0.）。
-func ipAllowed(ip, list string) bool {
-	ip = strings.TrimSpace(ip)
-	if ip == "" {
-		return false
-	}
-	for _, item := range strings.Split(list, ",") {
-		item = strings.TrimSpace(item)
-		if item == "" {
-			continue
-		}
-		if ip == item || strings.HasPrefix(ip, item) {
-			return true
-		}
-	}
-	return false
-}
-
-// adminCtxKey 后台已认证用户（requireAdmin 注入，requirePerm 读取）。
-type adminCtxKey struct{}
-
+// adminUID 取后台已认证用户（adminauth.WrapAdmin 注入）。
 func adminUID(req *http.Request) (int64, bool) {
-	v, ok := req.Context().Value(adminCtxKey{}).(int64)
-	return v, ok
+	return adminauth.UserIDFrom(req.Context())
 }
 
 func clientIP(req *http.Request) string {
 	return netutil.ClientIP(req)
-}
-
-// requirePerm 在后台准入之上再校验权限点（服务端唯一权威，p4 §3.2/§3.3）。
-// 需先经 requireAdmin（拿到已认证 uid）；非超管且缺权限→403 并记 denied。
-func requirePerm(rbacStore *rbac.Store, rec *audit.Recorder, perm string, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, req *http.Request) {
-		uid, ok := adminUID(req)
-		if !ok {
-			http.Error(w, `{"code":2,"message":"未登录"}`, http.StatusUnauthorized)
-			return
-		}
-		has, err := rbacStore.HasPerm(req.Context(), uid, perm)
-		if err != nil || !has {
-			recordAdminDenied(req, rec, uid, "admin:perm:denied")
-			http.Error(w, `{"code":3,"message":"权限不足"}`, http.StatusForbidden)
-			return
-		}
-		next(w, req)
-	}
 }
 
 // recordAdminDenied 记后台拒绝审计（防爆破/越权尝试）。
@@ -1069,19 +1070,23 @@ func seedRBAC(ctx context.Context, pool *db.Pool) error {
 	if err := rbac.New(pool).Seed(ctx); err != nil {
 		return err
 	}
-	// 新增权限一次性回填：仅当全系统尚无任何角色持有该权限时，授予内置运营角色。
+	// 新增权限一次性回填：仅当全系统尚无任何角色持有该权限时，授予内置角色。
 	// 避免每次启动覆盖运营后续的权限调整。
-	var n int
-	if err := pool.QueryRow(ctx,
-		`SELECT count(1) FROM sys_admin_role_permission WHERE perm=$1`, rbac.PermOrgManage).Scan(&n); err != nil {
-		return err
-	}
-	if n == 0 {
-		_, err := pool.Exec(ctx, `
+	for _, g := range rbac.BackfillPerms() {
+		var n int
+		if err := pool.QueryRow(ctx,
+			`SELECT count(1) FROM sys_admin_role_permission WHERE perm=$1`, g.Perm).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			continue
+		}
+		if _, err := pool.Exec(ctx, `
 			INSERT INTO sys_admin_role_permission (role_id, perm)
 			SELECT id, $1 FROM sys_admin_role WHERE code=$2
-			ON CONFLICT DO NOTHING`, rbac.PermOrgManage, rbac.RoleOps)
-		return err
+			ON CONFLICT DO NOTHING`, g.Perm, g.Role); err != nil {
+			return err
+		}
 	}
 	return nil
 }

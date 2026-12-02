@@ -24,6 +24,7 @@ import (
 // Repo 应用层所需仓储能力（PG 实现见 infra.Store）。
 type Repo interface {
 	GetByUserID(ctx context.Context, userID int64) (infra.Card, error)
+	GetByUserIDs(ctx context.Context, userIDs []int64) ([]infra.Card, error)
 	CreateDefault(ctx context.Context, tx db.Tx, userID int64, identityType int16, name string) error
 	Save(ctx context.Context, tx db.Tx, c infra.Card) error
 	SetLockedFields(ctx context.Context, userID int64, fields []string) error
@@ -572,6 +573,24 @@ func (s *Service) PublicCard(ctx context.Context, userID int64) (prfcontract.Car
 	if err != nil {
 		return prfcontract.Card{}, err
 	}
+	return s.publicFrom(c), nil
+}
+
+// PublicCardsOf 批量取他人名片（BFF 列表补全作者信息，一次查询代替逐条 CardOf）。
+func (s *Service) PublicCardsOf(ctx context.Context, userIDs []int64) (map[int64]prfcontract.Card, error) {
+	cards, err := s.repo.GetByUserIDs(ctx, userIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]prfcontract.Card, len(cards))
+	for _, c := range cards {
+		out[c.UserID] = s.publicFrom(c)
+	}
+	return out, nil
+}
+
+// publicFrom 名片对外展示过滤（PublicCard / PublicCardsOf 共用，保证口径一致）。
+func (s *Service) publicFrom(c infra.Card) prfcontract.Card {
 	d := domain.Public(toDomain(c), c.Visibility)
 	c.Name = d.Name
 	c.RegionCode = d.RegionCode
@@ -590,7 +609,7 @@ func (s *Service) PublicCard(ctx context.Context, userID int64) (prfcontract.Car
 	out := toContract(c)
 	out.ContactPhone = ""
 	out.HasContact = hasContact
-	return out, nil
+	return out
 }
 
 // OrgBrief 摘要。

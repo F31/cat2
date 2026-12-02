@@ -13,7 +13,8 @@ type ChainEntry struct {
 	Hash     string
 }
 
-// ChainLister 按链序（created_at,id）读取审计记录。
+// ChainLister 按链序（id 序）读取审计记录。
+// 注意：链的权威顺序是 id 序（迁移后 id 由数据库序列分配），不是 created_at（秒级、受应用时钟影响）。
 type ChainLister interface {
 	ListChain(ctx context.Context, limit int) ([]ChainEntry, error)
 }

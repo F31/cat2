@@ -58,9 +58,14 @@ func (f *fakeRepo) MarkSMSResult(_ context.Context, id int64, status int16, prov
 	f.marked = append(f.marked, markCall{ID: id, Status: status, ProviderMsg: providerMsg, ErrCode: errCode, NextRetry: nextRetry})
 	return nil
 }
-func (f *fakeRepo) RefreshSMSCode(_ context.Context, _ []byte, codeHash []byte, _ time.Duration) error {
+func (f *fakeRepo) RefreshSMSCode(_ context.Context, _ []byte, codeHash []byte, _ string, _ time.Duration) error {
 	f.refreshed = append(f.refreshed, codeHash)
 	return nil
+}
+
+// UserByID 供"发码给本人"链路使用（step_up / reset 场景）。
+func (f *fakeRepo) UserByID(context.Context, int64) (infra.User, error) {
+	return infra.User{ID: 7, PhoneHMAC: []byte("hmac-7"), PhoneEnc: []byte("13800138000")}, nil
 }
 func (f *fakeRepo) ListDueSMS(context.Context, int) ([]infra.SMSMessage, error) {
 	return f.due, nil
@@ -281,5 +286,35 @@ func TestSMSRetryDelayBackoff(t *testing.T) {
 	}
 	if got := domain.SMSRetryDelay(3); got != 45*time.Second {
 		t.Fatalf("第 3 次退避 = %v", got)
+	}
+}
+
+// TestSMSCodeScenesAreDistinct 二次验证码与找回密码码必须使用不同场景，
+// 否则登录验证码可以直接拿去重置密码（P0-6）。
+func TestSMSCodeScenesAreDistinct(t *testing.T) {
+	ctx := context.Background()
+
+	repoStepUp := &fakeRepo{}
+	smsStepUp := &fakeSMS{}
+	svc := newTestService(repoStepUp, smsStepUp, testSMSSettings(10, 20))
+	if err := svc.SendStepUpCode(ctx, 7); err != nil {
+		t.Fatalf("SendStepUpCode: %v", err)
+	}
+	if repoStepUp.createdScene != SceneStepUp {
+		t.Fatalf("二次验证码场景 = %q，期望 %q", repoStepUp.createdScene, SceneStepUp)
+	}
+
+	repoReset := &fakeRepo{}
+	smsReset := &fakeSMS{}
+	svc2 := newTestService(repoReset, smsReset, testSMSSettings(10, 20))
+	if err := svc2.SendPasswordResetCode(ctx, 7); err != nil {
+		t.Fatalf("SendPasswordResetCode: %v", err)
+	}
+	if repoReset.createdScene != SceneReset {
+		t.Fatalf("找回密码码场景 = %q，期望 %q", repoReset.createdScene, SceneReset)
+	}
+
+	if SceneLogin == SceneStepUp || SceneLogin == SceneReset || SceneStepUp == SceneReset {
+		t.Fatal("三个场景标识必须互不相同")
 	}
 }

@@ -8,7 +8,7 @@ import { ensureLogin } from '../../services/auth'
 import StateView from '../../components/StateView'
 import { useMediaURL } from '../../hooks/useMediaURL'
 import { useShareCover } from '../../hooks/useShareCover'
-import { getToken } from '../../utils/token'
+import { useLoginState } from '../../hooks/useLoginState'
 
 const IDENTITY: Record<number, string> = { 1: '个人', 2: '企业/机构' }
 const KIND_LABEL: Record<string, string> = { project: '项目', product: '产品', meeting: '会议', event: '活动' }
@@ -34,7 +34,8 @@ export default function CardShow() {
   const shareCover = useShareCover('cardShowShareCover', avatarURL, card?.name || '猫平方名片')
   const [avatarFailed, setAvatarFailed] = useState(false)
   useEffect(() => setAvatarFailed(false), [avatarURL])
-  const loggedIn = Boolean(getToken())
+  // 登录态可响应：冷启动/令牌失效恢复后，关注、私信、联系方式等立即跟着变
+  const { logged: loggedIn, settling: authSettling } = useLoginState()
 
   useEffect(() => {
     if (loggedIn) {
@@ -262,13 +263,20 @@ export default function CardShow() {
             ) : null}
 
             {!loggedIn ? (
-              <View className="detail-lock">
-                <Text className="detail-lock__title">登录后查看完整资料</Text>
-                <Text className="detail-lock__desc">合作需求、合作供给、优势领域、背景与核心能力仅登录用户可见。</Text>
-                <Button className="btn-primary detail-lock__btn" onClick={() => void Taro.navigateTo({ url: '/pages/auth/enter' })}>
-                  去登录
-                </Button>
-              </View>
+              authSettling ? (
+                <View className="detail-lock">
+                  <Text className="detail-lock__title">正在恢复登录状态…</Text>
+                  <Text className="detail-lock__desc">正在自动登录，稍候即可查看完整资料。</Text>
+                </View>
+              ) : (
+                <View className="detail-lock">
+                  <Text className="detail-lock__title">登录后查看完整资料</Text>
+                  <Text className="detail-lock__desc">合作需求、合作供给、优势领域、背景与核心能力仅登录用户可见。</Text>
+                  <Button className="btn-primary detail-lock__btn" onClick={() => void Taro.navigateTo({ url: '/pages/auth/enter' })}>
+                    去登录
+                  </Button>
+                </View>
+              )
             ) : null}
 
             {card.core_strength ? (

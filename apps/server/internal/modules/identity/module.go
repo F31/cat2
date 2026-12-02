@@ -93,6 +93,8 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/auth/phone/code", Handler: m.handleSMSCode},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/auth/phone", Handler: m.handleSMSLogin},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/auth/refresh", Handler: m.handleRefresh},
+		// 登出幂等：令牌已失效时也返回成功（不套 auth 包装，避免二次登出报 401）
+		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/auth/logout", Handler: m.handleLogout},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/consents", Handler: m.auth(m.handleConsent)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/users/me", Handler: m.auth(m.handleMe)},
 		module.Route{Method: http.MethodPut, Path: "/api/mp/v1/users/me", Handler: m.auth(m.handleUpdateMe)},
@@ -272,12 +274,33 @@ func (m *Module) IssueTokens(ctx context.Context, userID int64, device string) (
 	return m.svc.IssueTokens(ctx, userID, device)
 }
 
-func (m *Module) Authenticate(_ context.Context, accessToken string) (int64, int, error) {
+// Authenticate 校验 Access Token：签名/有效期 + 会话未吊销。
+// 只验签不看 sid 时，被踢下线、登出或改密后的令牌在 2 小时有效期内仍然可用。
+func (m *Module) Authenticate(ctx context.Context, accessToken string) (int64, int, error) {
 	claims, err := m.token.Verify(accessToken)
 	if err != nil {
 		return 0, 0, err
 	}
+	if claims.Sid > 0 {
+		alive, err := m.store.SessionAlive(ctx, claims.Sid)
+		if err != nil {
+			return 0, 0, err
+		}
+		if !alive {
+			return 0, 0, domain.ErrSessionRevoked
+		}
+	}
 	return claims.Sub, claims.AuthzVer, nil
+}
+
+// Logout 登出当前会话（按 Access Token 的 sid 吊销，幂等）。
+func (m *Module) Logout(ctx context.Context, accessToken string) error {
+	return m.svc.Logout(ctx, accessToken)
+}
+
+// ForceLogoutAll 吊销账号全部会话并递增 authz_ver，返回吊销的会话数。
+func (m *Module) ForceLogoutAll(ctx context.Context, userID int64) (int64, error) {
+	return m.svc.ForceLogoutAll(ctx, userID)
 }
 
 // SessionOf 活跃会话数。
@@ -533,6 +556,19 @@ func (m *Module) handleRefresh(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	writeData(w, tokens)
+}
+
+// handleLogout 登出：吊销当前会话（按 Access Token 的 sid），幂等。
+func (m *Module) handleLogout(w http.ResponseWriter, req *http.Request) {
+	token := ""
+	if h := req.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		token = strings.TrimPrefix(h, "Bearer ")
+	}
+	if err := m.svc.Logout(req.Context(), token); err != nil {
+		writeErr(w, codeInternal, "登出失败")
+		return
+	}
+	writeData(w, map[string]any{"logout": true})
 }
 
 func (m *Module) handleMe(w http.ResponseWriter, req *http.Request) {

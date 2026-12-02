@@ -59,6 +59,7 @@ type Repo interface {
 	CreateTask(ctx context.Context, q infra.Querier, t infra.Task) error
 	GetTask(ctx context.Context, id int64) (infra.Task, error)
 	ListTasks(ctx context.Context, cubeID, projectID int64) ([]infra.Task, error)
+	OpenTaskCounts(ctx context.Context, cubeIDs []int64) (map[int64]int, error)
 	UpdateTaskStatus(ctx context.Context, q infra.Querier, id int64, status int16, progress int16, rejectReason string) error
 	ReopenTask(ctx context.Context, q infra.Querier, id int64, operatorID int64, logJSON []byte) error
 	CreateReport(ctx context.Context, q infra.Querier, r infra.Report) error

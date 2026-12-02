@@ -191,7 +191,7 @@ func (s *Service) DispatchDueSMS(ctx context.Context) error {
 			continue
 		}
 		code := randomCode()
-		if err := s.repo.RefreshSMSCode(ctx, m.PhoneHMAC, codeHash(m.PhoneHMAC, code), SMSCodeTTL); err != nil {
+		if err := s.repo.RefreshSMSCode(ctx, m.PhoneHMAC, codeHash(m.PhoneHMAC, code), m.Scene, SMSCodeTTL); err != nil {
 			s.markResult(ctx, m.ID, domain.SMSStatusRetrying, "", "refresh_code_failed",
 				time.Now().Add(domain.SMSRetryDelay(m.Attempts)))
 			continue

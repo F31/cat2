@@ -85,10 +85,22 @@ services:
       CATCUBE_OTEL_ENDPOINT: otel-collector:4317
       CATCUBE_OTEL_SERVICE: catcube-api
       CATCUBE_OTEL_SAMPLE_RATIO: ${CATCUBE_OTEL_SAMPLE_RATIO:-1}
+      # 可信反向代理：仅来自该网段的请求才采信 X-Real-IP
+      CATCUBE_TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.16.0.0/12}
+      # 连接池与连接级超时（多副本时注意 MaxConns × 副本数 ≤ PG max_connections）
+      CATCUBE_DB_MAX_CONNS: ${DB_MAX_CONNS:-25}
+      CATCUBE_DB_MIN_CONNS: ${DB_MIN_CONNS:-5}
+      CATCUBE_DB_STATEMENT_TIMEOUT: ${DB_STATEMENT_TIMEOUT:-3s}
+      CATCUBE_DB_IDLE_TX_TIMEOUT: ${DB_IDLE_TX_TIMEOUT:-10s}
+      CATCUBE_DB_LOCK_TIMEOUT: ${DB_LOCK_TIMEOUT:-2s}
+      # Redis 连接池与命令超时
+      CATCUBE_REDIS_POOL_SIZE: ${REDIS_POOL_SIZE:-8}
+      CATCUBE_REDIS_OP_TIMEOUT: ${REDIS_OP_TIMEOUT:-500ms}
     expose:
       - "8080"
     ports:
-      - "${API_PORT:-8080}:8080"
+      # 只绑回环：对外只经 Nginx，避免绕过反代伪造 X-Real-IP / 直读 /metrics
+      - "127.0.0.1:${API_PORT:-8080}:8080"
     deploy:
       replicas: 2
     healthcheck:

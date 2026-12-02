@@ -75,7 +75,14 @@ const cols = `user_id, subject_type_code, COALESCE(org_type_code,''), identity_t
 	contact_phone_enc, visibility_settings, profile_tier, search_doc_version, locked_fields,
 	COALESCE(company,''), COALESCE(job_title,''), COALESCE(association,''), COALESCE(identity_tag,''), version`
 
-func scan(row pgx.Row) (Card, error) {
+// rowScanner 兼容 pgx.Row 与 pgx.Rows（批量读取复用同一列解析）。
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scan(row pgx.Row) (Card, error) { return scanCard(row) }
+
+func scanCard(row rowScanner) (Card, error) {
 	var c Card
 	var industry, need, offer string
 	var qualRaw, visRaw, lockRaw []byte
@@ -109,6 +116,27 @@ func scan(row pgx.Row) (Card, error) {
 // GetByUserID 按账号取名片。
 func (s *Store) GetByUserID(ctx context.Context, userID int64) (Card, error) {
 	return scan(s.pool.QueryRow(ctx, `SELECT `+cols+` FROM prf_card WHERE user_id=$1`, userID))
+}
+
+// GetByUserIDs 批量取名片（BFF 列表补全作者信息，替代逐条 CardOf）。
+func (s *Store) GetByUserIDs(ctx context.Context, userIDs []int64) ([]Card, error) {
+	if len(userIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+cols+` FROM prf_card WHERE user_id = ANY($1)`, userIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Card, 0, len(userIDs))
+	for rows.Next() {
+		c, err := scanCard(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 // CreateDefault 注册时建默认名片（第一层：账号ID + 身份类型 + 默认名称）。

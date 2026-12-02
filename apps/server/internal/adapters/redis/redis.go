@@ -11,30 +11,89 @@ import (
 	"net"
 	"strconv"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"catcube/internal/ports"
 )
 
-// ErrClosed 连接关闭。
+// ErrClosed 连接池已关闭。
 var ErrClosed = errors.New("redis: 连接不可用")
 
-// Client 单连接（互斥复用，出错即重连）的 RESP 客户端。
+// 默认参数：小连接池即可（缓存类命令极轻），单命令超时防止 Redis 抖动时拖住请求。
+const (
+	defaultPoolSize = 8
+	defaultOpTO     = 500 * time.Millisecond
+	defaultDialTO   = 3 * time.Second
+)
+
+// Options 连接池参数（零值使用默认）。
+type Options struct {
+	PoolSize    int           // 并发连接上限
+	OpTimeout   time.Duration // 单次命令默认超时（ctx 有更早 deadline 时以 ctx 为准）
+	DialTimeout time.Duration // 建连超时
+}
+
+// ServerError Redis 返回的错误回复（-ERR ...）。连接本身仍然可用，不应丢弃。
+type ServerError struct{ Msg string }
+
+func (e *ServerError) Error() string { return "redis: " + e.Msg }
+
+// conn 一条连接及其读缓冲。
+type conn struct {
+	net.Conn
+	br *bufio.Reader
+}
+
+// Client 连接池版 RESP 客户端：
+//   - tokens 限制并发连接总数，idle 缓存空闲连接（两者容量相同，release 不会阻塞）；
+//   - 单次命令失败（网络/协议）即丢弃该连接，下次按需重建；
+//   - 服务端错误回复（-ERR）不丢弃连接。
+//
+// 这替代了早期"单连接 + 全局互斥锁"的实现：那种实现下所有缓存命令串行，
+// Redis 抖动时持锁最长 3s，会把整条链路拖慢。
 type Client struct {
 	addr     string
 	password string
 	dialTO   time.Duration
+	opTO     time.Duration
 
-	mu   sync.Mutex
-	conn net.Conn
-	br   *bufio.Reader
+	tokens chan struct{}
+	idle   chan *conn
+	closed atomic.Bool
 }
 
-// New 创建客户端（addr 形如 127.0.0.1:6379）。
+// New 创建默认参数的客户端（addr 形如 127.0.0.1:6379）。
 func New(addr, password string) *Client {
-	return &Client{addr: addr, password: password, dialTO: 3 * time.Second}
+	return NewPool(addr, password, Options{})
 }
+
+// NewPool 创建连接池客户端。
+func NewPool(addr, password string, opt Options) *Client {
+	if opt.PoolSize <= 0 {
+		opt.PoolSize = defaultPoolSize
+	}
+	if opt.OpTimeout <= 0 {
+		opt.OpTimeout = defaultOpTO
+	}
+	if opt.DialTimeout <= 0 {
+		opt.DialTimeout = defaultDialTO
+	}
+	c := &Client{
+		addr: addr, password: password,
+		dialTO: opt.DialTimeout, opTO: opt.OpTimeout,
+		tokens: make(chan struct{}, opt.PoolSize),
+		idle:   make(chan *conn, opt.PoolSize),
+	}
+	// 信号量预填：acquire 先取 token，release 归还，容量即并发连接上限
+	for i := 0; i < opt.PoolSize; i++ {
+		c.tokens <- struct{}{}
+	}
+	return c
+}
+
+// PoolSize 并发连接上限（诊断用）。
+func (c *Client) PoolSize() int { return cap(c.tokens) }
 
 // Ping 连通性探测。
 func (c *Client) Ping(ctx context.Context) error {
@@ -81,7 +140,7 @@ func (c *Client) Incr(ctx context.Context, key string) (int64, error) {
 	return n, nil
 }
 
-// Expire 设置过期（秒）。
+// Expire 设置过期。
 func (c *Client) Expire(ctx context.Context, key string, ttl time.Duration) error {
 	_, err := c.do(ctx, "EXPIRE", key, strconv.FormatInt(int64(ttl.Seconds()), 10))
 	return err
@@ -90,69 +149,110 @@ func (c *Client) Expire(ctx context.Context, key string, ttl time.Duration) erro
 var _ ports.Cache = (*Client)(nil)
 
 func (c *Client) do(ctx context.Context, args ...string) (any, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if err := c.ensure(ctx); err != nil {
-		return nil, err
+	if c.closed.Load() {
+		return nil, ErrClosed
 	}
-	if dl, ok := ctx.Deadline(); ok {
-		_ = c.conn.SetDeadline(dl)
-	} else {
-		_ = c.conn.SetDeadline(time.Now().Add(c.dialTO))
-	}
-	if err := writeCommand(c.conn, args); err != nil {
-		c.reset()
-		return nil, err
-	}
-	v, err := readReply(c.br)
+	cn, err := c.acquire(ctx)
 	if err != nil {
-		c.reset()
 		return nil, err
 	}
+	reusable := false
+	defer func() { c.release(cn, reusable) }()
+
+	c.applyDeadline(ctx, cn)
+	if err := writeCommand(cn, args); err != nil {
+		return nil, err
+	}
+	v, err := readReply(cn.br)
+	if err != nil {
+		var se *ServerError
+		reusable = errors.As(err, &se) // -ERR 只代表命令被拒，连接可继续用
+		return nil, err
+	}
+	reusable = true
 	return v, nil
 }
 
-func (c *Client) ensure(ctx context.Context) error {
-	if c.conn != nil {
-		return nil
+// applyDeadline 设置本次读写超时：ctx deadline 更早时以 ctx 为准，否则用默认操作超时。
+func (c *Client) applyDeadline(ctx context.Context, cn *conn) {
+	dl := time.Now().Add(c.opTO)
+	if d, ok := ctx.Deadline(); ok && d.Before(dl) {
+		dl = d
 	}
-	d := net.Dialer{Timeout: c.dialTO}
-	conn, err := d.DialContext(ctx, "tcp", c.addr)
+	_ = cn.SetDeadline(dl)
+}
+
+// acquire 借一条连接：优先复用空闲连接，否则新建（受 tokens 限流）。
+func (c *Client) acquire(ctx context.Context) (*conn, error) {
+	select {
+	case <-c.tokens:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	select {
+	case cn := <-c.idle:
+		return cn, nil
+	default:
+	}
+	cn, err := c.dial(ctx)
 	if err != nil {
-		return err
+		c.tokens <- struct{}{} // 归还槽位
+		return nil, err
 	}
-	c.conn = conn
-	c.br = bufio.NewReader(conn)
+	return cn, nil
+}
+
+// release 归还连接：可复用的放回空闲队列，否则关闭；槽位始终归还。
+func (c *Client) release(cn *conn, reuse bool) {
+	if reuse && !c.closed.Load() {
+		select {
+		case c.idle <- cn:
+		default:
+			_ = cn.Close() // 空闲队列已满（不应发生）：直接关闭
+		}
+	} else {
+		_ = cn.Close()
+	}
+	c.tokens <- struct{}{}
+}
+
+func (c *Client) dial(ctx context.Context) (*conn, error) {
+	d := net.Dialer{Timeout: c.dialTO}
+	raw, err := d.DialContext(ctx, "tcp", c.addr)
+	if err != nil {
+		return nil, err
+	}
+	cn := &conn{Conn: raw, br: bufio.NewReader(raw)}
 	if c.password != "" {
-		if err := writeCommand(conn, []string{"AUTH", c.password}); err != nil {
-			c.reset()
-			return err
+		c.applyDeadline(ctx, cn)
+		if err := writeCommand(cn, []string{"AUTH", c.password}); err != nil {
+			_ = cn.Close()
+			return nil, err
 		}
-		if _, err := readReply(c.br); err != nil {
-			c.reset()
-			return err
+		if _, err := readReply(cn.br); err != nil {
+			_ = cn.Close()
+			return nil, err
 		}
 	}
-	return nil
+	return cn, nil
 }
 
-func (c *Client) reset() {
-	if c.conn != nil {
-		_ = c.conn.Close()
-	}
-	c.conn, c.br = nil, nil
-}
-
-// Close 关闭连接。
+// Close 关闭全部空闲连接并拒绝后续命令。
 func (c *Client) Close() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.conn == nil {
+	if c.closed.Swap(true) {
 		return nil
 	}
-	err := c.conn.Close()
-	c.reset()
-	return err
+	var firstErr error
+	for {
+		select {
+		case cn := <-c.idle:
+			if err := cn.Close(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		default:
+			return firstErr
+		}
+	}
 }
 
 func writeCommand(w interface{ Write([]byte) (int, error) }, args []string) error {
@@ -178,7 +278,7 @@ func readReply(br *bufio.Reader) (any, error) {
 	case '+':
 		return body, nil
 	case '-':
-		return nil, fmt.Errorf("redis: %s", body)
+		return nil, &ServerError{Msg: body}
 	case ':':
 		n, err := strconv.ParseInt(body, 10, 64)
 		return n, err

@@ -253,6 +253,11 @@ func (s *Service) ListTasks(ctx context.Context, cubeID, projectID int64) ([]con
 	return out, nil
 }
 
+// TaskCounts 批量统计各立方未完成任务数（首页待办聚合，避免逐立方拉全量任务）。
+func (s *Service) TaskCounts(ctx context.Context, cubeIDs []int64) (map[int64]int, error) {
+	return s.repo.OpenTaskCounts(ctx, cubeIDs)
+}
+
 // StartTask 开始任务（负责人）。
 func (s *Service) StartTask(ctx context.Context, taskID, userID int64) error {
 	return s.taskTransition(ctx, taskID, userID, domain.EventStart, domain.TaskDoing, 0)
