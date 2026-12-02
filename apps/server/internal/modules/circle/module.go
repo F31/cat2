@@ -16,6 +16,7 @@ import (
 	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
+	"catcube/internal/kernel/deactguard"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/module"
 	"catcube/internal/kernel/policy"
@@ -299,6 +300,21 @@ func (p reviewProvider) OwnerOf(ctx context.Context, subjectID int64) (int64, er
 	return p.m.svc.DemandOwner(ctx, subjectID)
 }
 func (p reviewProvider) ApplyVerdict(_ context.Context, _ int64, _ bool, _ string) error { return nil }
+
+// CheckDeactivation 实现 deactguard.Guard：仍是进行中圈子的圈主时禁止注销。
+// 只看"进行中"（status=0）：已结束/已解散/已封禁/已归档的圈子不需要圈主继续履行义务，
+// 不该成为注销的阻碍。
+func (m *Module) CheckDeactivation(ctx context.Context, q db.Querier, userID int64) error {
+	var n int
+	if err := q.QueryRow(ctx,
+		`SELECT count(1) FROM cir_circle WHERE owner_user_id=$1 AND status=0`, userID).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return deactguard.Block("您仍是进行中圈子的圈主，请先转让或解散圈子后再注销")
+	}
+	return nil
+}
 
 // Resolve 实现 entityref.Resolver（circle / circle.demand 展示）。
 func (m *Module) Resolve(ctx context.Context, ref entityref.Ref) (entityref.Info, error) {

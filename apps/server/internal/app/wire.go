@@ -385,6 +385,8 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		Encryptor: encryptor, Entities: entityReg, Content: contentMod.Facade(), Cube: cubeMod.Facade(),
 		Audit: auditRec, Coder: miniCoder,
 	})
+	// circle 注册注销守卫：仍是进行中圈子的圈主时不允许注销
+	deactGuards.Register("circle", circleMod)
 	// cube 作为群成员解析器注册给 msg（msg 不认识猫立方）
 	msgMod.SetMemberResolver(cubeMod.SessionMemberResolver())
 	noticeMod := notice.New(notice.Deps{
