@@ -7,7 +7,7 @@ import (
 	"catcube/internal/kernel/db"
 )
 
-// Retention 保留期清理：sys_outbox / sys_event_processed / tlm_event / sys_job_queue
+// Retention 保留期清理：sys_outbox / sys_event_processed / ops_tlm_event / sys_job_queue
 // 都是"只写不删"的运维表，长期增长会拖慢 Claim/Stats 等关键查询并占用磁盘。
 // 按批删除（每批 batch 条、最多 maxRounds 批），避免一次大 DELETE 长时间持锁。
 type Retention struct {
@@ -60,9 +60,9 @@ func (r *Retention) Run(ctx context.Context) (map[string]int64, error) {
 			`DELETE FROM sys_event_processed WHERE (consumer, event_id) IN (
 				SELECT consumer, event_id FROM sys_event_processed WHERE processed_at < $1
 				ORDER BY processed_at LIMIT $2)`},
-		{"tlm_event", r.pol.Telemetry,
-			`DELETE FROM tlm_event WHERE id IN (
-				SELECT id FROM tlm_event WHERE occurred_at < $1 ORDER BY occurred_at LIMIT $2)`},
+		{"ops_tlm_event", r.pol.Telemetry,
+			`DELETE FROM ops_tlm_event WHERE id IN (
+				SELECT id FROM ops_tlm_event WHERE occurred_at < $1 ORDER BY occurred_at LIMIT $2)`},
 		{"sys_job_queue", r.pol.JobQueueDone,
 			`DELETE FROM sys_job_queue WHERE id IN (
 				SELECT id FROM sys_job_queue WHERE status<>0 AND locked_at IS NOT NULL AND locked_at < $1

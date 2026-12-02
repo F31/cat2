@@ -6273,7 +6273,7 @@ func TestIntegrationExportAndTelemetryDashboard(t *testing.T) {
 		t.Fatalf("应接受 2 条（未登记丢弃）: %+v", env)
 	}
 	var props []byte
-	if err := h.app.Pool.QueryRow(ctx, `SELECT props FROM tlm_event WHERE event='contact_initiate' ORDER BY id DESC LIMIT 1`).Scan(&props); err != nil {
+	if err := h.app.Pool.QueryRow(ctx, `SELECT props FROM ops_tlm_event WHERE event='contact_initiate' ORDER BY id DESC LIMIT 1`).Scan(&props); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(props), "13812345678") || strings.Contains(string(props), "hack") {
@@ -6294,7 +6294,7 @@ func TestIntegrationExportAndTelemetryDashboard(t *testing.T) {
 	}
 	var status int16
 	var key, watermark string
-	if err := h.app.Pool.QueryRow(ctx, `SELECT status, COALESCE(object_key,''), COALESCE(watermark,'') FROM sys_export_task WHERE id=$1`, exp.ID).Scan(&status, &key, &watermark); err != nil {
+	if err := h.app.Pool.QueryRow(ctx, `SELECT status, COALESCE(object_key,''), COALESCE(watermark,'') FROM ops_export_task WHERE id=$1`, exp.ID).Scan(&status, &key, &watermark); err != nil {
 		t.Fatal(err)
 	}
 	if status != 2 || key == "" || watermark == "" {

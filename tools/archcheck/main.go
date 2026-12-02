@@ -70,7 +70,6 @@ var tableAllowlist = map[string]string{
 	"trust|internal/infra/store.go|msg_message":     "举报证据需要消息原文（只读）",
 	"trust|internal/infra/violations.go|idn_user":   "违规记录列表需要用户昵称（脱敏）",
 	"verify|internal/infra/store_ext.go|prf_card":   "认证审核需要画像主体类型与名称",
-	"ops|export.go|sys_export_task":                 "导出任务表沿用 sys_ 前缀（历史命名），实际归属 ops；计划迁移为 ops_export_task",
 	"ops|internal/infra/store.go|sys_audit":         "审计归档需要 UPDATE archived_at（内核表，运维职责内）",
 	"ops|internal/infra/store.go|sys_audit_archive": "审计归档写入归档索引表（内核表，运维职责内）",
 }

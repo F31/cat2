@@ -54,7 +54,7 @@ func (m *Module) handleTelemetry(w http.ResponseWriter, req *http.Request) {
 			}
 		}
 		if _, err := m.deps.Pool.Exec(req.Context(), `
-			INSERT INTO tlm_event (user_id, event, props, occurred_at, created_at)
+			INSERT INTO ops_tlm_event (user_id, event, props, occurred_at, created_at)
 			VALUES ($1,$2,$3,$4,now())`, uid, e.Event, mustJSON(props), at); err != nil {
 			obs.Default().Inc("catcube_telemetry_rejected_total")
 			continue
@@ -103,10 +103,10 @@ func (m *Module) handleDashboard(w http.ResponseWriter, req *http.Request) {
 		"realname_users":  q1(`SELECT count(1) FROM idn_user WHERE realname_status=1`),
 		// 内容与发现
 		"contents_published":  q1(`SELECT count(1) FROM cnt_item WHERE status=1`),
-		"search_events_today": q1(`SELECT count(1) FROM tlm_event WHERE event='search' AND occurred_at >= date_trunc('day', now())`),
-		"feed_clicks_today":   q1(`SELECT count(1) FROM tlm_event WHERE event='feed_click' AND occurred_at >= date_trunc('day', now())`),
+		"search_events_today": q1(`SELECT count(1) FROM ops_tlm_event WHERE event='search' AND occurred_at >= date_trunc('day', now())`),
+		"feed_clicks_today":   q1(`SELECT count(1) FROM ops_tlm_event WHERE event='feed_click' AND occurred_at >= date_trunc('day', now())`),
 		// 联系与付费
-		"contacts_today":    q1(`SELECT count(1) FROM tlm_event WHERE event='contact_initiate' AND occurred_at >= date_trunc('day', now())`),
+		"contacts_today":    q1(`SELECT count(1) FROM ops_tlm_event WHERE event='contact_initiate' AND occurred_at >= date_trunc('day', now())`),
 		"members_active":    q1(`SELECT count(1) FROM mbr_member WHERE status=1 AND expires_at > now()`),
 		"orders_paid_today": q1(`SELECT count(1) FROM trd_order WHERE status=1 AND paid_at >= date_trunc('day', now())`),
 		"gmv_fen_today":     q1(`SELECT COALESCE(sum(amount_fen),0) FROM trd_order WHERE status=1 AND paid_at >= date_trunc('day', now())`),
@@ -180,7 +180,7 @@ func (m *Module) handleFunnel(w http.ResponseWriter, req *http.Request) {
 	for i, st := range steps {
 		var n int64
 		if err := m.deps.Pool.QueryRow(req.Context(), `
-			SELECT count(DISTINCT user_id) FROM tlm_event
+			SELECT count(DISTINCT user_id) FROM ops_tlm_event
 			WHERE event=$1 AND occurred_at >= now() - ($2 || ' days')::interval`,
 			st.event, strconv.Itoa(days)).Scan(&n); err != nil {
 			writeErr(w, 9, "服务错误")

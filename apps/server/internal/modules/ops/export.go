@@ -51,7 +51,7 @@ func (m *Module) handleCreateExport(w http.ResponseWriter, req *http.Request) {
 	uid := userIDFrom(req.Context())
 	id := int64(ids.New())
 	if _, err := m.deps.Pool.Exec(req.Context(), `
-		INSERT INTO sys_export_task (id, template, params, requester_id, status, created_at)
+		INSERT INTO ops_export_task (id, template, params, requester_id, status, created_at)
 		VALUES ($1,$2,$3,$4,0,now())`,
 		id, body.Template, fmt.Sprintf(`{"from":%d,"to":%d}`, body.From, body.To), uid); err != nil {
 		writeErr(w, 9, "服务错误")
@@ -82,7 +82,7 @@ func (m *Module) handleListExports(w http.ResponseWriter, req *http.Request) {
 	}
 	rows, err := m.deps.Pool.Query(req.Context(), `
 		SELECT id, template, status, COALESCE(rows,0), COALESCE(err,''), created_at, finished_at, expires_at
-		FROM sys_export_task
+		FROM ops_export_task
 		WHERE ($1 OR requester_id=$2) ORDER BY created_at DESC LIMIT $3`, all, uid, limit)
 	if err != nil {
 		writeErr(w, 9, "服务错误")
@@ -115,7 +115,7 @@ func (m *Module) handleDownloadExport(w http.ResponseWriter, req *http.Request) 
 	var status int16
 	var requester int64
 	if err := m.deps.Pool.QueryRow(req.Context(), `
-		SELECT COALESCE(object_key,''), status, requester_id FROM sys_export_task WHERE id=$1`, id).
+		SELECT COALESCE(object_key,''), status, requester_id FROM ops_export_task WHERE id=$1`, id).
 		Scan(&key, &status, &requester); err != nil {
 		writeErr(w, 4, "导出任务不存在")
 		return
@@ -147,7 +147,7 @@ func (m *Module) handleExportRaw(w http.ResponseWriter, req *http.Request) {
 	var status int16
 	var requester int64
 	if err := m.deps.Pool.QueryRow(req.Context(), `
-		SELECT COALESCE(object_key,''), status, requester_id FROM sys_export_task WHERE id=$1`, id).Scan(&key, &status, &requester); err != nil || status != 2 || key == "" {
+		SELECT COALESCE(object_key,''), status, requester_id FROM ops_export_task WHERE id=$1`, id).Scan(&key, &status, &requester); err != nil || status != 2 || key == "" {
 		writeErr(w, 4, "文件尚未生成")
 		return
 	}
@@ -180,7 +180,7 @@ func writeCSV(cw *csv.Writer, row []string) {
 
 func (m *Module) exportRunner(ctx context.Context) error {
 	rows, err := m.deps.Pool.Query(ctx, `
-		SELECT id, template, params, requester_id FROM sys_export_task
+		SELECT id, template, params, requester_id FROM ops_export_task
 		WHERE status=0 ORDER BY created_at LIMIT 5`)
 	if err != nil {
 		return err
@@ -206,24 +206,24 @@ func (m *Module) exportRunner(ctx context.Context) error {
 	}
 	rows.Close()
 	for _, t := range tasks {
-		if _, err := m.deps.Pool.Exec(ctx, `UPDATE sys_export_task SET status=1 WHERE id=$1`, t.id); err != nil {
+		if _, err := m.deps.Pool.Exec(ctx, `UPDATE ops_export_task SET status=1 WHERE id=$1`, t.id); err != nil {
 			return err
 		}
 		body, n, gerr := m.renderExport(ctx, t.template, t.from, t.to, t.requesterID)
 		if gerr != nil {
-			_, _ = m.deps.Pool.Exec(ctx, `UPDATE sys_export_task SET status=3, err=$2, finished_at=now() WHERE id=$1`, t.id, gerr.Error())
+			_, _ = m.deps.Pool.Exec(ctx, `UPDATE ops_export_task SET status=3, err=$2, finished_at=now() WHERE id=$1`, t.id, gerr.Error())
 			obs.Default().Inc("catcube_export_failed_total")
 			continue
 		}
 		key := fmt.Sprintf("exports/%d.csv", t.id)
 		if err := m.deps.Storage.Put(ctx, "default", key, bytes.NewReader(body)); err != nil {
-			_, _ = m.deps.Pool.Exec(ctx, `UPDATE sys_export_task SET status=3, err=$2, finished_at=now() WHERE id=$1`, t.id, err.Error())
+			_, _ = m.deps.Pool.Exec(ctx, `UPDATE ops_export_task SET status=3, err=$2, finished_at=now() WHERE id=$1`, t.id, err.Error())
 			obs.Default().Inc("catcube_export_failed_total")
 			continue
 		}
 		wm := fmt.Sprintf("catcube export #%d requester=%d %s", t.id, t.requesterID, time.Now().UTC().Format(time.RFC3339))
 		if _, err := m.deps.Pool.Exec(ctx, `
-			UPDATE sys_export_task SET status=2, object_key=$2, rows=$3, watermark=$4,
+			UPDATE ops_export_task SET status=2, object_key=$2, rows=$3, watermark=$4,
 				finished_at=now(), expires_at=now() + interval '7 days' WHERE id=$1`, t.id, key, n, wm); err != nil {
 			return err
 		}

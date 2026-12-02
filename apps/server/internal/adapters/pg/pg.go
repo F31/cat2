@@ -363,7 +363,18 @@ CREATE INDEX IF NOT EXISTS idx_sys_outbox_status ON sys_outbox(status, occurred_
 -- 待投递/待重试集合的部分索引：Claim 只扫描该子集，避免随已投递历史线性变慢
 CREATE INDEX IF NOT EXISTS idx_sys_outbox_pending ON sys_outbox(occurred_at) WHERE status IN (0, 2);
 
-CREATE TABLE IF NOT EXISTS sys_export_task (
+-- 表归位（前缀与归属一致）：旧库把这两张表建在 sys_/tlm_ 前缀下，这里做一次幂等改名。
+-- 先改名再建表：新库直接建 ops_*，旧库改名后由 CREATE TABLE IF NOT EXISTS 跳过。
+DO $$ BEGIN
+	IF to_regclass('public.sys_export_task') IS NOT NULL AND to_regclass('public.ops_export_task') IS NULL THEN
+		ALTER TABLE sys_export_task RENAME TO ops_export_task;
+	END IF;
+	IF to_regclass('public.tlm_event') IS NOT NULL AND to_regclass('public.ops_tlm_event') IS NULL THEN
+		ALTER TABLE tlm_event RENAME TO ops_tlm_event;
+	END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS ops_export_task (
 	id bigint PRIMARY KEY,
 	template varchar(32) NOT NULL,           -- reconciliation/settlements/users/reviews
 	params jsonb NOT NULL DEFAULT '{}'::jsonb,
@@ -377,10 +388,10 @@ CREATE TABLE IF NOT EXISTS sys_export_task (
 	finished_at timestamptz,
 	expires_at timestamptz
 );
-CREATE INDEX IF NOT EXISTS idx_sys_export_status ON sys_export_task(status, created_at);
-CREATE INDEX IF NOT EXISTS idx_sys_export_requester ON sys_export_task(requester_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ops_export_status ON ops_export_task(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_ops_export_requester ON ops_export_task(requester_id, created_at DESC);
 
-CREATE TABLE IF NOT EXISTS tlm_event (
+CREATE TABLE IF NOT EXISTS ops_tlm_event (
 	id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 	user_id bigint,
 	event varchar(64) NOT NULL,              -- 漏斗事件（contracts/telemetry 登记）
@@ -388,7 +399,7 @@ CREATE TABLE IF NOT EXISTS tlm_event (
 	occurred_at timestamptz NOT NULL DEFAULT now(),
 	created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_tlm_event_name ON tlm_event(event, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ops_tlm_event_name ON ops_tlm_event(event, occurred_at DESC);
 
 CREATE TABLE IF NOT EXISTS sys_event_processed (
 	consumer text NOT NULL,
