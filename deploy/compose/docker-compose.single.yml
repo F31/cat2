@@ -26,7 +26,8 @@ services:
       - -c
       - archive_mode=on
       - -c
-      - archive_timeout=60
+      # 15 分钟：实测真实 WAL 仅约 16MB/天，60 秒强制切段会把归档放大 ~200 倍（3.2GB/天）
+      - archive_timeout=900
       - -c
       - archive_command=test ! -f /wal-archive/%f && cp %p /wal-archive/%f
       - -c
