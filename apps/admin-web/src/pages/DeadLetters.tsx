@@ -2,6 +2,7 @@ import { Button, Space, Table, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { adminApi, type DeadLetter } from '../api/admin'
 import { useServerTable } from '../hooks/useServerTable'
+import Can from '../components/Can'
 
 // 死信队列（p1 §6.2）：查看投递失败事件并重放（复位待投递）。
 export default function DeadLetters() {
@@ -27,9 +28,11 @@ export default function DeadLetters() {
     {
       title: '操作',
       render: (_, r) => (
-        <Button size="small" type="primary" onClick={() => void replay(r.event_id)}>
-          重放
-        </Button>
+        <Can perm="ops:job:run">
+          <Button size="small" type="primary" onClick={() => void replay(r.event_id)}>
+            重放
+          </Button>
+        </Can>
       ),
     },
   ]

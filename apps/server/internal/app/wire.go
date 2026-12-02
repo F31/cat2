@@ -731,9 +731,14 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		for _, c := range codes {
 			roles = append(roles, map[string]string{"code": c, "name": names[c]})
 		}
+		// perms 供前端做按钮级权限（超管返回全部权限点）；后端 requirePerm 仍是权威。
+		perms, _ := a.RBAC.Perms(req.Context(), uid)
+		if perms == nil {
+			perms = []string{}
+		}
 		adminJSON(w, 0, "ok", map[string]any{
 			"user_id": strconv.FormatInt(uid, 10), "nickname": brief.Nickname,
-			"super": super, "roles": roles,
+			"super": super, "roles": roles, "perms": perms,
 		})
 	}))
 

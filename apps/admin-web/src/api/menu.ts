@@ -21,9 +21,13 @@ export const menuApi = {
     )
   },
   me() {
-    return call<{ user_id: string; nickname: string; super: boolean; roles: Array<{ code: string; name: string }> }>(
-      'GET',
-      '/admin/v1/me',
-    )
+    // perms：当前账号的权限点（超管为全部），供按钮级权限判定
+    return call<{
+      user_id: string
+      nickname: string
+      super: boolean
+      roles: Array<{ code: string; name: string }>
+      perms: string[]
+    }>('GET', '/admin/v1/me')
   },
 }

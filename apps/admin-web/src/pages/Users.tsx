@@ -4,6 +4,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { useNavigate } from 'react-router-dom'
 import { adminApi, type AdminCard, type DictOption } from '../api/admin'
 import { useServerTable } from '../hooks/useServerTable'
+import Can from '../components/Can'
 import { buildDictTree, dictLabelMap, labelsOf, type TreeNode } from '../utils/dictTree'
 
 const STATUS: Record<number, { text: string; color: string }> = {
@@ -305,32 +306,37 @@ export default function Users() {
           <Button size="small" onClick={() => void openRoles(r)}>
             角色
           </Button>
-          <Button
-            size="small"
-            onClick={() => {
-              setRestrictTarget(r)
-              setReason('')
-              setDays(7)
-            }}
-          >
-            限制
-          </Button>
-          {r.status === 2 ? (
-            <Button size="small" onClick={() => void unban(r)}>
-              解封
-            </Button>
-          ) : (
+          {/* 限制/封禁/解封：仅具备 governance:user:restrict 的账号可见 */}
+          <Can perm="governance:user:restrict">
             <Button
               size="small"
-              danger
               onClick={() => {
-                setBanTarget(r)
+                setRestrictTarget(r)
                 setReason('')
+                setDays(7)
               }}
             >
-              封禁
+              限制
             </Button>
-          )}
+          </Can>
+          <Can perm="governance:user:restrict">
+            {r.status === 2 ? (
+              <Button size="small" onClick={() => void unban(r)}>
+                解封
+              </Button>
+            ) : (
+              <Button
+                size="small"
+                danger
+                onClick={() => {
+                  setBanTarget(r)
+                  setReason('')
+                }}
+              >
+                封禁
+              </Button>
+            )}
+          </Can>
         </Space>
       ),
     },

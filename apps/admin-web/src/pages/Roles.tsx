@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Button, Checkbox, Form, Input, Modal, Space, Switch, Table, Tag, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { adminApi } from '../api/admin'
+import Can from '../components/Can'
 
 interface RoleRow {
   code: string
@@ -132,15 +133,22 @@ export default function Roles() {
       title: '操作',
       render: (_, r) => (
         <Space>
-          <Button size="small" disabled={r.protected} onClick={() => void openPerms(r)}>
-            配置权限
-          </Button>
-          <Button size="small" disabled={r.protected} onClick={() => openScope(r)}>
-            数据范围
-          </Button>
-          <Button size="small" danger disabled={r.protected || r.builtin} onClick={() => void removeRole(r)}>
-            删除
-          </Button>
+          {/* 角色/权限点维护：仅 ops:rbac:manage 可见 */}
+          <Can perm="ops:rbac:manage">
+            <Button size="small" disabled={r.protected} onClick={() => void openPerms(r)}>
+              配置权限
+            </Button>
+          </Can>
+          <Can perm="ops:rbac:manage">
+            <Button size="small" disabled={r.protected} onClick={() => openScope(r)}>
+              数据范围
+            </Button>
+          </Can>
+          <Can perm="ops:rbac:manage">
+            <Button size="small" danger disabled={r.protected || r.builtin} onClick={() => void removeRole(r)}>
+              删除
+            </Button>
+          </Can>
         </Space>
       ),
     },
@@ -150,9 +158,11 @@ export default function Roles() {
     <>
       <Space style={{ marginBottom: 16 }}>
         <Button onClick={() => void load()}>刷新</Button>
-        <Button type="primary" onClick={() => setCreating(true)}>
-          新建角色
-        </Button>
+        <Can perm="ops:rbac:manage">
+          <Button type="primary" onClick={() => setCreating(true)}>
+            新建角色
+          </Button>
+        </Can>
         <span style={{ color: '#888' }}>用户与后台角色在「用户管理 → 角色」中关联；超管由运维 grant-admin 授予。</span>
       </Space>
       <Table rowKey="code" loading={loading} columns={columns} dataSource={roles} size="small" />

@@ -5,6 +5,7 @@ import { adminApi, type AdminOrder } from '../api/admin'
 import DataTable from '../components/DataTable'
 import { useServerTable } from '../hooks/useServerTable'
 import { useOwnerBriefs } from '../hooks/useOwnerBriefs'
+import Can from '../components/Can'
 import { fenToYuan } from '@catcube/utils'
 
 const STATUS: Record<number, { text: string; color: string }> = {
@@ -119,12 +120,16 @@ export default function Orders() {
       title: '操作',
       render: (_, r) => (
         <Space>
-          <Button size="small" danger disabled={r.status !== 1} onClick={() => openRefund(r)}>
-            退款
-          </Button>
-          <Button size="small" disabled={r.status !== 1} onClick={() => void retry(r)}>
-            履约补偿
-          </Button>
+          <Can perm="trade:refund:approve">
+            <Button size="small" danger disabled={r.status !== 1} onClick={() => openRefund(r)}>
+              退款
+            </Button>
+          </Can>
+          <Can perm="trade:refund:approve">
+            <Button size="small" disabled={r.status !== 1} onClick={() => void retry(r)}>
+              履约补偿
+            </Button>
+          </Can>
         </Space>
       ),
     },
