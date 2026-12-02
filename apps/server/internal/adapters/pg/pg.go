@@ -485,12 +485,18 @@ CREATE TABLE IF NOT EXISTS sys_audit_archive (
 );
 
 CREATE TABLE IF NOT EXISTS sys_idempotency (
-	key text PRIMARY KEY,
+	scope text NOT NULL DEFAULT '',
+	key text NOT NULL,
 	status smallint NOT NULL DEFAULT 0, -- 0处理中 1已完成
 	resp_status int,
 	resp_body bytea,
-	created_at timestamptz NOT NULL DEFAULT now()
+	created_at timestamptz NOT NULL DEFAULT now(),
+	PRIMARY KEY (scope, key)
 );
+-- 旧库升级：补 scope 列、去掉 key 单列主键、改为 (scope,key) 唯一（保留已有数据）。
+ALTER TABLE sys_idempotency ADD COLUMN IF NOT EXISTS scope text NOT NULL DEFAULT '';
+ALTER TABLE sys_idempotency DROP CONSTRAINT IF EXISTS sys_idempotency_pkey;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sys_idempotency_scope_key ON sys_idempotency(scope, key);
 
 CREATE TABLE IF NOT EXISTS sys_feature_flag (
 	key text PRIMARY KEY,

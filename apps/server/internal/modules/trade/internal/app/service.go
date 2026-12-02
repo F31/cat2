@@ -25,7 +25,7 @@ import (
 type Repo interface {
 	InsertOrderIdem(ctx context.Context, tx db.Tx, o infra.Order, idem string) error
 	GetOrder(ctx context.Context, id int64) (infra.Order, error)
-	GetOrderByIdem(ctx context.Context, idem string) (infra.Order, error)
+	GetOrderByIdem(ctx context.Context, buyerID int64, idem string) (infra.Order, error)
 	AdminListOrders(ctx context.Context, status int16, limit, offset int, regions []string, subtree bool) ([]infra.Order, int, error)
 	ListExpired(ctx context.Context, limit int) ([]int64, error)
 	CloseOrder(ctx context.Context, id int64) error
@@ -99,7 +99,7 @@ func (s *Service) CreateOrder(ctx context.Context, buyerID int64, in contract.Cr
 		return contract.Order{}, err
 	}
 	if idemKey != "" {
-		if o, err := s.repo.GetOrderByIdem(ctx, idemKey); err == nil {
+		if o, err := s.repo.GetOrderByIdem(ctx, buyerID, idemKey); err == nil {
 			return toOrder(o), nil
 		} else if !errors.Is(err, infra.ErrNotFound) {
 			return contract.Order{}, err
@@ -121,7 +121,7 @@ func (s *Service) CreateOrder(ctx context.Context, buyerID int64, in contract.Cr
 		return s.emit(ctx, tx, contract.EventOrderCreated, o)
 	}); err != nil {
 		if idemKey != "" {
-			if existing, e := s.repo.GetOrderByIdem(ctx, idemKey); e == nil {
+			if existing, e := s.repo.GetOrderByIdem(ctx, buyerID, idemKey); e == nil {
 				return toOrder(existing), nil
 			}
 		}

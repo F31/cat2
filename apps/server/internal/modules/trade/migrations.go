@@ -20,7 +20,10 @@ CREATE TABLE IF NOT EXISTS trd_order (
 	created_at timestamptz NOT NULL DEFAULT now(),
 	updated_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uq_trd_order_idem ON trd_order(idempotency_key) WHERE idempotency_key IS NOT NULL;
+-- 幂等键按买家隔离：删掉旧的全局唯一索引，改 (buyer_id, idempotency_key) 复合唯一索引。
+-- 否则 B 复用 A 用过的幂等键会命中 A 的订单（跨用户回放）。
+DROP INDEX IF EXISTS uq_trd_order_idem;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_trd_order_idem ON trd_order(buyer_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_trd_order_buyer ON trd_order(buyer_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_trd_order_expire ON trd_order(status, pay_expire_at);
 ALTER TABLE trd_order ADD COLUMN IF NOT EXISTS deleted_at timestamptz;

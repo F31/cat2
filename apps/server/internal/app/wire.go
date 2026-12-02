@@ -610,7 +610,6 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 			visible = all
 		} else {
 			perms, _ := a.RBAC.Perms(req.Context(), uid)
-			mods := rbac.VisibleModules(perms)
 			permSet := map[string]bool{}
 			for _, p := range perms {
 				permSet[p] = true
@@ -622,8 +621,9 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 				if it.RequiredPerm != "" && !permSet[it.RequiredPerm] {
 					continue
 				}
-				// 分类节点（/m/ 占位路径）不按模块过滤，由子节点决定是否展示
-				if !strings.HasPrefix(it.Path, "/m/") && !mods[it.Module] {
+				// 分类节点（/m/ 占位路径）不按模块过滤，由子节点决定是否展示；
+				// 其余节点按"模块 → 权限前缀"映射判定（不能用"权限前缀 == 模块名"）。
+				if !strings.HasPrefix(it.Path, "/m/") && !rbac.ModuleVisible(it.Module, permSet) {
 					continue
 				}
 				visible = append(visible, it)

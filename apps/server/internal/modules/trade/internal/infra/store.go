@@ -108,7 +108,13 @@ func (s *Store) GetOrder(ctx context.Context, id int64) (Order, error) {
 	return scanOrder(s.pool.QueryRow(ctx, `SELECT `+orderCols+` FROM trd_order WHERE id=$1`, id))
 }
 
-// GetOrderByIdem 按幂等键。
+// GetOrderByIdem 按幂等键取订单。
+// 幂等键必须与买家绑定：只按 key 查会让 B 用 A 用过的 key 直接拿到 A 的订单（跨用户回放）。
+func (s *Store) GetOrderByIdem(ctx context.Context, buyerID int64, idem string) (Order, error) {
+	return scanOrder(s.pool.QueryRow(ctx,
+		`SELECT `+orderCols+` FROM trd_order WHERE buyer_id=$1 AND idempotency_key=$2`, buyerID, idem))
+}
+
 // AdminListOrders 后台订单列表（status<0 表示全部）。
 func (s *Store) AdminListOrders(ctx context.Context, status int16, limit, offset int, regions []string, subtree bool) ([]Order, int, error) {
 	var total int
@@ -142,10 +148,6 @@ func (s *Store) AdminListOrders(ctx context.Context, status int16, limit, offset
 		out = append(out, o)
 	}
 	return out, total, rows.Err()
-}
-
-func (s *Store) GetOrderByIdem(ctx context.Context, idem string) (Order, error) {
-	return scanOrder(s.pool.QueryRow(ctx, `SELECT `+orderCols+` FROM trd_order WHERE idempotency_key=$1`, idem))
 }
 
 // ListExpired 待支付且已超时的订单 id。

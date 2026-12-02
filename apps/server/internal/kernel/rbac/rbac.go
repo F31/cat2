@@ -671,12 +671,60 @@ func (s *Store) countRBACHolders(ctx context.Context, excluding int64) (int, err
 	return n + supers, nil
 }
 
-// VisibleModules 可见模块集合（超管=全部；否则按权限名前缀的模块）。
+// modulePermPrefixes 模块 → 能让该模块菜单可见的权限前缀。
+//
+// 权限是按"管理面"命名的，不等于模块名：例如用户/组织治理落在 governance:*，
+// 内容审核落在 content:*，认证落在 verify:*。用"权限前缀 == 模块名"推导可见性，
+// 会让只持有 governance:*/verify:* 的非超管丢失用户、组织、认证等菜单（L-2）。
+var modulePermPrefixes = map[string][]string{
+	"content":    {"content"},
+	"trust":      {"content", "trust", "governance"},
+	"verify":     {"verify", "governance", "content"},
+	"identity":   {"identity", "governance", "ops"},
+	"profile":    {"profile", "governance"},
+	"trade":      {"trade", "membership"},
+	"membership": {"membership", "trade"},
+	"cube":       {"cube"},
+	"circle":     {"circle"},
+	"channel":    {"channel", "ops"},
+	"ops":        {"ops", "governance", "channel", "notice"},
+	"notice":     {"notice", "ops"},
+	"ai":         {"ai", "ops"},
+	"dict":       {"content", "ops"},
+	"discovery":  {"discovery", "content"},
+}
+
+// ModuleVisible 该主体是否能看到某模块的菜单（持有任一相关权限即可）。
+// 未登记的模块退化为"同名权限前缀"，保持向后兼容。
+func ModuleVisible(module string, permSet map[string]bool) bool {
+	prefixes, ok := modulePermPrefixes[module]
+	if !ok {
+		prefixes = []string{module}
+	}
+	for _, pre := range prefixes {
+		if permSet[pre] {
+			return true
+		}
+		for p := range permSet {
+			if strings.HasPrefix(p, pre+":") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// VisibleModules 可见模块集合（超管=全部；否则按 modulePermPrefixes 推导）。
+// Deprecated: 菜单可见性请用 ModuleVisible（按菜单项判定，支持模块名与权限前缀不一致的情况）。
 func VisibleModules(perms []string) map[string]bool {
-	mods := map[string]bool{}
+	permSet := make(map[string]bool, len(perms))
 	for _, p := range perms {
-		if i := strings.Index(p, ":"); i > 0 {
-			mods[p[:i]] = true
+		permSet[p] = true
+	}
+	mods := map[string]bool{}
+	for m := range modulePermPrefixes {
+		if ModuleVisible(m, permSet) {
+			mods[m] = true
 		}
 	}
 	return mods

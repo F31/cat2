@@ -11,18 +11,25 @@ import (
 
 const HeaderKey = "Idempotency-Key"
 
-// Store 幂等记录存储（key → 已完成的响应）。
+// Store 幂等记录存储（scope + key → 已完成的响应）。
+//
+// scope 把幂等键隔离到调用主体（通常是 "user:<id>"）：只用 key 做全局主键时，
+// B 复用 A 用过的 key 会直接拿到 A 的响应（跨用户回放/信息泄露）。
 type Store interface {
 	// Begin 占位：返回 false 表示已在处理/已处理。
-	Begin(ctx context.Context, key string) (bool, error)
+	Begin(ctx context.Context, scope, key string) (bool, error)
 	// Complete 记录完成响应。
-	Complete(ctx context.Context, key string, status int, body []byte) error
+	Complete(ctx context.Context, scope, key string, status int, body []byte) error
 	// Get 已完成响应。
-	Get(ctx context.Context, key string) (status int, body []byte, ok bool, err error)
+	Get(ctx context.Context, scope, key string) (status int, body []byte, ok bool, err error)
 }
 
 // Middleware 强制创建/支付类接口携带幂等键并去重。
-func Middleware(store Store) func(http.HandlerFunc) http.HandlerFunc {
+// scope 由装配方提供（从已认证身份推导）；返回空串表示退化为全局作用域（不建议）。
+func Middleware(store Store, scope func(*http.Request) string) func(http.HandlerFunc) http.HandlerFunc {
+	if scope == nil {
+		scope = func(*http.Request) string { return "" }
+	}
 	return func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			key := r.Header.Get(HeaderKey)
@@ -30,13 +37,14 @@ func Middleware(store Store) func(http.HandlerFunc) http.HandlerFunc {
 				writeErr(w, errs.BadRequest("000100", "缺少 Idempotency-Key"))
 				return
 			}
-			if status, body, ok, err := store.Get(r.Context(), key); err == nil && ok {
+			sc := scope(r)
+			if status, body, ok, err := store.Get(r.Context(), sc, key); err == nil && ok {
 				w.Header().Set("X-Idempotent-Replay", "true")
 				w.WriteHeader(status)
 				_, _ = w.Write(body)
 				return
 			}
-			first, err := store.Begin(r.Context(), key)
+			first, err := store.Begin(r.Context(), sc, key)
 			if err != nil {
 				writeErr(w, errs.Internal("幂等存储错误"))
 				return
@@ -47,7 +55,7 @@ func Middleware(store Store) func(http.HandlerFunc) http.HandlerFunc {
 			}
 			rw := &captureWriter{ResponseWriter: w, status: 200}
 			next(rw, r)
-			_ = store.Complete(r.Context(), key, rw.status, rw.body)
+			_ = store.Complete(r.Context(), sc, key, rw.status, rw.body)
 		}
 	}
 }
