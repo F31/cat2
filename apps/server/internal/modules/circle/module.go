@@ -2,6 +2,7 @@
 package circle
 
 import (
+	"catcube/internal/kernel/authctx"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -12,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"catcube/internal/kernel/adminauth"
 	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
 	"catcube/internal/kernel/db"
@@ -1006,7 +1006,7 @@ func (m *Module) handleToCube(w http.ResponseWriter, req *http.Request) {
 // ---- 辅助 ----
 
 func (m *Module) optionalUserID(req *http.Request) int64 {
-	token := bearer(req)
+	token := authctx.Bearer(req)
 	if token == "" {
 		return 0
 	}
@@ -1023,7 +1023,7 @@ func (m *Module) optionalUserID(req *http.Request) int64 {
 
 func (m *Module) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		token := bearer(req)
+		token := authctx.Bearer(req)
 		if token == "" {
 			writeErr(w, codeUnauthorized, "未登录")
 			return
@@ -1038,32 +1038,11 @@ func (m *Module) auth(next http.HandlerFunc) http.HandlerFunc {
 			writeErr(w, codeUnauthorized, "登录已失效")
 			return
 		}
-		next(w, req.WithContext(context.WithValue(req.Context(), ctxUserID{}, uid)))
+		next(w, req.WithContext(authctx.WithUserID(req.Context(), uid)))
 	}
 }
 
-type ctxUserID struct{}
-
-func userIDFrom(ctx context.Context) int64 {
-	if v, ok := ctx.Value(ctxUserID{}).(int64); ok {
-		return v
-	}
-	if v, ok := adminauth.UserIDFrom(ctx); ok {
-		return v
-	}
-	return 0
-}
-
-func bearer(req *http.Request) string {
-	// 后台经 Nginx Basic Auth 时 Authorization 被占用，令牌可由 X-Admin-Token 传入
-	if t := strings.TrimSpace(req.Header.Get("X-Admin-Token")); t != "" {
-		return t
-	}
-	if h := req.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-		return strings.TrimPrefix(h, "Bearer ")
-	}
-	return ""
-}
+func userIDFrom(ctx context.Context) int64 { return authctx.UserID(ctx) }
 
 func pathID(req *http.Request, name string) int64 {
 	id, _ := strconv.ParseInt(req.PathValue(name), 10, 64)

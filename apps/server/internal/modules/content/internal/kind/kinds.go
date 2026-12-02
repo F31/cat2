@@ -30,7 +30,9 @@ func (projectKind) Fields() []FieldDef {
 		{Key: "contact_phone", Type: TypePhone, Member: true},
 	}
 }
-func (projectKind) CardFields() []string { return []string{"project_type", "cooperation_mode", "budget_text"} }
+func (projectKind) CardFields() []string {
+	return []string{"project_type", "cooperation_mode", "budget_text"}
+}
 func (projectKind) DetailFields() []string {
 	return []string{"project_type", "cooperation_mode", "budget_text", "demander", "undertaker", "cooperation_demand",
 		"core_strength", "key_points", "intro", "target_customers", "target_channels"}
@@ -74,7 +76,9 @@ func (productKind) Fields() []FieldDef {
 		{Key: "warehouse_status", Type: TypeInt},
 	}
 }
-func (productKind) CardFields() []string { return []string{"category", "carousel_file_ids", "warehouse_status"} }
+func (productKind) CardFields() []string {
+	return []string{"category", "carousel_file_ids", "warehouse_status"}
+}
 func (productKind) DetailFields() []string {
 	return []string{"category", "brand", "spec", "unit_price_text", "supply_cycle", "application_scenario",
 		"agency_policy", "core_strength", "key_points", "intro", "target_customers", "target_channels"}
@@ -152,7 +156,9 @@ func (eventKind) Fields() []FieldDef {
 		{Key: "intro", Type: TypeText, MaxLen: 2000},
 	}
 }
-func (eventKind) CardFields() []string { return []string{"event_type", "start_at", "location", "participant_count"} }
+func (eventKind) CardFields() []string {
+	return []string{"event_type", "start_at", "location", "participant_count"}
+}
 func (eventKind) DetailFields() []string {
 	return []string{"event_type", "host", "ticketing_plan", "intro", "signup_method", "participant_limit", "participant_count"}
 }

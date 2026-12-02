@@ -2,6 +2,7 @@
 package msg
 
 import (
+	"catcube/internal/kernel/authctx"
 	"context"
 	"encoding/json"
 	"errors"
@@ -294,7 +295,7 @@ func (m *Module) handleMarkRead(w http.ResponseWriter, req *http.Request) {
 
 func (m *Module) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		token := bearer(req)
+		token := authctx.Bearer(req)
 		if token == "" {
 			writeErr(w, codeUnauthorized, "未登录")
 			return
@@ -309,29 +310,11 @@ func (m *Module) auth(next http.HandlerFunc) http.HandlerFunc {
 			writeErr(w, codeUnauthorized, "登录已失效")
 			return
 		}
-		next(w, req.WithContext(context.WithValue(req.Context(), ctxUserID{}, uid)))
+		next(w, req.WithContext(authctx.WithUserID(req.Context(), uid)))
 	}
 }
 
-type ctxUserID struct{}
-
-func userIDFrom(ctx context.Context) int64 {
-	if v, ok := ctx.Value(ctxUserID{}).(int64); ok {
-		return v
-	}
-	return 0
-}
-
-func bearer(req *http.Request) string {
-	// 后台经 Nginx Basic Auth 时 Authorization 被占用，令牌可由 X-Admin-Token 传入
-	if t := strings.TrimSpace(req.Header.Get("X-Admin-Token")); t != "" {
-		return t
-	}
-	if h := req.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-		return strings.TrimPrefix(h, "Bearer ")
-	}
-	return ""
-}
+func userIDFrom(ctx context.Context) int64 { return authctx.UserID(ctx) }
 
 // auditDenied 记录权限拒绝审计（非会话成员拉取/发送），安全审计最有价值的部分。
 func (m *Module) auditDenied(req *http.Request, action string, sessionID, userID int64) {

@@ -3,6 +3,7 @@
 package identity
 
 import (
+	"catcube/internal/kernel/authctx"
 	"context"
 	"encoding/json"
 	"errors"
@@ -676,7 +677,7 @@ func (m *Module) auditLoginDenied(req *http.Request, cause error) {
 // auth 鉴权中间件：Bearer → 验签 → 比对 authz_ver（消除陈旧窗口）→ 账号状态。
 func (m *Module) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		token := bearer(req)
+		token := authctx.Bearer(req)
 		if token == "" {
 			writeErr(w, codeUnauthorized, "未登录")
 			return
@@ -703,32 +704,11 @@ func (m *Module) auth(next http.HandlerFunc) http.HandlerFunc {
 			}
 			return
 		}
-		next(w, req.WithContext(context.WithValue(req.Context(), ctxUserID{}, uid)))
+		next(w, req.WithContext(authctx.WithUserID(req.Context(), uid)))
 	}
 }
 
-type ctxUserID struct{}
-
-func userIDFrom(ctx context.Context) int64 {
-	if v, ok := ctx.Value(ctxUserID{}).(int64); ok {
-		return v
-	}
-	if v, ok := adminauth.UserIDFrom(ctx); ok {
-		return v
-	}
-	return 0
-}
-
-func bearer(req *http.Request) string {
-	if t := strings.TrimSpace(req.Header.Get("X-Admin-Token")); t != "" {
-		return t
-	}
-	h := req.Header.Get("Authorization")
-	if strings.HasPrefix(h, "Bearer ") {
-		return strings.TrimPrefix(h, "Bearer ")
-	}
-	return ""
-}
+func userIDFrom(ctx context.Context) int64 { return authctx.UserID(ctx) }
 
 func clientIP(req *http.Request) string {
 	return netutil.ClientIP(req)

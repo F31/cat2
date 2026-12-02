@@ -3,6 +3,7 @@
 package bff
 
 import (
+	"catcube/internal/kernel/authctx"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -1034,13 +1035,13 @@ func (a *Aggregator) adminAuthPerm(perm string, next http.HandlerFunc) http.Hand
 	}
 	return g.WrapAdmin(func(w http.ResponseWriter, req *http.Request) {
 		uid, _ := adminauth.UserIDFrom(req.Context())
-		inner(w, req.WithContext(context.WithValue(req.Context(), ctxUserID{}, uid)))
+		inner(w, req.WithContext(authctx.WithUserID(req.Context(), uid)))
 	})
 }
 
 func (a *Aggregator) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		token := bearer(req)
+		token := authctx.Bearer(req)
 		if token == "" {
 			writeErr(w, 2, "未登录")
 			return
@@ -1055,7 +1056,7 @@ func (a *Aggregator) auth(next http.HandlerFunc) http.HandlerFunc {
 			writeErr(w, 2, "登录已失效")
 			return
 		}
-		next(w, req.WithContext(context.WithValue(req.Context(), ctxUserID{}, uid)))
+		next(w, req.WithContext(authctx.WithUserID(req.Context(), uid)))
 	}
 }
 
@@ -1063,9 +1064,9 @@ func (a *Aggregator) auth(next http.HandlerFunc) http.HandlerFunc {
 func (a *Aggregator) optionalAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		guest := func() {
-			next(w, req.WithContext(context.WithValue(req.Context(), ctxUserID{}, int64(0))))
+			next(w, req.WithContext(authctx.WithUserID(req.Context(), 0)))
 		}
-		token := bearer(req)
+		token := authctx.Bearer(req)
 		if token == "" {
 			guest()
 			return
@@ -1080,28 +1081,11 @@ func (a *Aggregator) optionalAuth(next http.HandlerFunc) http.HandlerFunc {
 			guest()
 			return
 		}
-		next(w, req.WithContext(context.WithValue(req.Context(), ctxUserID{}, uid)))
+		next(w, req.WithContext(authctx.WithUserID(req.Context(), uid)))
 	}
 }
 
-type ctxUserID struct{}
-
-func userIDFrom(ctx context.Context) int64 {
-	if v, ok := ctx.Value(ctxUserID{}).(int64); ok {
-		return v
-	}
-	return 0
-}
-
-func bearer(req *http.Request) string {
-	if t := strings.TrimSpace(req.Header.Get("X-Admin-Token")); t != "" {
-		return t
-	}
-	if h := req.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-		return strings.TrimPrefix(h, "Bearer ")
-	}
-	return ""
-}
+func userIDFrom(ctx context.Context) int64 { return authctx.UserID(ctx) }
 
 func splitRef(ref string) (string, int64, bool) {
 	i := strings.LastIndex(ref, ":")
