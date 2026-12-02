@@ -421,11 +421,25 @@ func (m *Module) ProcessDueDeactivations(ctx context.Context) error {
 }
 
 // Deactivate 注销：匿名化本模块数据并发布事件（其他模块订阅后各自处理）。
+// 走守卫检查——用户自助注销与冷静期到期执行都应尊重"有资产未处置"。
 func (m *Module) Deactivate(ctx context.Context, userID int64) error {
+	return m.deactivate(ctx, userID, true)
+}
+
+// ForceDeactivate 运营强制注销：跳过守卫。
+// 场景：违规账号即使仍持有立方/圈子/在途资金，也必须能被平台处理，
+// 否则守卫会变成"作恶者的护身符"。调用方须为后台管理员并留审计。
+func (m *Module) ForceDeactivate(ctx context.Context, userID int64) error {
+	return m.deactivate(ctx, userID, false)
+}
+
+func (m *Module) deactivate(ctx context.Context, userID int64, checkGuards bool) error {
 	return m.deps.Pool.InTx(ctx, func(tx db.Tx) error {
 		// 注销前置守卫（各业务模块注册）：有资产未处置时拒绝，identity 不认识对方表。
-		if err := m.deps.Guards.Check(ctx, tx, userID); err != nil {
-			return err
+		if checkGuards {
+			if err := m.deps.Guards.Check(ctx, tx, userID); err != nil {
+				return err
+			}
 		}
 		if err := m.store.LogDeactivation(ctx, tx, userID, "用户主动注销"); err != nil {
 			return err
@@ -1074,15 +1088,13 @@ func (m *Module) handleAdminDeleteUser(w http.ResponseWriter, req *http.Request)
 		writeErr(w, codeParamInvalid, "参数错误")
 		return
 	}
-	if err := m.Deactivate(req.Context(), id); err != nil {
-		if deactguard.IsBlocked(err) {
-			writeErr(w, codeForbidden, deactguard.ReasonOf(err))
-			return
-		}
+	// 运营强制注销：跳过业务守卫（否则持有立方/圈子的违规账号无法被平台处理），
+	// 但审计里明确记录 forced=true，便于事后追溯。
+	if err := m.ForceDeactivate(req.Context(), id); err != nil {
 		writeErr(w, codeInternal, "服务错误")
 		return
 	}
-	m.auditUserEdit(req, "identity:user:delete", id, map[string]any{"status": "deactivated"}, nil)
+	m.auditUserEdit(req, "identity:user:delete", id, map[string]any{"status": "deactivated", "forced": true}, nil)
 	writeData(w, map[string]any{"deleted": true})
 }
 
