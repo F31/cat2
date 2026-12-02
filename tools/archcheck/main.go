@@ -52,7 +52,6 @@ var tableAllowlist = map[string]string{
 	"identity|internal/infra/store.go|cub_cube":     "注销/封禁时统计用户立方；待 cube contract 提供 CountByOwner 后移除",
 	"identity|module.go|cub_cube":                   "同上（模块装配处的注销前置检查）",
 	"trade|internal/infra/store.go|idn_user":        "订单列表需要下单人昵称/手机号（脱敏展示）；待 identity contract 提供 Brief 后移除",
-	"trust|internal/infra/violations.go|idn_user":   "违规记录列表需要用户昵称（脱敏）",
 	"verify|internal/infra/store_ext.go|prf_card":   "认证审核需要画像主体类型与名称",
 	"ops|internal/infra/store.go|sys_audit":         "审计归档需要 UPDATE archived_at（内核表，运维职责内）",
 	"ops|internal/infra/store.go|sys_audit_archive": "审计归档写入归档索引表（内核表，运维职责内）",

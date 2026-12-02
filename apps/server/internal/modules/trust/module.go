@@ -448,7 +448,34 @@ func (m *Module) handleAdminViolations(w http.ResponseWriter, req *http.Request)
 		writeErr(w, codeInternal, "服务错误")
 		return
 	}
+	m.fillViolationNicknames(req.Context(), violations, restrictions)
 	writeData(w, map[string]any{"violations": violations, "restrictions": restrictions})
+}
+
+// fillViolationNicknames 用 entityref 批量补用户昵称（identity 注册 account.user，trust 不再直查用户表）。
+func (m *Module) fillViolationNicknames(ctx context.Context, violations []infra.ViolationRow, restrictions []infra.RestrictionRow) {
+	if m.deps.Entities == nil {
+		return
+	}
+	cache := map[int64]string{}
+	name := func(uid int64) string {
+		if v, ok := cache[uid]; ok {
+			return v
+		}
+		info, err := m.deps.Entities.Resolve(ctx, entityref.Ref{Type: "account.user", ID: uid})
+		if err != nil {
+			cache[uid] = ""
+		} else {
+			cache[uid] = info.Title
+		}
+		return cache[uid]
+	}
+	for i := range violations {
+		violations[i].Nickname = name(violations[i].UserID)
+	}
+	for i := range restrictions {
+		restrictions[i].Nickname = name(restrictions[i].UserID)
+	}
 }
 
 func (m *Module) handleAdminRestrict(w http.ResponseWriter, req *http.Request) {

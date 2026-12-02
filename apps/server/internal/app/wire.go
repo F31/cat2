@@ -213,10 +213,12 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 	if cfg.IsProduction() && strings.TrimSpace(cfg.JWTPrivateKey) == "" {
 		return nil, fmt.Errorf("生产必须配置 CATCUBE_JWT_KEY 或 CATCUBE_JWT_KEY_FILE（RSA 私钥 PEM）")
 	}
+	// 实体解析注册表：跨模块只读引用（审核对象标题、用户昵称等）统一经此解析，避免直查对方表。
+	entityReg := entityref.NewRegistry()
 	identityDeps := identity.Deps{
 		Pool: pool, Bus: bus, Encryptor: encryptor, BlindKey: blindKey, DevSMSCode: cfg.DevSMSCode,
 		JWTKey: []byte(cfg.JWTPrivateKey),
-		Audit:  auditRec, Settings: settingsReg,
+		Audit:  auditRec, Settings: settingsReg, Entities: entityReg,
 		// 短信通道按后台「系统设置 → 短信网关」热配置选择（Router 每次发送时读取，可热切换/新增供应商）
 		SMS: sms.NewRouter(settingsReg),
 	}
@@ -299,8 +301,7 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		moderationClient = moderation.NewDevClient()
 		slog.Info("内容安全启用开发实现", "mode", cfg.Moderation)
 	}
-	// 实体解析注册表：跨模块只读引用（审核对象标题等）统一经此解析，避免直查对方表。
-	entityReg := entityref.NewRegistry()
+	// 实体解析注册表已在前面创建（identity 注册 account.user，trust 等经此取昵称）。
 	trustMod := trust.New(trust.Deps{Pool: pool, Moderation: moderationClient, Bus: bus, Auth: authFunc, Audit: auditRec,
 		Entities: entityReg, AlertReviewBacklog: cfg.AlertReviewBacklog, CallbackToken: cfg.ModerationCallbackToken})
 	dictMod := dict.New(pool, authFunc)

@@ -29,6 +29,7 @@ import (
 	"catcube/internal/modules/identity/internal/domain"
 	"catcube/internal/modules/identity/internal/infra"
 	"catcube/internal/ports"
+	"catcube/internal/shared/entityref"
 	"catcube/pkg/ids"
 	"catcube/pkg/mask"
 )
@@ -46,6 +47,8 @@ type Deps struct {
 	DevSMSCode string
 	Audit      *audit.Recorder    // 后台封禁/解封操作审计
 	Settings   *settings.Registry // 登录失败阈值等安全配置（p4 §3.4）
+	// Entities 实体解析注册表（account.user 供其他模块取昵称）
+	Entities *entityref.Registry
 }
 
 // Module identity 模块。
@@ -70,6 +73,10 @@ func (m *Module) Register(r *module.Registry) error {
 	}
 	m.token = ts
 	m.store = infra.NewStore(m.deps.Pool)
+	// 注册实体解析器：其他模块经 entityref 取昵称，不再直查 idn_user。
+	if m.deps.Entities != nil {
+		m.deps.Entities.Register("account.user", m)
+	}
 	exchanger := m.deps.PhoneCode
 	if exchanger == nil {
 		exchanger = realPhoneExchanger{m.deps.WeChat}
@@ -1175,6 +1182,22 @@ func (p capProvider) Has(ctx context.Context, userID int64, capability string) (
 	default:
 		return false, nil
 	}
+}
+
+// Resolve 实现 entityref.Resolver：account.user 供其他模块取昵称，无需直查 idn_user。
+func (m *Module) Resolve(ctx context.Context, ref entityref.Ref) (entityref.Info, error) {
+	if ref.Type != "account.user" {
+		return entityref.Info{}, errors.New("identity: 不支持的类型")
+	}
+	u, err := m.store.UserByID(ctx, ref.ID)
+	if err != nil {
+		return entityref.Info{}, err
+	}
+	status := "active"
+	if u.Status != domain.StatusActive {
+		status = "inactive"
+	}
+	return entityref.Info{Title: u.Nickname, Status: status, Visibility: "platform"}, nil
 }
 
 var _ contract.Facade = (*Module)(nil)

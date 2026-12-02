@@ -30,14 +30,14 @@ type RestrictionRow struct {
 	CreatedAt time.Time  `json:"created_at"`
 }
 
-// ListViolations 用户违规记分（可按 user_id 过滤）。
+// ListViolations 用户违规记分（可按 user_id 过滤）；昵称由调用方经 entityref 补。
 func ListViolations(ctx context.Context, pool *db.Pool, userID int64, limit int) ([]ViolationRow, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
 	rows, err := pool.Query(ctx, `
-		SELECT v.id,v.user_id,COALESCE(u.nickname,''),v.points,COALESCE(v.source_task_id,0),v.created_at
-		FROM trs_violation_score v LEFT JOIN idn_user u ON u.id=v.user_id
+		SELECT v.id,v.user_id,''::text,v.points,COALESCE(v.source_task_id,0),v.created_at
+		FROM trs_violation_score v
 		WHERE ($1=0 OR v.user_id=$1) ORDER BY v.created_at DESC LIMIT $2`, userID, limit)
 	if err != nil {
 		return nil, err
@@ -53,15 +53,15 @@ func ListViolations(ctx context.Context, pool *db.Pool, userID int64, limit int)
 	return out, rows.Err()
 }
 
-// ListRestrictions 用户限制/封禁记录。
+// ListRestrictions 用户限制/封禁记录；昵称由调用方经 entityref 补。
 func ListRestrictions(ctx context.Context, pool *db.Pool, userID int64, limit int) ([]RestrictionRow, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
 	rows, err := pool.Query(ctx, `
-		SELECT r.id,r.user_id,COALESCE(u.nickname,''),r.type,r.days,COALESCE(r.reason,''),
+		SELECT r.id,r.user_id,''::text,r.type,r.days,COALESCE(r.reason,''),
 		       r.expires_at,r.lifted_at,r.created_at
-		FROM trs_restriction r LEFT JOIN idn_user u ON u.id=r.user_id
+		FROM trs_restriction r
 		WHERE ($1=0 OR r.user_id=$1) ORDER BY r.created_at DESC LIMIT $2`, userID, limit)
 	if err != nil {
 		return nil, err
