@@ -345,6 +345,36 @@ func (e ListDictParamsDimension) Valid() bool {
 	}
 }
 
+// Defines values for DictNamesParamsDimension.
+const (
+	DictNamesParamsDimensionCooperationDemand DictNamesParamsDimension = "cooperation_demand"
+	DictNamesParamsDimensionCooperationSupply DictNamesParamsDimension = "cooperation_supply"
+	DictNamesParamsDimensionField             DictNamesParamsDimension = "field"
+	DictNamesParamsDimensionIndustry          DictNamesParamsDimension = "industry"
+	DictNamesParamsDimensionRegion            DictNamesParamsDimension = "region"
+	DictNamesParamsDimensionSubjectType       DictNamesParamsDimension = "subject_type"
+)
+
+// Valid indicates whether the value is a known member of the DictNamesParamsDimension enum.
+func (e DictNamesParamsDimension) Valid() bool {
+	switch e {
+	case DictNamesParamsDimensionCooperationDemand:
+		return true
+	case DictNamesParamsDimensionCooperationSupply:
+		return true
+	case DictNamesParamsDimensionField:
+		return true
+	case DictNamesParamsDimensionIndustry:
+		return true
+	case DictNamesParamsDimensionRegion:
+		return true
+	case DictNamesParamsDimensionSubjectType:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListFavoritesParamsType.
 const (
 	ListFavoritesParamsTypeCompany ListFavoritesParamsType = "company"
@@ -1923,6 +1953,14 @@ type ListDictParams struct {
 // ListDictParamsDimension defines parameters for ListDict.
 type ListDictParamsDimension string
 
+// DictNamesParams defines parameters for DictNames.
+type DictNamesParams struct {
+	Codes string `form:"codes" json:"codes"`
+}
+
+// DictNamesParamsDimension defines parameters for DictNames.
+type DictNamesParamsDimension string
+
 // DictRecentTouchJSONBody defines parameters for DictRecentTouch.
 type DictRecentTouchJSONBody struct {
 	Codes []string `json:"codes"`
@@ -2716,6 +2754,9 @@ type ServerInterface interface {
 	// ListDict 查询字典维度（行业/区域/合作需求/合作供给/领域/主体类型）
 	// (GET /dict/{dimension})
 	ListDict(w http.ResponseWriter, r *http.Request, dimension ListDictParamsDimension, params ListDictParams)
+	// DictNames 批量解析字典编码为名称（首屏标签一次请求，替代逐码请求）
+	// (GET /dict/{dimension}/names)
+	DictNames(w http.ResponseWriter, r *http.Request, dimension DictNamesParamsDimension, params DictNamesParams)
 	// DictRecent 当前用户该维度最近使用 Top3（跨设备）
 	// (GET /dict/{dimension}/recent)
 	DictRecent(w http.ResponseWriter, r *http.Request, dimension string)
@@ -6310,6 +6351,48 @@ func (siw *ServerInterfaceWrapper) ListDict(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// DictNames operation middleware
+func (siw *ServerInterfaceWrapper) DictNames(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "dimension" -------------
+	var dimension DictNamesParamsDimension
+
+	err = runtime.BindStyledParameterWithOptions("simple", "dimension", r.PathValue("dimension"), &dimension, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dimension", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DictNamesParams
+
+	// ------------- Required query parameter "codes" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "codes", r.URL.Query(), &params.Codes, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "codes"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "codes", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DictNames(w, r, dimension, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DictRecent operation middleware
 func (siw *ServerInterfaceWrapper) DictRecent(w http.ResponseWriter, r *http.Request) {
 
@@ -8067,6 +8150,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/membership/sub-accounts", wrapper.InviteSubAccount)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/membership/sub-accounts/{subUserID}", wrapper.RemoveSubAccount)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dict/{dimension}", wrapper.ListDict)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dict/{dimension}/names", wrapper.DictNames)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dict/{dimension}/recent", wrapper.DictRecent)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dict/{dimension}/recent", wrapper.DictRecentTouch)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/media/upload", wrapper.UploadMedia)

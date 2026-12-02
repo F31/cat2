@@ -14,6 +14,8 @@ import (
 type Repo interface {
 	Options(ctx context.Context, dimension string) ([]contract.Option, error)
 	Resolve(ctx context.Context, code string) (contract.Option, error)
+	// NamesByCodes 按编码批量取名称（首屏批量化）。
+	NamesByCodes(ctx context.Context, dimension string, codes []string) (map[string]string, error)
 	UpdateOption(ctx context.Context, code, label string, sort int, enabled bool) error
 	SubjectTypes(ctx context.Context) ([]contract.SubjectType, error)
 	FieldDefs(ctx context.Context) ([]contract.FieldDef, error)
@@ -44,6 +46,11 @@ func (s *Service) Options(ctx context.Context, dimension string) ([]contract.Opt
 
 func (s *Service) Resolve(ctx context.Context, code string) (contract.Option, error) {
 	return s.repo.Resolve(ctx, code)
+}
+
+// NamesByCodes 按编码批量取名称（首屏批量化：整屏字典码一次请求解析）。
+func (s *Service) NamesByCodes(ctx context.Context, dimension string, codes []string) (map[string]string, error) {
+	return s.repo.NamesByCodes(ctx, dimension, codes)
 }
 
 func (s *Service) UpdateOption(ctx context.Context, code, label string, sort int, enabled bool) error {

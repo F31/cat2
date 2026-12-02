@@ -1606,6 +1606,38 @@ paths:
                           items:
                             type: array
                             items: { $ref: '#/components/schemas/DictItem' }
+  /dict/{dimension}/names:
+    get:
+      tags: [dict]
+      summary: 批量解析字典编码为名称（首屏标签一次请求，替代逐码请求）
+      operationId: dictNames
+      parameters:
+        - name: dimension
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [industry, region, cooperation_demand, cooperation_supply, field, subject_type]
+        - name: codes
+          in: query
+          required: true
+          schema: { type: string, description: 逗号分隔的编码，最多 200 个 }
+      responses:
+        '200':
+          description: 编码到名称的映射（不存在或已停用的编码不返回）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          names:
+                            type: object
+                            additionalProperties: { type: string }
   /dict/{dimension}/recent:
     get:
       tags: [dict]

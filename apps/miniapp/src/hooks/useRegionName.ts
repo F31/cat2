@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { api } from '../services/request'
+import { ensureDictNames, lookupDictName, subscribeDict } from '../services/dictCache'
 
-const cache = new Map<string, string>()
-
-// 区域编码转中文名（带进程内缓存，避免列表逐项重复请求）。
+// 区域编码转中文名。与 useDictName 共用 dictCache：整屏区域码合并成一次请求。
 export function useRegionName(code?: string): string {
-  const [name, setName] = useState(() => (code ? (code === '0' ? '全国' : cache.get(code) ?? '') : ''))
+  const resolve = (c?: string) => (c === '0' ? '全国' : lookupDictName('region', c))
+  const [name, setName] = useState(() => resolve(code))
+
   useEffect(() => {
     if (!code) {
       setName('')
@@ -15,24 +15,11 @@ export function useRegionName(code?: string): string {
       setName('全国')
       return
     }
-    const hit = cache.get(code)
-    if (hit) {
-      setName(hit)
-      return
-    }
-    let alive = true
-    void api
-      .listDict('region', undefined, code)
-      .then((res) => {
-        const found = (res.items ?? []).find((x) => x.code === code)
-        if (!found?.name) return
-        cache.set(code, found.name)
-        if (alive) setName(found.name)
-      })
-      .catch(() => undefined)
-    return () => {
-      alive = false
-    }
+    setName(resolve(code))
+    ensureDictNames('region', [code])
+    return subscribeDict('region', () => setName(resolve(code)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code])
+
   return name
 }

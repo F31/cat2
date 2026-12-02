@@ -35,6 +35,29 @@ func (r *Repo) Options(ctx context.Context, dimension string) ([]contract.Option
 	return out, rows.Err()
 }
 
+// NamesByCodes 按编码批量取名称（前端首屏批量化：一次请求解析整屏字典码）。
+func (r *Repo) NamesByCodes(ctx context.Context, dimension string, codes []string) (map[string]string, error) {
+	out := make(map[string]string, len(codes))
+	if len(codes) == 0 {
+		return out, nil
+	}
+	rows, err := r.pool.Query(ctx,
+		`SELECT code, label FROM dct_taxonomy_option
+		  WHERE dimension=$1 AND code = ANY($2) AND status=1`, dimension, codes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var code, label string
+		if err := rows.Scan(&code, &label); err != nil {
+			return nil, err
+		}
+		out[code] = label
+	}
+	return out, rows.Err()
+}
+
 func (r *Repo) Resolve(ctx context.Context, code string) (contract.Option, error) {
 	var o contract.Option
 	err := r.pool.QueryRow(ctx,

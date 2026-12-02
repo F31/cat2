@@ -1,45 +1,21 @@
 import { useEffect, useState } from 'react'
-import { api } from '../services/request'
+import { ensureDictNames, lookupDictName, subscribeDict } from '../services/dictCache'
 
-const cache = new Map<string, string>()
-const pending = new Map<string, Promise<string>>()
-
-// 字典编码转中文名（如 find_project → 找项目），带进程内缓存 + 并发去重。
+// 字典编码转中文名（如 find_project → 找项目）。
+// 名称解析走 dictCache 的「按维度微批 + 本地缓存」：整屏卡片只发一次请求，
+// 不再每个 code 一次请求（原实现 20 张卡会累积 40~80 个请求）。
 export function useDictName(dimension: string, code?: string): string {
-  const key = code ? `${dimension}:${code}` : ''
-  const [name, setName] = useState(() => (key ? cache.get(key) ?? '' : ''))
+  const [name, setName] = useState(() => lookupDictName(dimension, code))
+
   useEffect(() => {
-    if (!code) {
+    if (!dimension || !code) {
       setName('')
       return
     }
-    const hit = cache.get(key)
-    if (hit) {
-      setName(hit)
-      return
-    }
-    let alive = true
-    let p = pending.get(key)
-    if (!p) {
-      p = api
-        .listDict(dimension, undefined, code)
-        .then((res) => {
-          const found = (res.items ?? []).find((x) => x.code === code)
-          const value = found?.name ?? ''
-          if (value) cache.set(key, value)
-          return value
-        })
-        .finally(() => pending.delete(key))
-      pending.set(key, p)
-    }
-    void p
-      .then((value) => {
-        if (alive && value) setName(value)
-      })
-      .catch(() => undefined)
-    return () => {
-      alive = false
-    }
-  }, [dimension, code, key])
+    setName(lookupDictName(dimension, code))
+    ensureDictNames(dimension, [code])
+    return subscribeDict(dimension, () => setName(lookupDictName(dimension, code)))
+  }, [dimension, code])
+
   return name
 }

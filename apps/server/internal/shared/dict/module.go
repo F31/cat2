@@ -39,6 +39,7 @@ func (m *Module) Register(r *module.Registry) error {
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/dict/options", Handler: m.handleOptions},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/dict/{dimension}", Handler: m.handleListDict},
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/dict/{dimension}/names", Handler: m.handleDictNames},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/dict/{dimension}/recent", Handler: m.auth(m.handleRecentGet)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/dict/{dimension}/recent", Handler: m.auth(m.handleRecentTouch)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/dict/subject-types", Handler: m.handleSubjectTypes},
@@ -53,6 +54,37 @@ func (m *Module) Migrations() string { return migrations }
 // Seed 幂等导入 contracts/seeds/dict 目录下的字典种子（seed 子命令调用）。
 func (m *Module) Seed(ctx context.Context, dir string) (int, error) {
 	return infra.NewRepo(m.pool).ImportSeeds(ctx, dir)
+}
+
+// handleDictNames 批量解析字典码 → 名称（GET /dict/{dimension}/names?codes=a,b,c）。
+// 首屏列表一次请求解析整屏标签，避免每张卡按 code 逐条请求（弱网下曾达 40~80 次）。
+func (m *Module) handleDictNames(w http.ResponseWriter, req *http.Request) {
+	dimension := req.PathValue("dimension")
+	raw := strings.TrimSpace(req.URL.Query().Get("codes"))
+	if dimension == "" || raw == "" {
+		writeJSON(w, map[string]any{"names": map[string]string{}}, nil)
+		return
+	}
+	parts := strings.Split(raw, ",")
+	codes := make([]string, 0, len(parts))
+	seen := make(map[string]bool, len(parts))
+	for _, p := range parts {
+		c := strings.TrimSpace(p)
+		if c == "" || seen[c] || len(c) > 64 {
+			continue
+		}
+		seen[c] = true
+		codes = append(codes, c)
+		if len(codes) >= 200 { // 单次上限，防止超长 URL 与误用
+			break
+		}
+	}
+	names, err := m.svc.NamesByCodes(req.Context(), dimension, codes)
+	if err != nil {
+		writeJSON(w, nil, err)
+		return
+	}
+	writeJSON(w, map[string]any{"names": names}, nil)
 }
 
 func (m *Module) handleOptions(w http.ResponseWriter, req *http.Request) {

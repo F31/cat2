@@ -1091,6 +1091,13 @@ export function createClient(opts: ClientOptions) {
     listDict(dimension: string, parentCode?: string, q?: string) {
       return call<{ items: DictItem[] }>('GET', `/dict/${dimension}${qs({ parent_code: parentCode, q })}`)
     },
+    // 批量解析编码为名称：首屏一次请求替代逐码请求（微信端并发上限 10，逐码会被排队）
+    dictNames(dimension: string, codes: string[]) {
+      return call<{ names: Record<string, string> }>(
+        'GET',
+        `/dict/${dimension}/names${qs({ codes: codes.join(',') })}`,
+      )
+    },
     recentDict(dimension: string) {
       return call<{ items: DictItem[] }>('GET', `/dict/${dimension}/recent`)
     },
