@@ -364,9 +364,50 @@ func (s *Service) RequestLink(ctx context.Context, cubeID, userID, contentItemID
 	return false, 0, l.ID, nil
 }
 
+// fillLinkReqTitles 用 content.Briefs 批量补引入申请的内容标题（不再跨模块查内容表）。
+func (s *Service) fillLinkReqTitles(ctx context.Context, list []infra.LinkReq) {
+	if s.content == nil || len(list) == 0 {
+		return
+	}
+	ids := make([]int64, 0, len(list))
+	seen := make(map[int64]bool, len(list))
+	for _, l := range list {
+		if l.ContentProjectID != 0 && !seen[l.ContentProjectID] {
+			seen[l.ContentProjectID] = true
+			ids = append(ids, l.ContentProjectID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	briefs, err := s.content.Briefs(ctx, ids)
+	if err != nil {
+		return
+	}
+	for i := range list {
+		if b, ok := briefs[list[i].ContentProjectID]; ok {
+			list[i].ContentProjectTitle = b.Title
+		}
+	}
+}
+
+// getLinkReq 取引入申请并补标题。
+func (s *Service) getLinkReq(ctx context.Context, id int64) (infra.LinkReq, error) {
+	l, err := s.repo.GetLinkReq(ctx, id)
+	if err != nil {
+		return l, err
+	}
+	if s.content != nil && l.ContentProjectID != 0 {
+		if briefs, berr := s.content.Briefs(ctx, []int64{l.ContentProjectID}); berr == nil {
+			l.ContentProjectTitle = briefs[l.ContentProjectID].Title
+		}
+	}
+	return l, nil
+}
+
 // DecideLink 引入申请决议（猫蜜确认 target_role=2 / 项目方确认 target_role=1）。
 func (s *Service) DecideLink(ctx context.Context, cubeID, userID, reqID int64, approve bool) (int64, error) {
-	l, err := s.repo.GetLinkReq(ctx, reqID)
+	l, err := s.getLinkReq(ctx, reqID)
 	if err != nil {
 		return 0, err
 	}
@@ -439,6 +480,7 @@ func (s *Service) LinkRequests(ctx context.Context, cubeID int64) ([]LinkReq, er
 	if err != nil {
 		return nil, err
 	}
+	s.fillLinkReqTitles(ctx, rows)
 	out := make([]LinkReq, 0, len(rows))
 	for _, l := range rows {
 		out = append(out, LinkReq{ID: l.ID, CubeID: l.CubeID, ContentProjectID: l.ContentProjectID,
@@ -486,7 +528,7 @@ func (s *Service) CreateProjectFromRef(ctx context.Context, cubeID, userID int64
 
 // ProjectCube 项目所属立方（群成员解析用）。
 func (s *Service) ProjectCube(ctx context.Context, projectID int64) (int64, error) {
-	p, err := s.repo.GetProject(ctx, projectID)
+	p, err := s.getProject(ctx, projectID)
 	if err != nil {
 		return 0, err
 	}
@@ -495,7 +537,7 @@ func (s *Service) ProjectCube(ctx context.Context, projectID int64) (int64, erro
 
 // PublishToPlatform 立方内未发布项目「发布到平台」：调 content.CreateFromCube 回写 ID。
 func (s *Service) PublishToPlatform(ctx context.Context, cubeID, projectID, userID int64) (int64, error) {
-	p, err := s.repo.GetProject(ctx, projectID)
+	p, err := s.getProject(ctx, projectID)
 	if err != nil {
 		return 0, err
 	}

@@ -50,7 +50,6 @@ var tableRefRe = regexp.MustCompile(`(?i)\b(FROM|INTO|UPDATE|JOIN|TABLE)\s+([a-z
 //   - 新增条目必须经过评审，不允许按目录整体放行。
 var tableAllowlist = map[string]string{
 	"circle|internal/infra/store.go|cnt_item":       "圈子挂载列表需要内容标题/封面；待 content contract 提供批量投影后移除",
-	"cube|internal/infra/collab.go|cnt_item":        "立方项目与平台内容互链，需读内容标题；待 content contract 暴露 Brief 后移除",
 	"identity|internal/infra/store.go|cub_cube":     "注销/封禁时统计用户立方；待 cube contract 提供 CountByOwner 后移除",
 	"identity|module.go|cub_cube":                   "同上（模块装配处的注销前置检查）",
 	"membership|internal/infra/store.go|prf_card":   "会员权益按画像主体类型判定；待 profile contract 提供 SubjectType 后移除",

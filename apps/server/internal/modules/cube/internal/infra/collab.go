@@ -85,8 +85,9 @@ type LinkReq struct {
 	CreatedAt           time.Time
 }
 
+// projectCols 不再内联内容表子查询：标题由 app 层经 content.Briefs 批量补（ContentProjectTitle）。
 const projectCols = `id, cube_id, type, content_project_id,
-	COALESCE((SELECT title FROM cnt_item WHERE id=cub_project.content_project_id), ''),
+	''::text,
 	name, COALESCE(related_ref,''), COALESCE(related_customer,''),
 	leader_id, participants, progress, todo_count, status, COALESCE(source_ref,''), created_at`
 
@@ -421,11 +422,10 @@ func (s *Store) UpdateProjectContentID(ctx context.Context, q Querier, id, conte
 	return err
 }
 
-// GetLinkReq 取引入申请。
+// GetLinkReq 取引入申请（标题由 app 层经 content.Briefs 补）。
 func (s *Store) GetLinkReq(ctx context.Context, id int64) (LinkReq, error) {
 	var l LinkReq
-	err := s.pool.QueryRow(ctx, `SELECT id, cube_id, content_project_id,
-		COALESCE((SELECT title FROM cnt_item WHERE id=cub_project_link_req.content_project_id), ''),
+	err := s.pool.QueryRow(ctx, `SELECT id, cube_id, content_project_id, ''::text,
 		initiator_id, target_role, status, created_at
 		FROM cub_project_link_req WHERE id=$1`, id).
 		Scan(&l.ID, &l.CubeID, &l.ContentProjectID, &l.ContentProjectTitle, &l.InitiatorID, &l.TargetRole, &l.Status, &l.CreatedAt)
@@ -437,8 +437,7 @@ func (s *Store) GetLinkReq(ctx context.Context, id int64) (LinkReq, error) {
 
 // ListLinkReqs 引入申请列表（status<0 全部）。
 func (s *Store) ListLinkReqs(ctx context.Context, cubeID int64, status int16) ([]LinkReq, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, cube_id, content_project_id,
-		COALESCE((SELECT title FROM cnt_item WHERE id=cub_project_link_req.content_project_id), ''),
+	rows, err := s.pool.Query(ctx, `SELECT id, cube_id, content_project_id, ''::text,
 		initiator_id, target_role, status, created_at
 		FROM cub_project_link_req WHERE cube_id=$1 AND ($2<0 OR status=$2) ORDER BY created_at DESC`, cubeID, status)
 	if err != nil {

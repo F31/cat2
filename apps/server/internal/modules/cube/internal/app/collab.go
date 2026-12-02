@@ -102,6 +102,7 @@ func (s *Service) ListProjects(ctx context.Context, cubeID int64, typ int16) ([]
 	if err != nil {
 		return nil, err
 	}
+	s.fillProjectTitles(ctx, rows)
 	out := make([]contract.Project, 0, len(rows))
 	for _, p := range rows {
 		cp := toProject(p)
@@ -109,6 +110,63 @@ func (s *Service) ListProjects(ctx context.Context, cubeID int64, typ int16) ([]
 		out = append(out, cp)
 	}
 	return out, nil
+}
+
+// fillProjectTitles 用 content.Briefs 批量补内容项目标题（不再跨模块查内容表）。
+func (s *Service) fillProjectTitles(ctx context.Context, list []infra.Project) {
+	if s.content == nil || len(list) == 0 {
+		return
+	}
+	ids := make([]int64, 0, len(list))
+	seen := make(map[int64]bool, len(list))
+	for _, p := range list {
+		if p.ContentProject == nil || *p.ContentProject == 0 || seen[*p.ContentProject] {
+			continue
+		}
+		seen[*p.ContentProject] = true
+		ids = append(ids, *p.ContentProject)
+	}
+	if len(ids) == 0 {
+		return
+	}
+	briefs, err := s.content.Briefs(ctx, ids)
+	if err != nil {
+		return
+	}
+	for i := range list {
+		if list[i].ContentProject == nil {
+			continue
+		}
+		if b, ok := briefs[*list[i].ContentProject]; ok {
+			list[i].ContentProjectTitle = b.Title
+		}
+	}
+}
+
+// getProject 取项目并补标题（单条路径统一走这里，避免漏补）。
+func (s *Service) getProject(ctx context.Context, id int64) (infra.Project, error) {
+	p, err := s.repo.GetProject(ctx, id)
+	if err != nil {
+		return p, err
+	}
+	if p.ContentProject != nil {
+		if title, terr := s.projectTitle(ctx, *p.ContentProject); terr == nil {
+			p.ContentProjectTitle = title
+		}
+	}
+	return p, nil
+}
+
+// projectTitle 单个内容标题（getProject 用；content 不可用时返回空串）。
+func (s *Service) projectTitle(ctx context.Context, contentProjectID int64) (string, error) {
+	if s.content == nil || contentProjectID == 0 {
+		return "", nil
+	}
+	briefs, err := s.content.Briefs(ctx, []int64{contentProjectID})
+	if err != nil {
+		return "", err
+	}
+	return briefs[contentProjectID].Title, nil
 }
 
 // CloseProject 关闭项目。
@@ -122,7 +180,7 @@ func (s *Service) ReopenProject(ctx context.Context, cubeID, projectID, userID i
 }
 
 func (s *Service) projectTransition(ctx context.Context, cubeID, projectID, userID int64, event string, target int16) error {
-	p, err := s.repo.GetProject(ctx, projectID)
+	p, err := s.getProject(ctx, projectID)
 	if err != nil {
 		return err
 	}
@@ -160,7 +218,7 @@ func (s *Service) projectTransition(ctx context.Context, cubeID, projectID, user
 
 // AddResearch 新增研究记录（可带决策结论）。
 func (s *Service) AddResearch(ctx context.Context, cubeID, projectID, userID int64, content, decision string) (contract.Research, error) {
-	p, err := s.repo.GetProject(ctx, projectID)
+	p, err := s.getProject(ctx, projectID)
 	if err != nil {
 		return contract.Research{}, err
 	}
@@ -187,7 +245,7 @@ func (s *Service) AddResearch(ctx context.Context, cubeID, projectID, userID int
 
 // ListResearch 研究记录。
 func (s *Service) ListResearch(ctx context.Context, cubeID, projectID, userID int64) ([]contract.Research, error) {
-	p, err := s.repo.GetProject(ctx, projectID)
+	p, err := s.getProject(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}
