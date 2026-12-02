@@ -23,6 +23,7 @@ import (
 	"catcube/internal/modules/trust/contract"
 	"catcube/internal/modules/trust/internal/infra"
 	"catcube/internal/ports"
+	"catcube/internal/shared/entityref"
 	"catcube/pkg/ids"
 )
 
@@ -36,6 +37,8 @@ type Deps struct {
 	Bus        *eventbus.Bus
 	Auth       AuthFunc
 	Audit      *audit.Recorder
+	// Entities 实体解析注册表（审核对象标题显示；不跨模块直查对方表）
+	Entities *entityref.Registry
 	// MediaURL 将 media file_id 转为公网 URL（由装配根注入 media Facade；nil=图片机检不可用）
 	MediaURL func(ctx context.Context, fileID string) (string, error)
 	// CallbackToken 微信媒体机检回调 URL 校验 token（可选；配置后要求 ?token= 一致）
@@ -407,7 +410,15 @@ func (m *Module) ReviewQueue(ctx context.Context, limit int) ([]contract.ReviewT
 }
 
 func (m *Module) reviewQueuePage(ctx context.Context, limit, offset int, source, risk int16, overdue bool) ([]contract.ReviewTask, int, error) {
-	return infra.NewStore(m.deps.Pool).ReviewQueuePage(ctx, limit, offset, source, risk, overdue)
+	tasks, total, err := infra.NewStore(m.deps.Pool).ReviewQueuePage(ctx, limit, offset, source, risk, overdue)
+	if err != nil {
+		return nil, 0, err
+	}
+	// 标题由 entityref 逐条解析（容忍单条解析失败，不影响整个队列）
+	for i := range tasks {
+		tasks[i].SubjectTitle = m.resolveSubjectTitle(ctx, tasks[i].SubjectType, tasks[i].SubjectID)
+	}
+	return tasks, total, nil
 }
 
 // ViolationPoints 累计违规分。
@@ -532,7 +543,29 @@ func (m *Module) provider(subjectType string) contract.ReviewSubjectProvider {
 }
 
 func (m *Module) loadTask(ctx context.Context, id int64) (contract.ReviewTask, error) {
-	return infra.NewStore(m.deps.Pool).LoadTask(ctx, id)
+	t, err := infra.NewStore(m.deps.Pool).LoadTask(ctx, id)
+	if err != nil {
+		return t, err
+	}
+	t.SubjectTitle = m.resolveSubjectTitle(ctx, t.SubjectType, t.SubjectID)
+	return t, nil
+}
+
+// resolveSubjectTitle 经 entityref 解析审核对象标题（不再跨模块直查对方表）。
+// 解析失败只影响展示，不改变审核结果，因此吞掉错误返回空串。
+func (m *Module) resolveSubjectTitle(ctx context.Context, subjectType string, subjectID int64) string {
+	if m.deps.Entities == nil || subjectID == 0 {
+		return ""
+	}
+	refType := subjectType
+	if subjectType == "profile" {
+		refType = "user"
+	}
+	info, err := m.deps.Entities.Resolve(ctx, entityref.Ref{Type: refType, ID: subjectID})
+	if err != nil {
+		return ""
+	}
+	return info.Title
 }
 
 func (m *Module) markReportHandled(ctx context.Context, targetType string, targetID int64) error {

@@ -63,6 +63,10 @@ func (m *Module) Rank() module.Rank   { return module.RankR1 }
 func (m *Module) DependsOn() []string { return []string{"identity"} }
 
 func (m *Module) Register(r *module.Registry) error {
+	// 注册实体解析器：跨模块（如 trust 的举报证据）可经 entityref 取消息摘要，无需直查 msg_message。
+	if m.deps.Resolver != nil {
+		m.deps.Resolver.Register("msg.message", m)
+	}
 	m.svc = app.New(app.Options{
 		Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus,
 		Policy: m.deps.Policy, Resolver: m.deps.Resolver, Storage: m.deps.Storage,
@@ -373,6 +377,18 @@ func writeData(w http.ResponseWriter, data any) {
 
 func writeErr(w http.ResponseWriter, code int, message string) {
 	apperr.Write(w, apperr.New(httpStatus(code), code, message))
+}
+
+// Resolve 实现 entityref.Resolver：msg.message 的标题取正文前 40 字（审核证据展示）。
+func (m *Module) Resolve(ctx context.Context, ref entityref.Ref) (entityref.Info, error) {
+	if ref.Type != "msg.message" {
+		return entityref.Info{}, errors.New("msg: 不支持的类型")
+	}
+	text, err := infra.NewStore(m.deps.Pool).MessageExcerpt(ctx, ref.ID, 40)
+	if err != nil {
+		return entityref.Info{}, err
+	}
+	return entityref.Info{Title: text, Status: "active", Visibility: "private"}, nil
 }
 
 var (

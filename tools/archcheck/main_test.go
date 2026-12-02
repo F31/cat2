@@ -47,12 +47,12 @@ func TestRankTableComplete(t *testing.T) {
 func TestTableAllowlistSuppressesAndRecords(t *testing.T) {
 	usedAllow = map[string]bool{}
 	path := filepath.Join("..", "..", "apps", "server", "internal", "modules",
-		"trust", "internal", "infra", "store.go")
-	vs := checkSQLText(path, "trust", `SELECT id, title FROM cnt_item WHERE id=$1`)
+		"identity", "internal", "infra", "store.go")
+	vs := checkSQLText(path, "identity", `SELECT id FROM cub_cube WHERE id=$1`)
 	if len(vs) != 0 {
 		t.Fatalf("白名单内的只读访问不应违规: %v", vs)
 	}
-	if !usedAllow["trust|internal/infra/store.go|cnt_item"] {
+	if !usedAllow["identity|internal/infra/store.go|cub_cube"] {
 		t.Fatal("应记录白名单命中（否则会被判为过期条目）")
 	}
 }

@@ -299,8 +299,10 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		moderationClient = moderation.NewDevClient()
 		slog.Info("内容安全启用开发实现", "mode", cfg.Moderation)
 	}
+	// 实体解析注册表：跨模块只读引用（审核对象标题等）统一经此解析，避免直查对方表。
+	entityReg := entityref.NewRegistry()
 	trustMod := trust.New(trust.Deps{Pool: pool, Moderation: moderationClient, Bus: bus, Auth: authFunc, Audit: auditRec,
-		AlertReviewBacklog: cfg.AlertReviewBacklog, CallbackToken: cfg.ModerationCallbackToken})
+		Entities: entityReg, AlertReviewBacklog: cfg.AlertReviewBacklog, CallbackToken: cfg.ModerationCallbackToken})
 	dictMod := dict.New(pool, authFunc)
 	mediaMod := media.New(pool, storage, authFunc, cfg.BlindKeyBytes(), settingsReg)
 	trustMod.SetMediaResolver(func(ctx context.Context, fileID string) (string, error) {
@@ -310,7 +312,6 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		}
 		return mediaMod.Facade().URL(ctx, id, "orig")
 	})
-	entityReg := entityref.NewRegistry()
 	// OCR 凭据优先读后台「系统设置 → OCR 接入」，环境变量仅作兜底。
 	ocrClient := ocr.NewDynamic(settingsReg, ocr.TencentConfig{
 		SecretID: cfg.TencentOCRSecretID, SecretKey: cfg.TencentOCRSecretKey,

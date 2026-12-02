@@ -154,6 +154,7 @@ func (m *Module) Register(r *module.Registry) error {
 	)
 	if m.deps.Entities != nil {
 		m.deps.Entities.Register("circle", m)
+		m.deps.Entities.Register("circle.demand", m)
 	}
 	return nil
 }
@@ -299,9 +300,17 @@ func (p reviewProvider) OwnerOf(ctx context.Context, subjectID int64) (int64, er
 }
 func (p reviewProvider) ApplyVerdict(_ context.Context, _ int64, _ bool, _ string) error { return nil }
 
-// Resolve 实现 entityref.Resolver（circle 展示）。
+// Resolve 实现 entityref.Resolver（circle / circle.demand 展示）。
 func (m *Module) Resolve(ctx context.Context, ref entityref.Ref) (entityref.Info, error) {
-	if ref.Type != "circle" {
+	switch ref.Type {
+	case "circle.demand":
+		d, err := infra.NewStore(m.deps.Pool).GetDemand(ctx, ref.ID)
+		if err != nil {
+			return entityref.Info{}, err
+		}
+		return entityref.Info{Title: d.Title, Status: "active", Visibility: "platform"}, nil
+	case "circle":
+	default:
 		return entityref.Info{}, errors.New("circle: 不支持的类型")
 	}
 	b, err := m.svc.Brief(ctx, ref.ID)

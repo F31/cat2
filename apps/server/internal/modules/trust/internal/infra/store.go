@@ -42,15 +42,9 @@ func (s *Store) UpsertSensitiveWord(ctx context.Context, word, category string) 
 
 func (s *Store) LoadTask(ctx context.Context, id int64) (contract.ReviewTask, error) {
 	var t contract.ReviewTask
+	// 标题不再跨表子查询：由调用方经 entityref 解析（content.* / circle.demand / user / msg.message）。
 	err := s.pool.QueryRow(ctx,
-		`SELECT id, source, subject_type, subject_id,
-			CASE
-				WHEN subject_type LIKE 'content.%' THEN COALESCE((SELECT title FROM cnt_item WHERE id=subject_id), '')
-				WHEN subject_type='circle.demand' THEN COALESCE((SELECT title FROM cir_demand WHERE id=subject_id), '')
-				WHEN subject_type='profile' THEN COALESCE((SELECT name FROM prf_card WHERE user_id=subject_id), '')
-				WHEN subject_type='msg.message' THEN COALESCE((SELECT left(content, 40) FROM msg_message WHERE id=subject_id), '')
-				ELSE ''
-			END,
+		`SELECT id, source, subject_type, subject_id, ''::text,
 			risk_level, status, COALESCE(reason,'') FROM trs_review_task WHERE id=$1`, id).
 		Scan(&t.ID, &t.Source, &t.SubjectType, &t.SubjectID, &t.SubjectTitle, &t.RiskLevel, &t.Status, &t.Reason)
 	return t, err
@@ -125,14 +119,7 @@ func (s *Store) ReviewQueuePage(ctx context.Context, limit, offset int, source, 
 		return nil, 0, err
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, source, subject_type, subject_id,
-			CASE
-				WHEN subject_type LIKE 'content.%' THEN COALESCE((SELECT title FROM cnt_item WHERE id=subject_id), '')
-				WHEN subject_type='circle.demand' THEN COALESCE((SELECT title FROM cir_demand WHERE id=subject_id), '')
-				WHEN subject_type='profile' THEN COALESCE((SELECT name FROM prf_card WHERE user_id=subject_id), '')
-				WHEN subject_type='msg.message' THEN COALESCE((SELECT left(content, 40) FROM msg_message WHERE id=subject_id), '')
-				ELSE ''
-			END AS subject_title,
+		SELECT id, source, subject_type, subject_id, ''::text AS subject_title,
 			risk_level, status, (sla_due_at < now()) AS overdue
 		FROM trs_review_task
 		WHERE status=0 AND ($3=0 OR source=$3) AND ($4=0 OR risk_level=$4) AND (NOT $5 OR sla_due_at < now())

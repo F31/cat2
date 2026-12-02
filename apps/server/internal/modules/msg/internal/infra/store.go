@@ -455,3 +455,17 @@ func (s *Store) MessageSender(ctx context.Context, id int64) (int64, error) {
 	err := s.pool.QueryRow(ctx, `SELECT sender_id FROM msg_message WHERE id=$1`, id).Scan(&sender)
 	return sender, err
 }
+
+// MessageExcerpt 取消息正文前缀（审核证据展示用；只读投影）。
+func (s *Store) MessageExcerpt(ctx context.Context, id int64, maxRunes int) (string, error) {
+	if maxRunes <= 0 {
+		maxRunes = 40
+	}
+	var text string
+	err := s.pool.QueryRow(ctx,
+		`SELECT left(content, $2) FROM msg_message WHERE id=$1 LIMIT 1`, id, maxRunes).Scan(&text)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return text, err
+}
