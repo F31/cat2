@@ -119,3 +119,37 @@ func TestRelayRetry(t *testing.T) {
 		t.Fatalf("二次应成功: calls=%d done=%v", calls, store.done)
 	}
 }
+
+// TestPublishDefaultsOccurredAt 生产者漏填 OccurredAt 时应兜底为当前时间，
+// 避免 sys_outbox.occurred_at 落成 0001-01-01 污染事件时间线（线上曾出现 1 条）。
+func TestPublishDefaultsOccurredAt(t *testing.T) {
+	store := newFakeStore()
+	bus := NewBus(store, nil)
+	before := time.Now().Add(-time.Second)
+	if err := bus.Publish(context.Background(), nil, Event{ID: "z1", Topic: "t"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.events) != 1 {
+		t.Fatalf("应写入 1 条事件，实际 %d", len(store.events))
+	}
+	got := store.events[0].OccurredAt
+	if got.IsZero() {
+		t.Fatal("OccurredAt 不应为零值")
+	}
+	if got.Before(before) {
+		t.Fatalf("OccurredAt 应为当前时间附近，实际 %v", got)
+	}
+}
+
+// TestPublishKeepsExplicitOccurredAt 显式时间必须保留（业务事件可能回填发生时刻）。
+func TestPublishKeepsExplicitOccurredAt(t *testing.T) {
+	store := newFakeStore()
+	bus := NewBus(store, nil)
+	want := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := bus.Publish(context.Background(), nil, Event{ID: "z2", Topic: "t", OccurredAt: want}); err != nil {
+		t.Fatal(err)
+	}
+	if !store.events[0].OccurredAt.Equal(want) {
+		t.Fatalf("显式时间被覆盖: %v", store.events[0].OccurredAt)
+	}
+}

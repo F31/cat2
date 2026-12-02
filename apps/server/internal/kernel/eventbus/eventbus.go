@@ -92,10 +92,14 @@ func (b *Bus) Register(subs []Subscription) {
 }
 
 // Publish 在事务内写入 Outbox（投递由 worker 异步执行，至少一次）。
-// 自动携带当前 trace（异步链路追踪）。
+// 自动携带当前 trace（异步链路追踪），并兜底发生时间（生产者漏填时写入当前时间，
+// 避免 occurred_at 落成 0001-01-01 这类零值污染事件时间线）。
 func (b *Bus) Publish(ctx context.Context, tx any, e Event) error {
 	if e.TraceID == "" {
 		e.TraceID = obs.TraceID(ctx)
+	}
+	if e.OccurredAt.IsZero() {
+		e.OccurredAt = time.Now()
 	}
 	if b.store == nil {
 		return b.dispatch(ctx, e) // 无存储（测试）时直接分发
