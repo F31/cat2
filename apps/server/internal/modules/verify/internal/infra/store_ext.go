@@ -49,8 +49,9 @@ func (s *Store) InsertAffiliation(ctx context.Context, tx db.Tx, a Affiliation) 
 	return err
 }
 
-const affCols = `id, user_id, COALESCE((SELECT name FROM prf_card WHERE user_id=vfy_affiliation.user_id), ''),
-	org_id, COALESCE((SELECT name FROM prf_card WHERE user_id=vfy_affiliation.org_id), ''),
+// affCols 不再内联画像表子查询：用户/组织名称由 app 层经 entityref 补（UserName / OrgName）。
+const affCols = `id, user_id, ''::text,
+	org_id, ''::text,
 	COALESCE(role,''), is_primary, status, COALESCE(reject_reason,''), COALESCE(proof_file_ids,'[]'::jsonb), created_at`
 
 func scanAff(row pgx.Row) (Affiliation, error) {

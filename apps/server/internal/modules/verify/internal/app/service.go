@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 
 	"catcube/internal/kernel/db"
@@ -76,6 +77,7 @@ type Options struct {
 	Media        mediacontract.Facade
 	OCR          ports.OCR
 	OCRReject    bool
+	Entities     *entityref.Registry
 }
 
 // Service 认证应用服务。
@@ -91,12 +93,40 @@ type Service struct {
 	media        mediacontract.Facade
 	ocr          ports.OCR
 	ocrReject    bool
+	entities     *entityref.Registry
 }
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, verify: o.Verify,
 		identity: o.Identity, enc: o.Encrypt, engine: statemachine.NewEngine(nil),
-		manualReview: o.ManualReview, media: o.Media, ocr: o.OCR, ocrReject: o.OCRReject}
+		manualReview: o.ManualReview, media: o.Media, ocr: o.OCR, ocrReject: o.OCRReject,
+		entities: o.Entities}
+}
+
+// fillAffNames 给归属记录补用户/组织名称（entityref：user / org），不再跨模块查画像表。
+// 同一次调用内按 ID 缓存，列表里同一用户/组织只解析一次。
+func (s *Service) fillAffNames(ctx context.Context, list []infra.Affiliation) {
+	if s.entities == nil || len(list) == 0 {
+		return
+	}
+	cache := make(map[string]string, len(list)*2)
+	title := func(typ string, id int64) string {
+		key := typ + ":" + strconv.FormatInt(id, 10)
+		if v, ok := cache[key]; ok {
+			return v
+		}
+		info, err := s.entities.Resolve(ctx, entityref.Ref{Type: typ, ID: id})
+		if err != nil {
+			cache[key] = ""
+		} else {
+			cache[key] = info.Title
+		}
+		return cache[key]
+	}
+	for i := range list {
+		list[i].UserName = title("user", list[i].UserID)
+		list[i].OrgName = title("org", list[i].OrgID)
+	}
 }
 
 // Certify 提交认证（一期仅实名）：状态机校验 → 二要素实时核验 → 落库/授标/发事件 → 回写 identity。

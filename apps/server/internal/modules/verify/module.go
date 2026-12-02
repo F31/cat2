@@ -38,6 +38,8 @@ type Deps struct {
 	Media        mediacontract.Facade
 	OCR          ports.OCR
 	OCRReject    bool
+	// Entities 实体解析注册表（归属记录的用户/组织名称，避免直读画像表）
+	Entities *entityref.Registry
 }
 
 // Module verify 模块。
@@ -59,7 +61,7 @@ func (m *Module) Register(r *module.Registry) error {
 	m.svc = app.New(app.Options{
 		Repo: m.store, Pool: m.deps.Pool, Bus: m.deps.Bus, Verify: m.deps.Verify,
 		Identity: m.deps.Identity, Encrypt: m.deps.Encryptor, ManualReview: m.deps.ManualReview,
-		Media: m.deps.Media, OCR: m.deps.OCR, OCRReject: m.deps.OCRReject,
+		Media: m.deps.Media, OCR: m.deps.OCR, OCRReject: m.deps.OCRReject, Entities: m.deps.Entities,
 	})
 	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
 		Topic: "identity.UserDeactivated.v1", Handler: m.handleUserDeactivated,

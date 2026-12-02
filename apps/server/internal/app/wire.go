@@ -322,7 +322,7 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		Pool: pool, Bus: bus, Verify: realname.NewDevClient(),
 		Identity: identityMod.Facade(), Encryptor: encryptor, Audit: auditRec,
 		ManualReview: cfg.RealnameManualReview,
-		Media:        mediaMod.Facade(), OCR: ocrClient, OCRReject: cfg.OCRMismatchReject,
+		Media:        mediaMod.Facade(), OCR: ocrClient, OCRReject: cfg.OCRMismatchReject, Entities: entityReg,
 	})
 	profileMod := profile.New(profile.Deps{
 		Pool: pool, Bus: bus, Media: mediaMod.Facade(), Dict: dictMod.Facade(),

@@ -268,6 +268,7 @@ func (s *Service) AffiliationsOfOrg(ctx context.Context, orgID int64) ([]contrac
 	if err != nil {
 		return nil, err
 	}
+	s.fillAffNames(ctx, rows)
 	out := make([]contract.Affiliation, 0, len(rows))
 	for _, a := range rows {
 		out = append(out, toAffiliation(a))
@@ -338,6 +339,7 @@ func (s *Service) AffiliationsOf(ctx context.Context, userID int64) ([]contract.
 	if err != nil {
 		return nil, err
 	}
+	s.fillAffNames(ctx, rows)
 	out := make([]contract.Affiliation, 0, len(rows))
 	for _, a := range rows {
 		out = append(out, toAffiliation(a))
@@ -413,6 +415,7 @@ func (s *Service) PendingAffiliations(ctx context.Context, orgID, reviewerID int
 	if err != nil {
 		return nil, err
 	}
+	s.fillAffNames(ctx, rows)
 	out := make([]contract.Affiliation, 0, len(rows))
 	for _, a := range rows {
 		out = append(out, toAffiliation(a))
@@ -426,6 +429,7 @@ func (s *Service) PendingAffiliationsForAdmin(ctx context.Context, userID int64,
 	if err != nil {
 		return nil, err
 	}
+	s.fillAffNames(ctx, rows)
 	out := make([]contract.Affiliation, 0, len(rows))
 	for _, a := range rows {
 		out = append(out, toAffiliation(a))
@@ -439,6 +443,7 @@ func (s *Service) PendingAffiliationsAll(ctx context.Context, limit int) ([]cont
 	if err != nil {
 		return nil, err
 	}
+	s.fillAffNames(ctx, rows)
 	out := make([]contract.Affiliation, 0, len(rows))
 	for _, a := range rows {
 		out = append(out, toAffiliation(a))
@@ -471,6 +476,7 @@ func (s *Service) OverdueAffiliations(ctx context.Context, days, limit int) ([]c
 	if err != nil {
 		return nil, err
 	}
+	s.fillAffNames(ctx, rows)
 	out := make([]contract.Affiliation, 0, len(rows))
 	for _, a := range rows {
 		out = append(out, toAffiliation(a))
