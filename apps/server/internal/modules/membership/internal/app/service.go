@@ -20,6 +20,7 @@ import (
 	"catcube/internal/modules/membership/internal/infra"
 	tradecontract "catcube/internal/modules/trade/contract"
 	verifycontract "catcube/internal/modules/verify/contract"
+	"catcube/internal/shared/entityref"
 	"catcube/pkg/ids"
 )
 
@@ -68,6 +69,7 @@ type Options struct {
 	Identity idcontract.Facade
 	Settings *settings.Registry
 	Policy   *policy.Engine
+	Entities *entityref.Registry
 }
 
 // Service membership 应用服务。
@@ -80,11 +82,12 @@ type Service struct {
 	identity idcontract.Facade
 	settings *settings.Registry
 	policy   *policy.Engine
+	entities *entityref.Registry
 }
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, trade: o.Trade, verify: o.Verify,
-		identity: o.Identity, settings: o.Settings, policy: o.Policy}
+		identity: o.Identity, settings: o.Settings, policy: o.Policy, entities: o.Entities}
 }
 
 // Quote 报价（多年价=年费×年限×系数）。
@@ -242,12 +245,37 @@ func (s *Service) SubAccounts(ctx context.Context, masterID int64) ([]memcontrac
 	if err != nil {
 		return nil, err
 	}
+	// 子账号姓名经 entityref 解析（profile 注册了 user 解析器），不再跨模块查画像表
+	names := s.resolveUserNames(ctx, rows)
 	out := make([]memcontract.SubAccount, 0, len(rows))
 	for _, a := range rows {
+		name := a.SubUserName
+		if n, ok := names[a.SubUserID]; ok {
+			name = n
+		}
 		out = append(out, memcontract.SubAccount{ID: a.ID, MasterID: a.MasterID, SubUserID: a.SubUserID,
-			SubUserName: a.SubUserName, Status: a.Status, InvitedAt: a.InvitedAt})
+			SubUserName: name, Status: a.Status, InvitedAt: a.InvitedAt})
 	}
 	return out, nil
+}
+
+// resolveUserNames 批量解析用户显示名（失败返回空 map，调用方回退原值）。
+func (s *Service) resolveUserNames(ctx context.Context, rows []infra.SubAccount) map[int64]string {
+	out := map[int64]string{}
+	if s.entities == nil || len(rows) == 0 {
+		return out
+	}
+	for _, a := range rows {
+		if a.SubUserID == 0 {
+			continue
+		}
+		info, err := s.entities.Resolve(ctx, entityref.Ref{Type: "user", ID: a.SubUserID})
+		if err != nil || info.Title == "" {
+			continue
+		}
+		out[a.SubUserID] = info.Title
+	}
+	return out
 }
 
 // InviteSub 邀请子账号（企业版主账号；须目标已实名；上限 3）。

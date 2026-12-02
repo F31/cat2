@@ -27,6 +27,7 @@ import (
 	"catcube/internal/modules/membership/internal/infra"
 	tradecontract "catcube/internal/modules/trade/contract"
 	verifycontract "catcube/internal/modules/verify/contract"
+	"catcube/internal/shared/entityref"
 )
 
 // Deps 装配依赖。
@@ -40,6 +41,8 @@ type Deps struct {
 	Audit    *audit.Recorder
 	Policy   *policy.Engine
 	RBAC     *rbac.Store
+	// Entities 实体解析注册表（子账号姓名等只读引用，避免跨模块查画像表）
+	Entities *entityref.Registry
 }
 
 // Module membership 模块。
@@ -58,7 +61,7 @@ func (m *Module) Register(r *module.Registry) error {
 	m.svc = app.New(app.Options{
 		Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus,
 		Trade: m.deps.Trade, Verify: m.deps.Verify, Identity: m.deps.Identity,
-		Settings: m.deps.Settings, Policy: m.deps.Policy,
+		Settings: m.deps.Settings, Policy: m.deps.Policy, Entities: m.deps.Entities,
 	})
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/membership/quote", Handler: m.handleQuote},

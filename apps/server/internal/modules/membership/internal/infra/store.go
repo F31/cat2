@@ -146,9 +146,7 @@ func (s *Store) AdminList(ctx context.Context, level, status int16, limit int) (
 // ListSubs 子账号列表。
 func (s *Store) ListSubs(ctx context.Context, masterID int64) ([]SubAccount, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, master_id, sub_user_id,
-		        COALESCE((SELECT name FROM prf_card WHERE user_id=mbr_sub_account.sub_user_id), ''),
-		        status, invited_at
+		`SELECT id, master_id, sub_user_id, ''::text, status, invited_at
 		 FROM mbr_sub_account WHERE master_id=$1 ORDER BY invited_at`, masterID)
 	if err != nil {
 		return nil, err
