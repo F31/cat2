@@ -258,13 +258,13 @@ function MediaCarousel({ ids }: { ids: string[] }) {
   }, [key])
   if (urls.length === 0) return null
   if (urls.length === 1) {
-    return <Image className="content-card__cover" src={urls[0]} mode="aspectFill" />
+    return <Image className="content-card__cover" src={urls[0]} mode="aspectFill" lazyLoad />
   }
   return (
     <Swiper className="content-card__swiper" circular indicatorDots autoplay={false}>
       {urls.map((u) => (
         <SwiperItem key={u}>
-          <Image className="content-card__swiper-img" src={u} mode="aspectFill" />
+          <Image className="content-card__swiper-img" src={u} mode="aspectFill" lazyLoad />
         </SwiperItem>
       ))}
     </Swiper>

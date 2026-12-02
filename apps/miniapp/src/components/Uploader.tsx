@@ -73,7 +73,9 @@ export default function Uploader({ label, value, max = 1, required, onChange }: 
     setBusy(true)
     try {
       await ensureLogin()
-      const chosen = await Taro.chooseImage({ count: max - value.length })
+      // sizeType: ['compressed'] —— 微信先压到长边 ~1080、质量 60 再交给我们，
+      // 避免 5MB 原图直传（流量、上传耗时、后续列表首屏都受影响）。
+      const chosen = await Taro.chooseImage({ count: max - value.length, sizeType: ['compressed'] })
       const ids = [...value]
       const previews: Record<string, string> = {}
       for (const file of chosen.tempFiles ?? []) {
