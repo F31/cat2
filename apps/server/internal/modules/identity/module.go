@@ -331,6 +331,11 @@ func (m *Module) UserBrief(ctx context.Context, userID int64) (contract.UserBrie
 	}, nil
 }
 
+// UserIDsByRegion 按行政区划筛用户 ID（供其他模块做地区筛选，避免直读 idn_user）。
+func (m *Module) UserIDsByRegion(ctx context.Context, regions []string, subtree bool) ([]int64, error) {
+	return m.store.UserIDsByRegion(ctx, regions, subtree)
+}
+
 // UpdateNickname 本人修改昵称（去首尾空白，1–20 字）。
 func (m *Module) UpdateNickname(ctx context.Context, userID int64, nickname string) (contract.UserBrief, error) {
 	nick := strings.TrimSpace(nickname)

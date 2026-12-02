@@ -115,26 +115,22 @@ func (s *Store) GetOrderByIdem(ctx context.Context, buyerID int64, idem string) 
 		`SELECT `+orderCols+` FROM trd_order WHERE buyer_id=$1 AND idempotency_key=$2`, buyerID, idem))
 }
 
-// AdminListOrders 后台订单列表（status<0 表示全部）。
-func (s *Store) AdminListOrders(ctx context.Context, status int16, limit, offset int, regions []string, subtree bool) ([]Order, int, error) {
+// AdminListOrders 后台订单列表（status<0 表示全部；regionFilter=true 时按 buyerIDs 过滤）。
+func (s *Store) AdminListOrders(ctx context.Context, status int16, limit, offset int, buyerIDs []int64, regionFilter bool) ([]Order, int, error) {
 	var total int
 	if err := s.pool.QueryRow(ctx, `
-		SELECT count(1) FROM trd_order o LEFT JOIN idn_user u ON u.id=o.buyer_id
+		SELECT count(1) FROM trd_order o
 		WHERE o.deleted_at IS NULL AND ($1 < 0 OR o.status=$1)
-		  AND (COALESCE(cardinality($2::text[]),0)=0 OR u.region_code = ANY($2)
-		    OR ($3 AND EXISTS (SELECT 1 FROM unnest($2::text[]) c
-		      WHERE u.region_code LIKE (CASE WHEN c LIKE '%0000' THEN left(c,2) WHEN c LIKE '%00' THEN left(c,4) ELSE c END) || '%')))`,
-		status, regions, subtree).Scan(&total); err != nil {
+		  AND (NOT $2 OR o.buyer_id = ANY($3))`,
+		status, regionFilter, buyerIDs).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+orderCols+` FROM trd_order
 		 WHERE id IN (
-		   SELECT o.id FROM trd_order o LEFT JOIN idn_user u ON u.id=o.buyer_id
+		   SELECT o.id FROM trd_order o
 		   WHERE o.deleted_at IS NULL AND ($1 < 0 OR o.status=$1)
-		     AND (COALESCE(cardinality($2::text[]),0)=0 OR u.region_code = ANY($2)
-		       OR ($3 AND EXISTS (SELECT 1 FROM unnest($2::text[]) c
-		         WHERE u.region_code LIKE (CASE WHEN c LIKE '%0000' THEN left(c,2) WHEN c LIKE '%00' THEN left(c,4) ELSE c END) || '%'))))
-		 ORDER BY created_at DESC, id DESC LIMIT $4 OFFSET $5`, status, regions, subtree, limit, offset)
+		     AND (NOT $2 OR o.buyer_id = ANY($3)))
+		 ORDER BY created_at DESC, id DESC LIMIT $4 OFFSET $5`, status, regionFilter, buyerIDs, limit, offset)
 	if err != nil {
 		return nil, 0, err
 	}

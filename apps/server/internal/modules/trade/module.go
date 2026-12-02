@@ -71,7 +71,7 @@ func (m *Module) Register(r *module.Registry) error {
 	}
 	m.svc = app.New(app.Options{
 		Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus, Pay: m.deps.Pay,
-		OpenID: openID,
+		OpenID: openID, Identity: m.deps.Identity,
 	})
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/orders", Handler: m.auth(m.handleCreate)},

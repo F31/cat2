@@ -14,6 +14,7 @@ import (
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/statemachine"
+	idcontract "catcube/internal/modules/identity/contract"
 	"catcube/internal/modules/trade/contract"
 	"catcube/internal/modules/trade/internal/domain"
 	"catcube/internal/modules/trade/internal/infra"
@@ -26,7 +27,7 @@ type Repo interface {
 	InsertOrderIdem(ctx context.Context, tx db.Tx, o infra.Order, idem string) error
 	GetOrder(ctx context.Context, id int64) (infra.Order, error)
 	GetOrderByIdem(ctx context.Context, buyerID int64, idem string) (infra.Order, error)
-	AdminListOrders(ctx context.Context, status int16, limit, offset int, regions []string, subtree bool) ([]infra.Order, int, error)
+	AdminListOrders(ctx context.Context, status int16, limit, offset int, buyerIDs []int64, regionFilter bool) ([]infra.Order, int, error)
 	ListExpired(ctx context.Context, limit int) ([]int64, error)
 	CloseOrder(ctx context.Context, id int64) error
 	MarkOrderPaid(ctx context.Context, tx db.Tx, id int64) (bool, error)
@@ -62,27 +63,29 @@ type Repo interface {
 
 // Options 构造参数。
 type Options struct {
-	Repo   Repo
-	Pool   *db.Pool
-	Bus    *eventbus.Bus
-	Pay    ports.Pay
-	OpenID func(ctx context.Context, userID int64) (string, error)
+	Repo     Repo
+	Pool     *db.Pool
+	Bus      *eventbus.Bus
+	Pay      ports.Pay
+	OpenID   func(ctx context.Context, userID int64) (string, error)
+	Identity idcontract.Facade
 }
 
 // Service trade 应用服务。
 type Service struct {
-	repo   Repo
-	pool   *db.Pool
-	bus    *eventbus.Bus
-	pay    ports.Pay
-	openID func(ctx context.Context, userID int64) (string, error)
+	repo     Repo
+	pool     *db.Pool
+	bus      *eventbus.Bus
+	pay      ports.Pay
+	openID   func(ctx context.Context, userID int64) (string, error)
+	identity idcontract.Facade
 
 	mu         sync.RWMutex
 	fulfillers map[string]contract.OrderFulfiller
 }
 
 func New(o Options) *Service {
-	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, pay: o.Pay, openID: o.OpenID,
+	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, pay: o.Pay, openID: o.OpenID, identity: o.Identity,
 		fulfillers: map[string]contract.OrderFulfiller{}}
 }
 
@@ -384,8 +387,24 @@ func (s *Service) GetOrder(ctx context.Context, orderID int64) (contract.Order, 
 }
 
 // AdminListOrders 后台订单列表。
+// 地区筛选由 identity.UserIDsByRegion 解析为买家 ID 集合，本模块不再直读用户表。
 func (s *Service) AdminListOrders(ctx context.Context, status int16, limit, offset int, regions []string, subtree bool) ([]contract.Order, int, error) {
-	rows, total, err := s.repo.AdminListOrders(ctx, status, limit, offset, regions, subtree)
+	var buyerIDs []int64
+	filterByRegion := len(regions) > 0
+	if filterByRegion {
+		if s.identity == nil {
+			return nil, 0, nil
+		}
+		ids, err := s.identity.UserIDsByRegion(ctx, regions, subtree)
+		if err != nil {
+			return nil, 0, err
+		}
+		if len(ids) == 0 {
+			return nil, 0, nil // 该地区无用户 → 无订单，避免退化成"不过滤"
+		}
+		buyerIDs = ids
+	}
+	rows, total, err := s.repo.AdminListOrders(ctx, status, limit, offset, buyerIDs, filterByRegion)
 	if err != nil {
 		return nil, 0, err
 	}

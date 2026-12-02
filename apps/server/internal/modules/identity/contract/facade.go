@@ -75,6 +75,8 @@ type Facade interface {
 	ForceLogoutAll(ctx context.Context, userID int64) (revoked int64, err error)
 	SessionOf(ctx context.Context, userID int64) (activeSessions int, err error)
 	UserBrief(ctx context.Context, userID int64) (UserBrief, error)
+	// UserIDsByRegion 按行政区划筛用户 ID（subtree 按前缀匹配上级区划），供跨模块地区筛选。
+	UserIDsByRegion(ctx context.Context, regions []string, subtree bool) ([]int64, error)
 	// UpdateNickname 本人修改昵称（1–20 字），返回更新后的摘要。
 	UpdateNickname(ctx context.Context, userID int64, nickname string) (UserBrief, error)
 	// SetIdentityType 平台审核通过后切换个人/组织身份（仅后台流程调用）。

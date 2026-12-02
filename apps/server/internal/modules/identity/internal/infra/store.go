@@ -75,6 +75,34 @@ func (s *Store) UserByID(ctx context.Context, id int64) (User, error) {
 	return scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM idn_user WHERE id=$1`, id))
 }
 
+// UserIDsByRegion 按行政区划筛用户 ID（subtree=true 时按前缀匹配上级区划）。
+// 供其他模块做「按地区筛选」的查询，避免直读 idn_user。
+func (s *Store) UserIDsByRegion(ctx context.Context, regions []string, subtree bool) ([]int64, error) {
+	if len(regions) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT id FROM idn_user
+		 WHERE region_code = ANY($1)
+		    OR ($2 AND EXISTS (SELECT 1 FROM unnest($1::text[]) c
+		         WHERE region_code LIKE (CASE WHEN c LIKE '%0000' THEN left(c,2)
+		                                      WHEN c LIKE '%00' THEN left(c,4)
+		                                      ELSE c END) || '%'))`, regions, subtree)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]int64, 0, 64)
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // UsersByIDs 批量查用户（后台列表展示姓名/手机号，避免逐行请求）。
 func (s *Store) UsersByIDs(ctx context.Context, ids []int64) ([]User, error) {
 	if len(ids) == 0 {
