@@ -2,40 +2,17 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Layout, Menu, Button, Space, Dropdown, Modal, Descriptions, Tag, Form, Input, message, theme } from 'antd'
 import type { MenuProps } from 'antd'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Alert } from 'antd'
 import { clearToken } from '../auth'
 import { adminApi, type AdminMenu } from '../api/admin'
+import RequirePerm from '../components/RequirePerm'
+import { useAdminMenus } from '../hooks/useAdminMenus'
 
 const { Header, Sider, Content } = Layout
 
 type GroupInfo = { key: string; label: string; order: number }
 type Me = { user_id: string; nickname: string; super: boolean; roles: Array<{ code: string; name: string }> }
 type PasswordForm = { old_password: string; new_password: string; confirm_password: string }
-
-// 拉取失败时的静态兜底（首页不占菜单；仅保证基本可用）。
-const FALLBACK: AdminMenu[] = [
-  { key: 'content.list', label: '内容列表', path: '/contents', module: 'content', group: 'content', group_label: '内容管理', group_order: 2, order: 1 },
-  { key: 'content.products', label: '产品库', path: '/products', module: 'content', group: 'content', group_label: '内容管理', group_order: 2, order: 3 },
-  { key: 'content.reviews', label: '审核队列', path: '/reviews', module: 'trust', group: 'content', group_label: '内容管理', group_order: 2, order: 2 },
-  { key: 'content.certs', label: '认证审核', path: '/verify-certs', module: 'verify', group: 'content', group_label: '内容管理', group_order: 2, order: 3 },
-  { key: 'trade.orders', label: '订单管理', path: '/orders', module: 'trade', group: 'trade', group_label: '交易与会员', group_order: 3, order: 1 },
-  { key: 'operation.members', label: '会员管理', path: '/members', module: 'ops', group: 'operation', group_label: '运营管理', group_order: 5, order: 3 },
-  { key: 'collab.cubes', label: '猫立方管理', path: '/cubes', module: 'cube', group: 'collab', group_label: '广场', group_order: 4, order: 1 },
-  { key: 'collab.circles', label: '圈子管理', path: '/circles', module: 'circle', group: 'collab', group_label: '广场', group_order: 4, order: 2 },
-  { key: 'operation.channel', label: '运营商', path: '/channel-operators', module: 'channel', group: 'operation', group_label: '运营管理', group_order: 5, order: 1 },
-  { key: 'operation.orgs', label: '组织管理', path: '/organizations', module: 'ops', group: 'operation', group_label: '运营管理', group_order: 5, order: 2 },
-  { key: 'operation.settlements', label: '渠道结算', path: '/channel-settlements', module: 'channel', group: 'operation', group_label: '运营管理', group_order: 5, order: 2 },
-  { key: 'system.users', label: '用户管理', path: '/users', module: 'identity', group: 'system', group_label: '系统管理', group_order: 6, order: 1 },
-  { key: 'system.roles', label: '角色管理', path: '/roles', module: 'ops', group: 'system', group_label: '系统管理', group_order: 6, order: 2 },
-  { key: 'system.settings', label: '系统设置', path: '/system-settings', module: 'ops', group: 'system', group_label: '系统管理', group_order: 6, order: 3 },
-  { key: 'system.feedback', label: '用户反馈', path: '/feedback', module: 'ops', group: 'system', group_label: '系统管理', group_order: 6, order: 8 },
-  { key: 'system.sms', label: '短信网关', path: '/sms-settings', module: 'ops', group: 'system', group_label: '系统管理', group_order: 6, order: 4 },
-  { key: 'system.ocr', label: 'OCR 接入', path: '/ocr-settings', module: 'ops', group: 'system', group_label: '系统管理', group_order: 6, order: 6 },
-  { key: 'system.aiGateway', label: 'AI 网关', path: '/ai-gateway-settings', module: 'ops', group: 'system', group_label: '系统管理', group_order: 6, order: 5 },
-  { key: 'system.audits', label: '日志审计', path: '/audits', module: 'ops', group: 'system', group_label: '系统管理', group_order: 6, order: 4 },
-  { key: 'system.flags', label: '特性开关', path: '/feature-flags', module: 'ops', group: 'system', group_label: '系统管理', group_order: 6, order: 5 },
-  { key: 'system.dead', label: '死信队列', path: '/dead-letters', module: 'ops', group: 'system', group_label: '系统管理', group_order: 6, order: 6 },
-  { key: 'system.notice', label: '通知模板', path: '/templates', module: 'notice', group: 'system', group_label: '系统管理', group_order: 6, order: 7 },
-]
 
 function groupsFromItems(items: AdminMenu[]): GroupInfo[] {
   const m = new Map<string, GroupInfo>()
@@ -97,8 +74,9 @@ export default function AdminLayout() {
   const navigate = useNavigate()
   const location = useLocation()
   const { token } = theme.useToken()
-  const [allItems, setAllItems] = useState<AdminMenu[]>(FALLBACK)
-  const [topGroups, setTopGroups] = useState<GroupInfo[]>(groupsFromItems(FALLBACK))
+  const [allItems, setAllItems] = useState<AdminMenu[]>([])
+  const [topGroups, setTopGroups] = useState<GroupInfo[]>([])
+  const { items: menuItems, loading: menuLoading, error: menuError, reload: reloadMenus } = useAdminMenus()
   const [groupItems, setGroupItems] = useState<AdminMenu[]>([])
   const [activeGroup, setActiveGroup] = useState('')
   const [openGroups, setOpenGroups] = useState<string[]>([])
@@ -126,21 +104,21 @@ export default function AdminLayout() {
     [navigate],
   )
 
+  // 菜单来自 useAdminMenus（服务端已按权限过滤）；不再回退静态菜单，
+  // 否则无权限的入口会被"假菜单"暴露出来。
   useEffect(() => {
-    void (async () => {
-      try {
-        const res = await adminApi.menus()
-        const items = res.items ?? []
-        if (items.length) {
-          setAllItems(items)
-          setTopGroups(res.groups?.length ? res.groups : groupsFromItems(items))
-          const g = groupForPath(items, location.pathname)
-          if (g) await loadGroup(g.key, false)
-        }
-      } catch {
-        /* 回退静态菜单 */
-      }
-    })()
+    if (menuItems.length === 0) {
+      setAllItems([])
+      setTopGroups([])
+      return
+    }
+    setAllItems(menuItems)
+    setTopGroups(groupsFromItems(menuItems))
+    const g = groupForPath(menuItems, location.pathname)
+    if (g) void loadGroup(g.key, false)
+  }, [menuItems])
+
+  useEffect(() => {
     void (async () => {
       try {
         setMe(await adminApi.me())
@@ -252,21 +230,39 @@ export default function AdminLayout() {
       <Layout style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
         {activeItem ? (
           <Sider theme="dark" width={220} className="admin-sider">
-            <Menu
-              theme="dark"
-              mode="inline"
-              selectedKeys={[activeItem.path]}
-              openKeys={openGroups}
-              onOpenChange={(keys) => setOpenGroups(keys.map(String))}
-              items={treeItems}
-              onClick={(e) => {
-                if (String(e.key).startsWith('/')) navigate(e.key)
-              }}
-            />
+            {menuError ? (
+              // 菜单拉取失败不再回退静态菜单（会把无权限入口暴露出来），改为提示 + 重试
+              <Alert
+                type="warning"
+                showIcon
+                style={{ margin: 12 }}
+                message="菜单加载失败"
+                description="请检查网络或稍后重试；页面内容仍可通过地址访问（后端会做权限校验）。"
+                action={
+                  <Button size="small" onClick={reloadMenus} loading={menuLoading}>
+                    重试
+                  </Button>
+                }
+              />
+            ) : (
+              <Menu
+                theme="dark"
+                mode="inline"
+                selectedKeys={[activeItem.path]}
+                openKeys={openGroups}
+                onOpenChange={(keys) => setOpenGroups(keys.map(String))}
+                items={treeItems}
+                onClick={(e) => {
+                  if (String(e.key).startsWith('/')) navigate(e.key)
+                }}
+              />
+            )}
           </Sider>
         ) : null}
         <Content className="admin-content" style={{ padding: 16, minHeight: 0, minWidth: 0, overflow: 'auto' }}>
-          <Outlet />
+          <RequirePerm>
+            <Outlet />
+          </RequirePerm>
         </Content>
       </Layout>
 
