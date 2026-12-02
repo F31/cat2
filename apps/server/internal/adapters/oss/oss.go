@@ -137,13 +137,48 @@ func localPath(bucket, objectKey string) string {
 }
 
 // doSigned 发送签名请求（Date + Authorization），用于服务端 Put/Delete。
+// StatObject 读取对象元信息（HEAD，服务端签名）。
+// 预签名 PUT 无法约束 Content-Length，直传完成后由调用方用它兜底核验尺寸与类型。
+func (c *Client) StatObject(ctx context.Context, bucket, objectKey string) (ports.ObjectInfo, error) {
+	if c.disabled {
+		return ports.ObjectInfo{}, ErrDisabled
+	}
+	if c.Endpoint == "" {
+		return ports.ObjectInfo{}, fmt.Errorf("oss: 未配置对象存储")
+	}
+	resp, err := c.doSignedResp(ctx, http.MethodHead, bucket, objectKey, nil)
+	if err != nil {
+		return ports.ObjectInfo{}, err
+	}
+	defer resp.Body.Close()
+	size := resp.ContentLength
+	if v := resp.Header.Get("Content-Length"); v != "" {
+		if n, perr := strconv.ParseInt(v, 10, 64); perr == nil {
+			size = n
+		}
+	}
+	return ports.ObjectInfo{Size: size, ContentType: resp.Header.Get("Content-Type")}, nil
+}
+
+var _ ports.ObjectStatter = (*Client)(nil)
+
 func (c *Client) doSigned(ctx context.Context, method, bucket, objectKey string, body io.Reader) error {
-	if err := c.requireKeys(); err != nil {
+	resp, err := c.doSignedResp(ctx, method, bucket, objectKey, body)
+	if err != nil {
 		return err
+	}
+	defer resp.Body.Close()
+	return nil
+}
+
+// doSignedResp 执行带 OSS 签名头的请求，返回响应（调用方负责关闭 Body）。
+func (c *Client) doSignedResp(ctx context.Context, method, bucket, objectKey string, body io.Reader) (*http.Response, error) {
+	if err := c.requireKeys(); err != nil {
+		return nil, err
 	}
 	u, err := c.objectURL(bucket, objectKey)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	date := c.now().UTC().Format(http.TimeFormat)
 	// 服务端签名使用 Date，不是 Expires。
@@ -153,20 +188,20 @@ func (c *Client) doSigned(ctx context.Context, method, bucket, objectKey string,
 	sig := base64.StdEncoding.EncodeToString(mac.Sum(nil))
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Date", date)
 	req.Header.Set("Authorization", "OSS "+c.accessKey+":"+sig)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("oss: %s %s 失败 HTTP %d: %s", method, objectKey, resp.StatusCode, strings.TrimSpace(string(raw)))
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("oss: %s %s 失败 HTTP %d: %s", method, objectKey, resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
-	return nil
+	return resp, nil
 }
 
 func (c *Client) Put(ctx context.Context, bucket, objectKey string, r io.Reader) error {

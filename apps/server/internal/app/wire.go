@@ -1096,7 +1096,7 @@ func (a *App) Serve(ctx context.Context) error {
 	a.ready.Store(true)
 	srv := &http.Server{
 		Addr:              a.Config.HTTPAddr,
-		Handler:           httpx.Secure(a.Config.Env == "production", pagination.Middleware(a.Config.PaginationMaxLimit, obs.RequestIDMiddleware(a.Mux))),
+		Handler:           httpx.Secure(a.Config.Env == "production", pagination.Middleware(a.Config.PaginationMaxLimit, obs.RequestIDMiddleware(obs.RecoverMiddleware(a.Mux)))),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      120 * time.Second,

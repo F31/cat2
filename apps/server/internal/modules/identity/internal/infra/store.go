@@ -147,7 +147,7 @@ func (s *Store) AdminSearchUsers(ctx context.Context, f AdminUserFilter) ([]Admi
 		   AND ($7 = 0 OR created_at < to_timestamp($7))
 		 ORDER BY created_at DESC NULLS LAST, id DESC
 		 LIMIT $8 OFFSET $9`,
-		f.Status, f.Q, f.PhoneHMAC, f.RealnameState, f.IdentityType, f.FromUnix, f.ToUnix, f.Limit, f.Offset)
+		f.Status, db.LikeEscape(f.Q), f.PhoneHMAC, f.RealnameState, f.IdentityType, f.FromUnix, f.ToUnix, f.Limit, f.Offset)
 	if err != nil {
 		return nil, err
 	}

@@ -9,7 +9,9 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -95,15 +97,20 @@ func Log(ctx context.Context) *slog.Logger {
 // MaskPhone 日志脱敏出口（手机号一律经此输出）。
 func MaskPhone(p string) string { return mask.Phone(p) }
 
+// reqSeq 请求序号（原子自增，避免多 goroutine 并发时数据竞争）。
+var reqSeq atomic.Int64
+
+// validRequestID 客户端传入的 X-Request-ID 只接受安全字符与合理长度：
+// 它会被写进响应头与每一行日志，直接采信可被注入/伪造（换行、超长、日志字段污染）。
+var requestIDRe = regexp.MustCompile(`^[A-Za-z0-9._:-]{8,64}$`)
+
 // RequestIDMiddleware 为每个请求注入 request_id 与 trace 上下文（W3C traceparent 透传/生成）并写访问日志。
 // 已装配 OTel SDK 时记录 server span 并导出；未启用时回退轻量生成（日志/响应头仍可关联）。
 func RequestIDMiddleware(next http.Handler) http.Handler {
-	var seq int64
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seq++
-		id := r.Header.Get("X-Request-ID")
-		if id == "" {
-			id = time.Now().Format("20060102150405") + "-" + itoa(seq)
+		id := strings.TrimSpace(r.Header.Get("X-Request-ID"))
+		if !requestIDRe.MatchString(id) {
+			id = time.Now().Format("20060102150405") + "-" + strconv.FormatInt(reqSeq.Add(1), 10)
 		}
 		w.Header().Set("X-Request-ID", id)
 		// API 响应禁止缓存（含个人信息/令牌相关数据），避免浏览器或中间代理留存

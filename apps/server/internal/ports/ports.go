@@ -41,6 +41,19 @@ type Storage interface {
 	Delete(ctx context.Context, bucket, objectKey string) error
 }
 
+// ObjectInfo 对象元信息（直传后的尺寸/类型兜底校验）。
+type ObjectInfo struct {
+	Size        int64
+	ContentType string
+}
+
+// ObjectStatter 可选能力：读取对象元信息。
+// 预签名 PUT 无法在签名里约束 Content-Length，所以直传完成后要再核一次尺寸与类型；
+// 实现方按能力提供（本地目录/OSS/COS），调用方用类型断言，拿不到就跳过校验。
+type ObjectStatter interface {
+	StatObject(ctx context.Context, bucket, objectKey string) (ObjectInfo, error)
+}
+
 // StorageStatus 存储连接与配置摘要（后台监控用，不含密钥）。
 type StorageStatus struct {
 	Provider   string    `json:"provider"` // local/oss/cos

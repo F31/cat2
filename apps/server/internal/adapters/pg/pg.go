@@ -97,10 +97,11 @@ func (s *Search) queryTrigram(ctx context.Context, docType, q string, limit int)
 }
 
 func (s *Search) querySimple(ctx context.Context, docType, q string, limit int) ([]string, error) {
+	// 用户输入里的 % / _ 必须转义，否则"包含匹配"会被放大成任意通配（可枚举全库）。
 	return s.scanIDs(ctx,
 		`SELECT doc_id FROM sys_search_doc
 		 WHERE doc_type=$1 AND (title ILIKE '%' || $2 || '%' OR doc::text ILIKE '%' || $2 || '%')
-		 ORDER BY updated_at DESC LIMIT $3`, docType, q, limit)
+		 ORDER BY updated_at DESC LIMIT $3`, docType, db.LikeEscape(q), limit)
 }
 
 func (s *Search) scanIDs(ctx context.Context, sql string, args ...any) ([]string, error) {

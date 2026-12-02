@@ -33,3 +33,28 @@ func TestLocalStorePutOpenDeleteUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestStatObject 直传兜底校验：本地目录也要能读到对象大小与类型。
+func TestStatObject(t *testing.T) {
+	s, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := s.Put(ctx, "default", "img/a.png", strings.NewReader("0123456789")); err != nil {
+		t.Fatal(err)
+	}
+	info, err := s.StatObject(ctx, "default", "img/a.png")
+	if err != nil {
+		t.Fatalf("StatObject: %v", err)
+	}
+	if info.Size != 10 {
+		t.Fatalf("Size = %d，期望 10", info.Size)
+	}
+	if info.ContentType == "" {
+		t.Fatal("应按扩展名推断出 Content-Type")
+	}
+	if _, err := s.StatObject(ctx, "default", "img/missing.png"); err == nil {
+		t.Fatal("不存在的对象应返回错误")
+	}
+}

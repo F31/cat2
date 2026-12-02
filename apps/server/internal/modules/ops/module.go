@@ -219,7 +219,7 @@ func (m *Module) handleAudits(w http.ResponseWriter, req *http.Request) {
 		add("result=$%d", v)
 	}
 	if v := q.Get("target_ref"); v != "" {
-		add("target_ref::text LIKE '%%'||$%d||'%%'", v)
+		add("target_ref::text LIKE '%%'||$%d||'%%'", db.LikeEscape(v))
 	}
 	if v := q.Get("from"); v != "" {
 		add("created_at >= to_timestamp($%d::bigint)", v)

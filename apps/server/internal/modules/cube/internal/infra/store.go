@@ -155,7 +155,7 @@ func (s *Store) AdminListCubes(ctx context.Context, q string, limit int) ([]Cube
 	if q == "" {
 		return s.queryCubes(ctx, `SELECT `+cubeCols+` FROM cub_cube c ORDER BY c.created_at DESC LIMIT $1`, limit)
 	}
-	return s.queryCubes(ctx, `SELECT `+cubeCols+` FROM cub_cube c WHERE c.name ILIKE '%'||$1||'%' ORDER BY c.created_at DESC LIMIT $2`, q, limit)
+	return s.queryCubes(ctx, `SELECT `+cubeCols+` FROM cub_cube c WHERE c.name ILIKE '%'||$1||'%' ORDER BY c.created_at DESC LIMIT $2`, db.LikeEscape(q), limit)
 }
 
 func (s *Store) queryCubes(ctx context.Context, sql string, args ...any) ([]Cube, error) {

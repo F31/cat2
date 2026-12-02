@@ -6,10 +6,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"mime"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"catcube/internal/ports"
 )
 
 // Store 本地目录存储。
@@ -53,6 +56,21 @@ func (s *Store) path(bucket, key string) (string, error) {
 func (s *Store) PresignUpload(context.Context, string, string, string, time.Duration) (string, error) {
 	return "", fmt.Errorf("local storage: 本地目录请使用服务端上传接口")
 }
+
+// StatObject 读取本地对象元信息（直传兜底校验用）。
+func (s *Store) StatObject(_ context.Context, bucket, key string) (ports.ObjectInfo, error) {
+	p, err := s.path(bucket, key)
+	if err != nil {
+		return ports.ObjectInfo{}, err
+	}
+	st, err := os.Stat(p)
+	if err != nil {
+		return ports.ObjectInfo{}, err
+	}
+	return ports.ObjectInfo{Size: st.Size(), ContentType: mime.TypeByExtension(filepath.Ext(p))}, nil
+}
+
+var _ ports.ObjectStatter = (*Store)(nil)
 
 func (s *Store) URL(_ context.Context, _ string, _ string, _ string) (string, error) {
 	// 本地对象必须经 media 的 file_id 签名路由访问，media.URL 会特殊处理。

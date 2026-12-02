@@ -12,8 +12,11 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
+
+	"catcube/internal/ports"
 )
 
 // Client 腾讯云 COS 客户端。
@@ -160,6 +163,25 @@ func (c *Client) do(ctx context.Context, method, key string, body io.Reader, que
 	}
 	return resp, nil
 }
+
+// StatObject 读取对象元信息（HEAD，COS 签名）。
+// 预签名 PUT 无法约束 Content-Length，直传完成后由调用方用它兜底核验尺寸与类型。
+func (c *Client) StatObject(ctx context.Context, _ string, key string) (ports.ObjectInfo, error) {
+	resp, err := c.do(ctx, http.MethodHead, key, nil, nil)
+	if err != nil {
+		return ports.ObjectInfo{}, err
+	}
+	defer resp.Body.Close()
+	size := resp.ContentLength
+	if v := resp.Header.Get("Content-Length"); v != "" {
+		if n, perr := strconv.ParseInt(v, 10, 64); perr == nil {
+			size = n
+		}
+	}
+	return ports.ObjectInfo{Size: size, ContentType: resp.Header.Get("Content-Type")}, nil
+}
+
+var _ ports.ObjectStatter = (*Client)(nil)
 
 func (c *Client) Put(ctx context.Context, _ string, key string, r io.Reader) error {
 	resp, err := c.do(ctx, http.MethodPut, key, r, nil)

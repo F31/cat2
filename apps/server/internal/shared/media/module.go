@@ -285,8 +285,38 @@ func (m *Module) localMediaURL(ctx context.Context, fileID int64) string {
 	return base + path
 }
 
+// verifyDirectUpload 直传兜底校验：预签名 PUT 只签了 Content-Type，约束不到 Content-Length，
+// 客户端可以往存储里塞超大对象。绑定（首次被业务引用）时若能读到对象元信息就核一次；
+// 读不到（本地开发、尚未上传、远端不支持 HEAD）不阻断，交给后续读取流程。
+func (m *Module) verifyDirectUpload(ctx context.Context, fileID int64) error {
+	st, ok := m.storage.(ports.ObjectStatter)
+	if !ok {
+		return nil
+	}
+	var bucket, key string
+	if err := m.pool.QueryRow(ctx, `SELECT bucket, object_key FROM med_file WHERE id=$1`, fileID).
+		Scan(&bucket, &key); err != nil {
+		return err
+	}
+	info, err := st.StatObject(ctx, bucket, key)
+	if err != nil {
+		return nil
+	}
+	if limit := m.maxSizeBytes(ctx); info.Size > limit {
+		return fmt.Errorf("media: 文件超过大小上限（%d > %d 字节）", info.Size, limit)
+	}
+	if ct := strings.ToLower(strings.TrimSpace(strings.Split(info.ContentType, ";")[0])); ct != "" && !allowedMime[ct] {
+		return fmt.Errorf("media: 文件类型不允许（%s）", ct)
+	}
+	return nil
+}
+
 // Bind 引用计数 +1（owner_ref 为 jsonb：以 {"ref":"type:id"} 结构存储，兼容 EntityRef）。
 func (m *Module) Bind(ctx context.Context, fileID int64, ownerRef string) error {
+	// 直传（预签名 PUT）无法在签名里约束 Content-Length，绑定前若有能力就核一次实际大小与类型。
+	if err := m.verifyDirectUpload(ctx, fileID); err != nil {
+		return err
+	}
 	raw, err := json.Marshal(map[string]string{"ref": ownerRef})
 	if err != nil {
 		return err

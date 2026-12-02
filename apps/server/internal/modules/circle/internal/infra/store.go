@@ -194,7 +194,7 @@ func (s *Store) ListDiscover(ctx context.Context, q, region string, typ int16, s
 		  AND ($1 = '' OR c.name ILIKE '%' || $1 || '%' OR COALESCE(c.intro,'') ILIKE '%' || $1 || '%')
 		  AND ($2 = '' OR left(c.region_code, length($2))=$2)
 		  AND ($3 = 0 OR c.type=$3)
-		ORDER BY `+order+` LIMIT $4 OFFSET $5`, q, region, typ, limit, offset)
+		ORDER BY `+order+` LIMIT $4 OFFSET $5`, db.LikeEscape(q), region, typ, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -851,7 +851,7 @@ func (s *Store) AdminCircles(ctx context.Context, q string, limit, status int) (
 		SELECT id, name, type, status, owner_user_id, member_count, COALESCE(region_code,''), created_at, prev_status
 		FROM cir_circle
 		WHERE ($1 = '' OR name ILIKE '%' || $1 || '%') AND ($3 < 0 OR status=$3)
-		ORDER BY created_at DESC LIMIT $2`, q, limit, status)
+		ORDER BY created_at DESC LIMIT $2`, db.LikeEscape(q), limit, status)
 	if err != nil {
 		return nil, err
 	}
