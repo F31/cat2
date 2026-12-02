@@ -2039,6 +2039,11 @@ type CreateUploadParams struct {
 // CreateUploadJSONBodyContentType defines parameters for CreateUpload.
 type CreateUploadJSONBodyContentType string
 
+// MediaURLsJSONBody defines parameters for MediaURLs.
+type MediaURLsJSONBody struct {
+	FileIds []string `json:"file_ids"`
+}
+
 // MediaRawParams defines parameters for MediaRaw.
 type MediaRawParams struct {
 	Exp int    `form:"exp" json:"exp"`
@@ -2325,6 +2330,9 @@ type UploadMediaMultipartRequestBody UploadMediaMultipartBody
 
 // CreateUploadJSONRequestBody defines body for CreateUpload for application/json ContentType.
 type CreateUploadJSONRequestBody CreateUploadJSONBody
+
+// MediaURLsJSONRequestBody defines body for MediaURLs for application/json ContentType.
+type MediaURLsJSONRequestBody MediaURLsJSONBody
 
 // OpenMembershipJSONRequestBody defines body for OpenMembership for application/json ContentType.
 type OpenMembershipJSONRequestBody = OpenMembershipInput
@@ -2820,6 +2828,9 @@ type ServerInterface interface {
 	// CreateUpload 申请受限直传凭证（表单直传；policy 内限制大小与 key）
 	// (POST /media/uploads)
 	CreateUpload(w http.ResponseWriter, r *http.Request, params CreateUploadParams)
+	// MediaURLs 批量换取图片访问地址（列表/详情一次签名多张，单次最多 30 张）
+	// (POST /media/urls)
+	MediaURLs(w http.ResponseWriter, r *http.Request)
 	// MediaURL 取图片访问地址（短时签名 URL，小程序 <Image> 可直接加载）
 	// (GET /media/{id})
 	MediaURL(w http.ResponseWriter, r *http.Request, id string)
@@ -6980,6 +6991,20 @@ func (siw *ServerInterfaceWrapper) CreateUpload(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// MediaURLs operation middleware
+func (siw *ServerInterfaceWrapper) MediaURLs(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MediaURLs(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // MediaURL operation middleware
 func (siw *ServerInterfaceWrapper) MediaURL(w http.ResponseWriter, r *http.Request) {
 
@@ -8155,6 +8180,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dict/{dimension}/recent", wrapper.DictRecentTouch)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/media/upload", wrapper.UploadMedia)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/media/uploads", wrapper.CreateUpload)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/media/urls", wrapper.MediaURLs)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/media/{id}", wrapper.MediaURL)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/media/{id}/raw", wrapper.MediaRaw)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/cubes", wrapper.ListMyCubes)

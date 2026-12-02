@@ -1775,6 +1775,44 @@ paths:
                             description: 表单直传字段（POST multipart 时随文件提交；policy 已限制 content-length-range 与 key）
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /media/urls:
+    post:
+      tags: [media]
+      summary: 批量换取图片访问地址（列表/详情一次签名多张，单次最多 30 张）
+      operationId: mediaURLs
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [file_ids]
+              properties:
+                file_ids:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: 成功换取的签名 URL（无权限或不存在的 id 不返回）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                file_id: { type: string }
+                                url: { type: string }
+                                expires_in: { type: integer }
   /media/{id}:
     get:
       tags: [media]

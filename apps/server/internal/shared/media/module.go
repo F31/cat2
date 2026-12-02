@@ -176,6 +176,8 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/media/limits", Handler: m.handleMediaLimits},
 		// 小程序展示：先取短时签名 URL，再由 <Image> 直接加载（<Image> 不支持自定义请求头）
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/media/{id}", Handler: m.auth(m.handleUserURL)},
+		// 批量换取签名 URL：列表/详情一次签名多张图，避免逐图请求
+		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/media/urls", Handler: m.auth(m.handleUserURLs)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/media/{id}/raw", Handler: m.handleUserRaw},
 		// 后台：组织资质等材料上传与访问（运营管理）
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/media/uploads", Handler: m.handleAdminUpload, Admin: true, Perm: rbac.PermMediaWrite},
@@ -518,6 +520,76 @@ func (m *Module) handleUserURL(w http.ResponseWriter, req *http.Request) {
 		"url":        fmt.Sprintf("/media/%d/raw?exp=%d&sig=%s", id, exp, m.signMediaURL(id, exp)),
 		"expires_in": int(ttl.Seconds()),
 	})
+}
+
+// handleUserURLs 批量换取图片短时访问地址（POST /media/urls）。
+// 详情/列表一次签名多张图，避免逐图各发一次请求（详情 6 张图原本 6 次往返）。
+// 私有文件（owner_ref 以 user: 开头）仍只返回给本人；无权限的 id 直接跳过，不报错。
+func (m *Module) handleUserURLs(w http.ResponseWriter, req *http.Request) {
+	var body struct {
+		FileIDs []string `json:"file_ids"`
+	}
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+		writeMediaErr(w, http.StatusBadRequest, 1, "参数错误")
+		return
+	}
+	if len(body.FileIDs) > 30 {
+		writeMediaErr(w, http.StatusBadRequest, 1, "单次最多 30 张")
+		return
+	}
+	uid := mediaUserID(req)
+	if !m.allowURL(req.Context(), uid) {
+		writeMediaErr(w, http.StatusTooManyRequests, 429, "请求过于频繁")
+		return
+	}
+	ids := make([]int64, 0, len(body.FileIDs))
+	seen := make(map[int64]bool, len(body.FileIDs))
+	for _, raw := range body.FileIDs {
+		id, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+		if err != nil || id == 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	// 一次查询取归属，避免逐张回表
+	allowed := make(map[int64]bool, len(ids))
+	if len(ids) > 0 {
+		rows, err := m.pool.Query(req.Context(),
+			`SELECT id, COALESCE(owner_ref->>'ref','') FROM med_file WHERE id = ANY($1)`, ids)
+		if err != nil {
+			writeMediaErr(w, http.StatusInternalServerError, 9, "服务错误")
+			return
+		}
+		for rows.Next() {
+			var id int64
+			var ref string
+			if rows.Scan(&id, &ref) != nil {
+				continue
+			}
+			if strings.HasPrefix(ref, "user:") {
+				ownerID, _ := strconv.ParseInt(strings.TrimPrefix(ref, "user:"), 10, 64)
+				allowed[id] = ownerID != 0 && ownerID == uid
+			} else {
+				allowed[id] = true
+			}
+		}
+		rows.Close()
+	}
+	ttl := m.mediaURLTTL(req.Context())
+	exp := time.Now().Add(ttl).Unix()
+	items := make([]map[string]any, 0, len(ids))
+	for _, id := range ids {
+		if !allowed[id] {
+			continue
+		}
+		items = append(items, map[string]any{
+			"file_id":    strconv.FormatInt(id, 10),
+			"url":        fmt.Sprintf("/media/%d/raw?exp=%d&sig=%s", id, exp, m.signMediaURL(id, exp)),
+			"expires_in": int(ttl.Seconds()),
+		})
+	}
+	writeMediaData(w, map[string]any{"items": items})
 }
 
 // handleUserRaw 校验签名后输出图片字节（无 Bearer：供 <Image> 直接加载）。

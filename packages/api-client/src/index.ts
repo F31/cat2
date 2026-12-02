@@ -1126,6 +1126,14 @@ export function createClient(opts: ClientOptions) {
     mediaURL(id: string) {
       return call<{ url: string; expires_in: number }>('GET', `/media/${encodeURIComponent(id)}`)
     },
+    // 批量换取签名 URL：列表/详情一次请求替代逐图请求（详情 6 张图原本 6 次往返）
+    mediaURLs(fileIds: string[]) {
+      return call<{ items: Array<{ file_id: string; url: string; expires_in: number }> }>(
+        'POST',
+        '/media/urls',
+        { file_ids: fileIds },
+      )
+    },
 
     // ---- 猫立方 ----
     listCubes() {
