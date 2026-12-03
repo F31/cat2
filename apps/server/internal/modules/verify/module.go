@@ -40,6 +40,8 @@ type Deps struct {
 	OCRReject    bool
 	// Entities 实体解析注册表（归属记录的用户/组织名称，避免直读画像表）
 	Entities *entityref.Registry
+	// MaxMaterials 每类认证/核验材料上限（0=默认 3，由 CATCUBE_VERIFY_MAX_MATERIALS 配置）
+	MaxMaterials int
 }
 
 // Module verify 模块。
@@ -62,6 +64,7 @@ func (m *Module) Register(r *module.Registry) error {
 		Repo: m.store, Pool: m.deps.Pool, Bus: m.deps.Bus, Verify: m.deps.Verify,
 		Identity: m.deps.Identity, Encrypt: m.deps.Encryptor, ManualReview: m.deps.ManualReview,
 		Media: m.deps.Media, OCR: m.deps.OCR, OCRReject: m.deps.OCRReject, Entities: m.deps.Entities,
+		MaxMaterials: m.deps.MaxMaterials,
 	})
 	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
 		Topic: "identity.UserDeactivated.v1", Handler: m.handleUserDeactivated,

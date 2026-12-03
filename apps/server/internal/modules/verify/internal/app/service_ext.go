@@ -34,8 +34,17 @@ var (
 	ErrIDCardMaterials   = errors.New("verify: 请上传身份证正反面两张图片")
 )
 
-// maxMaterials 每类认证/核验最多材料数（PRD 8.4）。
-const maxMaterials = 3
+// maxMaterialsDefault 每类认证/核验最多材料数（PRD 8.4）默认值；
+// 可用 CATCUBE_VERIFY_MAX_MATERIALS 覆盖（见 Service.maxMaterials）。
+const maxMaterialsDefault = 3
+
+// maxMaterials 取生效的材料上限：Options.MaxMaterials>0 时以配置为准。
+func (s *Service) maxMaterials() int {
+	if s.maxMaterialsVal > 0 {
+		return s.maxMaterialsVal
+	}
+	return maxMaterialsDefault
+}
 
 // CertifyFor 提交非实名类认证（2~5）：材料必填、进入平台/企业待审。
 func (s *Service) CertifyFor(ctx context.Context, userID int64, in contract.CertifyInput) (contract.Cert, error) {
@@ -56,7 +65,7 @@ func (s *Service) certify(ctx context.Context, userID int64, in contract.Certify
 	if !in.Agreed {
 		return contract.Cert{}, domain.ErrAgreementRequired
 	}
-	if len(in.MaterialFileIDs) == 0 || len(in.MaterialFileIDs) > maxMaterials {
+	if len(in.MaterialFileIDs) == 0 || len(in.MaterialFileIDs) > s.maxMaterials() {
 		return contract.Cert{}, ErrMaterialsRequired
 	}
 	// 所有非实名认证均以通过实名认证为前提；后台代组织提交由管理员核验主体。
@@ -299,7 +308,7 @@ func (s *Service) ApplyAffiliation(ctx context.Context, userID, orgID int64, rol
 	if orgID == 0 {
 		return contract.Affiliation{}, ErrOrgIDRequired
 	}
-	if len(proofFileIDs) > maxMaterials {
+	if len(proofFileIDs) > s.maxMaterials() {
 		return contract.Affiliation{}, ErrMaterialsRequired
 	}
 	if ok, err := s.IsRealname(ctx, userID); err != nil || !ok {
@@ -349,7 +358,7 @@ func (s *Service) AssistAffiliation(ctx context.Context, orgID, userID int64, ro
 	if orgID == 0 || userID == 0 {
 		return contract.Affiliation{}, ErrOrgIDRequired
 	}
-	if len(proofFileIDs) > maxMaterials {
+	if len(proofFileIDs) > s.maxMaterials() {
 		return contract.Affiliation{}, ErrMaterialsRequired
 	}
 	if ok, err := s.IsRealname(ctx, userID); err != nil || !ok {

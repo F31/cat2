@@ -39,20 +39,12 @@ func BadRequest(code int, message string) *Error {
 	return New(http.StatusBadRequest, code, message)
 }
 
-func Unauthorized(code int, message string) *Error {
-	return New(http.StatusUnauthorized, code, message)
-}
-
 func Forbidden(code int, message string) *Error {
 	return New(http.StatusForbidden, code, message)
 }
 
 func NotFound(code int, message string) *Error {
 	return New(http.StatusNotFound, code, message)
-}
-
-func Conflict(code int, message string) *Error {
-	return New(http.StatusConflict, code, message)
 }
 
 func TooManyRequests(code int, message string) *Error {

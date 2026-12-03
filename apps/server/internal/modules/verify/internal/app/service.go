@@ -84,6 +84,8 @@ type Options struct {
 	OCR          ports.OCR
 	OCRReject    bool
 	Entities     *entityref.Registry
+	// MaxMaterials 每类认证/核验材料上限（0=用默认 3，可由 CATCUBE_VERIFY_MAX_MATERIALS 配置）
+	MaxMaterials int
 }
 
 // Service 认证应用服务。
@@ -100,13 +102,15 @@ type Service struct {
 	ocr          ports.OCR
 	ocrReject    bool
 	entities     *entityref.Registry
+	// maxMaterialsVal 每类认证/核验材料上限（0=默认），来自配置。
+	maxMaterialsVal int
 }
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, verify: o.Verify,
 		identity: o.Identity, enc: o.Encrypt, engine: statemachine.NewEngine(nil),
 		manualReview: o.ManualReview, media: o.Media, ocr: o.OCR, ocrReject: o.OCRReject,
-		entities: o.Entities}
+		entities: o.Entities, maxMaterialsVal: o.MaxMaterials}
 }
 
 // fillAffNames 给归属记录补用户/组织名称（entityref：user / org），不再跨模块查画像表。

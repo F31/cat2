@@ -322,32 +322,6 @@ func withoutSelf(cards []discoverycontract.Card, uid int64) []discoverycontract.
 	return out
 }
 
-// mediaList 取字段里第一个非空媒体 id 列表。
-// 列表卡片目前只下发封面（见 content.CardMetasOf）；接入轮播图时复用此函数。
-func mediaList(fields map[string]any, keys ...string) []string {
-	for _, key := range keys {
-		raw, ok := fields[key]
-		if !ok {
-			continue
-		}
-		list, ok := raw.([]any)
-		if !ok {
-			continue
-		}
-		out := make([]string, 0, len(list))
-		for _, v := range list {
-			s := strings.TrimSpace(fmt.Sprint(v))
-			if s != "" && s != "<nil>" && s != "0" {
-				out = append(out, s)
-			}
-		}
-		if len(out) > 0 {
-			return out
-		}
-	}
-	return nil
-}
-
 func (a *Aggregator) handleHomeFeed(w http.ResponseWriter, req *http.Request) {
 	uid := userIDFrom(req.Context())
 	offset, _ := strconv.Atoi(req.URL.Query().Get("offset"))
@@ -964,11 +938,6 @@ func contactKey(uid int64) string {
 func nextDay() time.Time {
 	n := time.Now()
 	return time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, n.Location()).AddDate(0, 0, 1)
-}
-
-// adminAuth 后台只读聚合的硬门槛：登录 + 平台管理员（非管理员 403）。
-func (a *Aggregator) adminAuth(next http.HandlerFunc) http.HandlerFunc {
-	return a.adminAuthPerm("", next)
 }
 
 // adminGuard 后台守卫：与 wire 的后台路由共用 adminauth 的同一套策略
