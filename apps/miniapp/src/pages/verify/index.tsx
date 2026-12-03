@@ -5,6 +5,7 @@ import { View, Text, Button } from '@tarojs/components'
 import type { Cert, Affiliation } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
+import { mediaURLs } from '../../services/media'
 import FormField from '../../components/FormField'
 import EntityPicker from '../../components/EntityPicker'
 import Uploader from '../../components/Uploader'
@@ -305,6 +306,21 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
       setPendingCerts(pc.items ?? [])
     } catch {
       setPendingCerts([])
+    }
+  }
+
+  // 预览认证材料（企业管理员审核时要能看到图，而不是只知道"有几份"）
+  const previewMaterials = async (fileIds: string[]) => {
+    if (fileIds.length === 0) return
+    try {
+      const urls = (await mediaURLs(fileIds)).filter((u): u is string => Boolean(u))
+      if (urls.length === 0) {
+        Taro.showToast({ title: '材料加载失败', icon: 'none' })
+        return
+      }
+      void Taro.previewImage({ urls, current: urls[0] })
+    } catch {
+      Taro.showToast({ title: '材料加载失败', icon: 'none' })
     }
   }
 
@@ -632,8 +648,18 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
               <View key={`pc-${String(c.id)}`} className="detail-block">
                 <Text className="detail-block__body">
                   认证 #{String(c.id)} · 提交于{' '}
-                  {c.submitted_at ? c.submitted_at.slice(0, 16).replace('T', ' ') : ''} · 状态：待审核
+                  {c.submitted_at ? c.submitted_at.slice(0, 16).replace('T', ' ') : ''} · 材料{' '}
+                  {c.material_file_ids?.length ?? 0} 份
                 </Text>
+                {(c.material_file_ids?.length ?? 0) > 0 ? (
+                  <Text
+                    className="detail-block__body"
+                    style={{ color: '#2f54eb' }}
+                    onClick={() => void previewMaterials(c.material_file_ids ?? [])}
+                  >
+                    查看认证材料 ›
+                  </Text>
+                ) : null}
                 <View className="detail-actions" style={{ marginTop: '16px' }}>
                   <Button size="mini" className="btn-primary" onClick={() => void decideOrgCert(String(c.id), true)}>
                     审核通过

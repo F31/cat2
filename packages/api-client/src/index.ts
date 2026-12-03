@@ -424,6 +424,8 @@ export interface Cert {
   target_org_id?: string
   status: number
   reject_reason?: string
+  /** 认证材料文件 id（审核方用于预览） */
+  material_file_ids?: string[]
   submitted_at: string
   reviewed_at?: string | null
   extra?: Record<string, string>
