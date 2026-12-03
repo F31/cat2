@@ -32,6 +32,8 @@ type Repo interface {
 	LatestOfType(ctx context.Context, userID int64, certType int16) (infra.Cert, error)
 	InsertPending(ctx context.Context, tx db.Tx, c infra.Cert, reviewerType int16, extra []byte) error
 	DecideCert(ctx context.Context, tx db.Tx, id, reviewerID int64, status int16, reason string) (bool, error)
+	// SetCertExtraKey 往认证 extra 写键（认证通过时快照企业名称）。
+	SetCertExtraKey(ctx context.Context, tx db.Tx, id int64, key, value string) error
 	PendingCerts(ctx context.Context, reviewerType int16, orgID int64, limit int) ([]infra.Cert, error)
 	// PendingOrgCerts 企业管理员视角的待审认证（reviewer_type=2 且目标组织在其管理下）。
 	PendingOrgCerts(ctx context.Context, reviewerID int64, limit int) ([]infra.Cert, error)

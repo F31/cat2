@@ -403,6 +403,17 @@ func (s *Store) DecideCert(ctx context.Context, tx db.Tx, id, reviewerID int64, 
 	return tag.RowsAffected() > 0, nil
 }
 
+// SetCertExtraKey 往认证记录的 extra 里写一个键（jsonb 合并，保留已有键）。
+// 用途：认证通过时快照企业名称（extra.org_name），后续改名可与之比对。
+func (s *Store) SetCertExtraKey(ctx context.Context, tx db.Tx, id int64, key, value string) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE vfy_certification
+		   SET extra = COALESCE(extra, '{}'::jsonb) || jsonb_build_object($2::text, $3::text),
+		       updated_at = now()
+		 WHERE id=$1`, id, key, value)
+	return err
+}
+
 // PendingCerts 待审列表（reviewerType=0 表示全部，orgID>0 时限定组织类）。
 func (s *Store) PendingCerts(ctx context.Context, reviewerType int16, orgID int64, limit int) ([]Cert, error) {
 	if limit <= 0 || limit > 200 {

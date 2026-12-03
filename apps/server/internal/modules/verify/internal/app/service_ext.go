@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/obs"
 	"catcube/internal/modules/verify/contract"
 	"catcube/internal/modules/verify/internal/domain"
 	"catcube/internal/modules/verify/internal/infra"
+	"catcube/internal/shared/entityref"
 	"catcube/pkg/ids"
 )
 
@@ -191,6 +193,15 @@ func (s *Service) ReviewCert(ctx context.Context, certID, reviewerID int64, revi
 				return err
 			}
 		}
+		// 企业/机构认证通过：把当时的企业名称快照进 extra.org_name，
+		// 以后改名即可与快照比对，发现"认证主体与显示名称不一致"。
+		if c.CertType == contract.CertEnterprise || c.CertType == contract.CertInstitution {
+			if name := s.displayName(ctx, c.UserID); name != "" {
+				if err := s.repo.SetCertExtraKey(ctx, tx, certID, "org_name", name); err != nil {
+					return err
+				}
+			}
+		}
 		if s.bus == nil {
 			return nil
 		}
@@ -210,6 +221,18 @@ func (s *Service) ReviewCert(ctx context.Context, certID, reviewerID int64, revi
 	}
 	obs.Default().Inc("catcube_cert_reviewed_total")
 	return nil
+}
+
+// displayName 账号当前的展示名称（名片名称，经 entityref 解析，不直读画像表）。
+func (s *Service) displayName(ctx context.Context, userID int64) string {
+	if s.entities == nil || userID == 0 {
+		return ""
+	}
+	info, err := s.entities.Resolve(ctx, entityref.Ref{Type: "user", ID: userID})
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(info.Title)
 }
 
 // AdminCerts 后台认证列表（按类型/状态），实名类解密姓名。
