@@ -22,6 +22,7 @@ import (
 	"catcube/internal/kernel/policy"
 	"catcube/internal/kernel/rbac"
 	"catcube/internal/kernel/sensitive"
+	"catcube/internal/kernel/settings"
 	"catcube/internal/modules/circle/contract"
 	"catcube/internal/modules/circle/internal/app"
 	"catcube/internal/modules/circle/internal/domain"
@@ -45,6 +46,8 @@ type Deps struct {
 	Content   contentcontract.Facade
 	Cube      cubefacade
 	Coder     ports.MiniProgramCoder
+	// Settings 运营参数（额度、挂载上限、邀请码保底有效期，可在后台改）
+	Settings *settings.Registry
 }
 
 // Module circle 模块。
@@ -86,8 +89,11 @@ func (m *Module) Register(r *module.Registry) error {
 	m.svc = app.New(app.Options{
 		Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus,
 		Policy: m.deps.Policy, Identity: m.deps.Identity, Encryptor: m.deps.Encryptor,
-		Content: m.deps.Content, Cube: m.deps.Cube,
+		Content: m.deps.Content, Cube: m.deps.Cube, Settings: m.deps.Settings,
 	})
+	if m.deps.Settings != nil {
+		m.deps.Settings.Register(Schemas)
+	}
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles", Handler: m.auth(m.handleCreate)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/from-content", Handler: m.auth(m.handleCreateFromContent)},

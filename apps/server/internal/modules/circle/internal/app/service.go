@@ -14,6 +14,7 @@ import (
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/policy"
 	"catcube/internal/kernel/sensitive"
+	"catcube/internal/kernel/settings"
 	"catcube/internal/modules/circle/contract"
 	"catcube/internal/modules/circle/internal/domain"
 	"catcube/internal/modules/circle/internal/infra"
@@ -89,6 +90,8 @@ type Options struct {
 	Encryptor *sensitive.Encryptor
 	Content   contentcontract.Facade
 	Cube      CubeFacade
+	// Settings 运营参数（额度/挂载上限/邀请码保底有效期）
+	Settings *settings.Registry
 }
 
 // Service circle 应用服务。
@@ -101,11 +104,24 @@ type Service struct {
 	enc      *sensitive.Encryptor
 	content  contentcontract.Facade
 	cube     CubeFacade
+	settings *settings.Registry
 }
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, policy: o.Policy, identity: o.Identity,
-		enc: o.Encryptor, content: o.Content, cube: o.Cube}
+		enc: o.Encryptor, content: o.Content, cube: o.Cube, settings: o.Settings}
+}
+
+// settingInt 读运营参数（后台可改）；未配置/读取失败时回落默认值，保证不影响主流程。
+func (s *Service) settingInt(ctx context.Context, key string, def int) int {
+	if s.settings == nil {
+		return def
+	}
+	v, err := s.settings.Int(ctx, 1, key)
+	if err != nil || v <= 0 {
+		return def
+	}
+	return int(v)
 }
 
 const (
@@ -562,7 +578,7 @@ func (s *Service) InviteCode(ctx context.Context, circleID, userID int64) (strin
 	// 常设圈长期有效；限期圈跟随结束时间，但至少给 7 天可用期，
 	// 避免"圈主刚分享、码就过期"（分享后 30 秒报失效的根因）。
 	expire := time.Now().UTC().AddDate(0, 0, 3650)
-	if c.EndAt != nil && c.EndAt.After(time.Now().UTC().AddDate(0, 0, 7)) {
+	if c.EndAt != nil && c.EndAt.After(time.Now().UTC().AddDate(0, 0, s.settingInt(ctx, "circle.invite_min_ttl_days", 7))) {
 		expire = *c.EndAt
 	}
 	code := "I" + strings.ToUpper(strconv.FormatInt(int64(ids.New()), 36))
@@ -965,7 +981,7 @@ func (s *Service) PublishDemand(ctx context.Context, circleID, userID int64, in 
 	if err != nil {
 		return contract.Demand{}, err
 	}
-	if n >= postDailyLimit {
+	if n >= s.settingInt(ctx, "circle.post_daily_limit", postDailyLimit) {
 		return contract.Demand{}, domain.ErrPostQuota
 	}
 	scope := in.Scope
@@ -1065,7 +1081,7 @@ func (s *Service) PublishFeed(ctx context.Context, circleID, userID int64, text 
 		if err != nil {
 			return 0, err
 		}
-		if n >= announceDailyMax {
+		if n >= s.settingInt(ctx, "circle.announce_daily_max", announceDailyMax) {
 			return 0, domain.ErrAnnounceQuota
 		}
 	} else {
@@ -1076,7 +1092,7 @@ func (s *Service) PublishFeed(ctx context.Context, circleID, userID int64, text 
 		if err != nil {
 			return 0, err
 		}
-		if n >= postDailyLimit {
+		if n >= s.settingInt(ctx, "circle.post_daily_limit", postDailyLimit) {
 			return 0, domain.ErrPostQuota
 		}
 	}
@@ -1288,7 +1304,7 @@ func (s *Service) Mount(ctx context.Context, circleID, userID int64, itemRef str
 	if err != nil {
 		return contract.Mount{}, false, err
 	}
-	if n >= mountLimit {
+	if n >= s.settingInt(ctx, "circle.mount_limit", mountLimit) {
 		return contract.Mount{}, false, domain.ErrMountLimit
 	}
 	// 本人内容直接挂载；他人内容生成待确认申请，由内容所有者决定。

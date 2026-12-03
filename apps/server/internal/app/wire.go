@@ -384,7 +384,7 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 	circleMod := circle.New(circle.Deps{
 		Pool: pool, Bus: bus, Identity: identityMod.Facade(), Policy: policyEngine,
 		Encryptor: encryptor, Entities: entityReg, Content: contentMod.Facade(), Cube: cubeMod.Facade(),
-		Audit: auditRec, Coder: miniCoder,
+		Audit: auditRec, Coder: miniCoder, Settings: settingsReg,
 	})
 	// circle 注册注销守卫：仍是进行中圈子的圈主时不允许注销
 	deactGuards.Register("circle", circleMod)
