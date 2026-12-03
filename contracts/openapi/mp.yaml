@@ -3102,6 +3102,29 @@ paths:
       responses:
         '200': { description: 结果, content: { application/json: { schema: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { type: object, properties: { data: { type: object, properties: { dissolved: { type: boolean } } } } } ] } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /circles/{id}/leave:
+    post:
+      tags: [circle]
+      summary: 成员退出圈子（圈主不可退出，需解散或转让）
+      operationId: leaveCircle
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { type: object, properties: { data: { type: object, properties: { left: { type: boolean } } } } } ] } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /circles/{id}/members/{uid}/remove:
+    post:
+      tags: [circle]
+      summary: 圈主把成员移出圈子
+      operationId: removeCircleMember
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: uid, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { type: object, properties: { data: { type: object, properties: { removed: { type: boolean } } } } } ] } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /circles/{id}/convert:
     post:
       tags: [circle]

@@ -2576,9 +2576,15 @@ type ServerInterface interface {
 	// ResetCircleInvite 重置邀请（旧链接/二维码立即失效）
 	// (POST /circles/{id}/invite/reset)
 	ResetCircleInvite(w http.ResponseWriter, r *http.Request, id string)
+	// LeaveCircle 成员退出圈子（圈主不可退出，需解散或转让）
+	// (POST /circles/{id}/leave)
+	LeaveCircle(w http.ResponseWriter, r *http.Request, id string)
 	// ListCircleMembers 成员列表（含昵称与角色）
 	// (GET /circles/{id}/members)
 	ListCircleMembers(w http.ResponseWriter, r *http.Request, id string)
+	// RemoveCircleMember 圈主把成员移出圈子
+	// (POST /circles/{id}/members/{uid}/remove)
+	RemoveCircleMember(w http.ResponseWriter, r *http.Request, id string, uid string)
 	// ListCircleMounts 圈内挂载列表（成员可见；引用不复制，点开进原详情）
 	// (GET /circles/{id}/mounts)
 	ListCircleMounts(w http.ResponseWriter, r *http.Request, id string)
@@ -4615,6 +4621,32 @@ func (siw *ServerInterfaceWrapper) ResetCircleInvite(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// LeaveCircle operation middleware
+func (siw *ServerInterfaceWrapper) LeaveCircle(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LeaveCircle(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListCircleMembers operation middleware
 func (siw *ServerInterfaceWrapper) ListCircleMembers(w http.ResponseWriter, r *http.Request) {
 
@@ -4632,6 +4664,41 @@ func (siw *ServerInterfaceWrapper) ListCircleMembers(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListCircleMembers(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveCircleMember operation middleware
+func (siw *ServerInterfaceWrapper) RemoveCircleMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", r.PathValue("uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveCircleMember(w, r, id, uid)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8239,6 +8306,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/circles/{id}/applications", wrapper.ListCircleApplications)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/circles/{id}/applications/{uid}/decide", wrapper.DecideCircleApplication)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/circles/{id}/dissolve", wrapper.DissolveCircle)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/circles/{id}/leave", wrapper.LeaveCircle)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/circles/{id}/members/{uid}/remove", wrapper.RemoveCircleMember)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/circles/{id}/convert", wrapper.ConvertCircle)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/circles/{id}/demands", wrapper.ListCircleDemands)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/circles/{id}/demands", wrapper.PublishCircleDemand)

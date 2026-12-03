@@ -43,6 +43,8 @@ type Repo interface {
 	SetStatus(ctx context.Context, q infra.Querier, id int64, status int16, dissolved bool) error
 	ConvertPermanent(ctx context.Context, q infra.Querier, id int64) error
 	AddMember(ctx context.Context, q infra.Querier, id, circleID, userID int64, via int16) (bool, error)
+	// RemoveMember 移出成员（退出/被踢共用），并按成员行重算计数。
+	RemoveMember(ctx context.Context, q infra.Querier, circleID, userID int64) (bool, error)
 	IsMember(ctx context.Context, circleID, userID int64) (bool, error)
 	ListMembers(ctx context.Context, circleID int64) ([]int64, error)
 	ListMemberDetails(ctx context.Context, circleID int64) ([]infra.MemberDetail, error)
@@ -557,8 +559,10 @@ func (s *Service) InviteCode(ctx context.Context, circleID, userID int64) (strin
 	if !ok {
 		return "", time.Time{}, domain.ErrNoPermission
 	}
-	expire := time.Now().UTC().AddDate(0, 0, 3650) // 常设圈长期有效
-	if c.EndAt != nil {
+	// 常设圈长期有效；限期圈跟随结束时间，但至少给 7 天可用期，
+	// 避免"圈主刚分享、码就过期"（分享后 30 秒报失效的根因）。
+	expire := time.Now().UTC().AddDate(0, 0, 3650)
+	if c.EndAt != nil && c.EndAt.After(time.Now().UTC().AddDate(0, 0, 7)) {
 		expire = *c.EndAt
 	}
 	code := "I" + strings.ToUpper(strconv.FormatInt(int64(ids.New()), 36))
@@ -569,9 +573,12 @@ func (s *Service) InviteCode(ctx context.Context, circleID, userID int64) (strin
 }
 
 // JoinByInvite 凭邀请链接直接加入。
+// 失效判定只看"邀请是否被重置"与"圈子是否仍在进行"：邀请码的 expire_at 仅作参考，
+// 避免限期圈临近结束（甚至 end_at 刚过、状态还没被定时任务翻）时，
+// 圈主刚分享出去的码立刻被判"邀请失效"。
 func (s *Service) JoinByInvite(ctx context.Context, userID int64, code string) (contract.CircleBrief, error) {
-	circleID, expire, err := s.repo.GetInvite(ctx, code)
-	if err != nil || time.Now().UTC().After(expire) {
+	circleID, _, err := s.repo.GetInvite(ctx, code)
+	if err != nil {
 		return contract.CircleBrief{}, domain.ErrInviteInvalid
 	}
 	if err := s.requireRealname(ctx, userID); err != nil {
@@ -582,6 +589,9 @@ func (s *Service) JoinByInvite(ctx context.Context, userID int64, code string) (
 		return contract.CircleBrief{}, err
 	}
 	if c.Status != contract.CircleActive {
+		return contract.CircleBrief{}, domain.ErrEnded
+	}
+	if c.EndAt != nil && time.Now().UTC().After(*c.EndAt) {
 		return contract.CircleBrief{}, domain.ErrEnded
 	}
 	if _, err := s.repo.AddMember(ctx, s.pool, int64(ids.New()), circleID, userID, contract.ViaInvite); err != nil {
@@ -622,6 +632,61 @@ func (s *Service) JoinFromContentSignup(ctx context.Context, payload []byte) err
 // Members 成员 ID 列表。
 func (s *Service) Members(ctx context.Context, circleID int64) ([]int64, error) {
 	return s.repo.ListMembers(ctx, circleID)
+}
+
+// Leave 成员本人退出圈子（圈主不能退出，只能解散或转让）。
+func (s *Service) Leave(ctx context.Context, circleID, userID int64) error {
+	c, err := s.repo.GetCircle(ctx, circleID)
+	if err != nil {
+		return err
+	}
+	if c.OwnerUserID == userID {
+		return domain.ErrOwnerCannotLeave
+	}
+	if c.Status != contract.CircleActive {
+		return domain.ErrEnded
+	}
+	return s.pool.InTx(ctx, func(tx db.Tx) error {
+		ok, err := s.repo.RemoveMember(ctx, tx, circleID, userID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return domain.ErrNotMember
+		}
+		return s.publish(ctx, tx, contract.NewMemberLeft(ids.New().String(), contract.MemberPayload{
+			CircleID: circleID, UserID: userID, Reason: "left",
+		}))
+	})
+}
+
+// RemoveMember 圈主把成员移出圈子。
+func (s *Service) RemoveMember(ctx context.Context, circleID, operatorID, targetID int64) error {
+	c, err := s.repo.GetCircle(ctx, circleID)
+	if err != nil {
+		return err
+	}
+	if c.OwnerUserID != operatorID {
+		return domain.ErrNoPermission
+	}
+	if targetID == 0 || targetID == c.OwnerUserID {
+		return domain.ErrInvalidInput
+	}
+	if c.Status != contract.CircleActive {
+		return domain.ErrEnded
+	}
+	return s.pool.InTx(ctx, func(tx db.Tx) error {
+		ok, err := s.repo.RemoveMember(ctx, tx, circleID, targetID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return domain.ErrNotMember
+		}
+		return s.publish(ctx, tx, contract.NewMemberLeft(ids.New().String(), contract.MemberPayload{
+			CircleID: circleID, UserID: targetID, Reason: "removed",
+		}))
+	})
 }
 
 // Dissolve 圈主解散（永久删除，通知全员由事件消费方处理）。

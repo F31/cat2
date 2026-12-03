@@ -200,7 +200,7 @@ export default function CircleChannel({ refreshKey = 0 }: { refreshKey?: number 
       <View>
         <View className="circle-mine-head">
           <Text className="circle-mine-title">我的圈子</Text>
-          <Text className="circle-mine-back" onClick={() => setView('square')}>返回广场 ›</Text>
+          <Text className="circle-mine-back" onClick={() => setView('square')}>返回圈子 ›</Text>
         </View>
         <View className="circle-seg circle-seg--mine">
           <Text className={mineTab === 'joined' ? 'circle-seg__item circle-seg__item--active' : 'circle-seg__item'} onClick={() => setMineTab('joined')}>

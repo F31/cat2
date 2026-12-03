@@ -81,6 +81,10 @@ var (
 	ErrMountLimit    = errors.New("circle: 挂载数已达单圈上限")
 	ErrEnded         = errors.New("circle: 圈子已结束（只读）")
 	ErrInvalidState  = errors.New("circle: 当前状态不允许该操作")
+	// ErrOwnerCannotLeave 圈主不能直接退出（需先解散或转让）。
+	ErrOwnerCannotLeave = errors.New("circle: 圈主不能退出圈子，请解散圈子或先转让")
+	// ErrNotMember 非该圈成员。
+	ErrNotMember = errors.New("circle: 不是该圈成员")
 )
 
 const (

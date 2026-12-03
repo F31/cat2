@@ -115,4 +115,11 @@ CREATE TABLE IF NOT EXISTS cir_apply (
 );
 CREATE INDEX IF NOT EXISTS idx_cir_apply_circle ON cir_apply(circle_id, status, created_at);
 CREATE INDEX IF NOT EXISTS idx_cir_apply_user ON cir_apply(applicant_id, status);
+
+-- 一次性修复 member_count 漂移：历史实现用 +1 自增维护，重复加入/删除不配对时会虚高
+-- （表现为"圈子显示 2 人、成员列表只有 1 人"）。以成员行 + 圈主为准重算，幂等可重复执行。
+UPDATE cir_circle c SET member_count = 1 + (
+    SELECT count(1) FROM cir_member m WHERE m.circle_id=c.id AND m.status=0)
+ WHERE c.member_count <> 1 + (
+    SELECT count(1) FROM cir_member m WHERE m.circle_id=c.id AND m.status=0);
 `

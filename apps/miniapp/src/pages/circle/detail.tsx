@@ -201,6 +201,45 @@ export default function CircleDetail() {
     Taro.navigateTo({ url: `/pages/content/detail?ref=${encodeURIComponent(m.item_ref)}` })
   }
 
+  const leaveCircle = async () => {
+    const r = await Taro.showModal({
+      title: '退出圈子',
+      content: '退出后将不再收到圈内动态与需求，可凭邀请码重新加入。确定退出吗？',
+      confirmText: '确认退出',
+      confirmColor: '#C2410C',
+    }).catch(() => null)
+    if (!r?.confirm) return
+    try {
+      await api.leaveCircle(id)
+      Taro.showToast({ title: '已退出圈子', icon: 'success' })
+      setTimeout(() => {
+        void Taro.navigateBack().catch(() => Taro.switchTab({ url: '/pages/home-circle/index' }))
+      }, 600)
+    } catch (e) {
+      const msg = e instanceof Error ? e.message.replace(/^circle:\s*/i, '') : ''
+      Taro.showToast({ title: msg || '退出失败', icon: 'none' })
+    }
+  }
+
+  // 圈主移出成员（二次确认，避免误触）
+  const kickMember = async (m: CircleMember) => {
+    const r = await Taro.showModal({
+      title: '移出成员',
+      content: `确认把「${m.nickname || `用户 ${m.user_id}`}」移出圈子？对方可凭邀请码重新加入。`,
+      confirmText: '移出',
+      confirmColor: '#C2410C',
+    }).catch(() => null)
+    if (!r?.confirm) return
+    try {
+      await api.removeCircleMember(id, m.user_id)
+      Taro.showToast({ title: '已移出', icon: 'success' })
+      void load()
+    } catch (e) {
+      const msg = e instanceof Error ? e.message.replace(/^circle:\s*/i, '') : ''
+      Taro.showToast({ title: msg || '移出失败', icon: 'none' })
+    }
+  }
+
   const dissolveCircle = async () => {
     const r = await Taro.showModal({
       title: '解散圈子',
@@ -420,9 +459,17 @@ export default function CircleDetail() {
           <View className="detail-block">
             <Text className="detail-block__title">成员（{members.length}）</Text>
             {members.map((m) => (
-              <Text key={m.user_id} className="detail-block__body">
-                {m.nickname || `用户 ${m.user_id}`} · {m.role === 1 ? '圈主' : '成员'}
-              </Text>
+              <View key={m.user_id} className="detail-block__row">
+                <Text className="detail-block__body">
+                  {m.nickname || `用户 ${m.user_id}`} · {m.role === 1 ? '圈主' : '成员'}
+                </Text>
+                {/* 圈主可移出成员（不能移出自己） */}
+                {isOwner && m.user_id !== myUserId && m.role !== 1 ? (
+                  <Text className="detail-block__action" onClick={() => void kickMember(m)}>
+                    移出
+                  </Text>
+                ) : null}
+              </View>
             ))}
           </View>
           ) : null}
@@ -444,7 +491,12 @@ export default function CircleDetail() {
                 解散圈子
               </Button>
             </>
-          ) : null}
+          ) : (
+            // 普通成员可自助退出（圈主只能解散或转让，见服务端约束）
+            <Button className="btn-danger" style={{ marginTop: '16px' }} onClick={() => void leaveCircle()}>
+              退出圈子
+            </Button>
+          )}
         </>
       )}
       <Canvas canvasId="circleCard" id="circleCard" style={{ position: 'fixed', left: '-2000px', top: 0, width: '750px', height: '1000px' }} />

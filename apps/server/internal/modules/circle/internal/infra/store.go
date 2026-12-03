@@ -296,7 +296,8 @@ func (s *Store) ConvertPermanent(ctx context.Context, q Querier, id int64) error
 	return err
 }
 
-// AddMember 加入成员（幂等）。
+// AddMember 加入成员（幂等）。计数不再用 +1 自增，改为按成员行重算，
+// 避免历史遗留（重复加入/删除不配对）导致 member_count 与实际成员数漂移。
 func (s *Store) AddMember(ctx context.Context, q Querier, id, circleID, userID int64, via int16) (bool, error) {
 	tag, err := q.Exec(ctx, `
 		INSERT INTO cir_member (id, circle_id, user_ref, joined_via, status)
@@ -306,9 +307,39 @@ func (s *Store) AddMember(ctx context.Context, q Querier, id, circleID, userID i
 		return false, err
 	}
 	if tag.RowsAffected() > 0 {
-		_, _ = q.Exec(ctx, `UPDATE cir_circle SET member_count=member_count+1 WHERE id=$1`, circleID)
+		_, _ = q.Exec(ctx, `UPDATE cir_circle c SET member_count = 1 + (
+			SELECT count(1) FROM cir_member m WHERE m.circle_id=c.id AND m.status=0) WHERE c.id=$1`, circleID)
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+// RemoveMember 移出成员（退出/被踢共用）：删除成员行并重算计数。
+// 圈主不可被移出（调用方已校验），计数下限为 1（圈主本人）。
+func (s *Store) RemoveMember(ctx context.Context, q Querier, circleID, userID int64) (bool, error) {
+	tag, err := q.Exec(ctx, `DELETE FROM cir_member WHERE circle_id=$1 AND user_ref=$2`, circleID, userID)
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+	_, _ = q.Exec(ctx, `UPDATE cir_circle c SET member_count = 1 + (
+		SELECT count(1) FROM cir_member m WHERE m.circle_id=c.id AND m.status=0) WHERE c.id=$1`, circleID)
+	return true, nil
+}
+
+// RebuildMemberCounts 修复所有圈子的 member_count（1 + 有效成员数）。
+// 供一次性数据修复使用：计数曾用 +1 自增维护，重复加入/删除不配对时会虚高。
+func (s *Store) RebuildMemberCounts(ctx context.Context) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE cir_circle c SET member_count = 1 + (
+			SELECT count(1) FROM cir_member m WHERE m.circle_id=c.id AND m.status=0)
+		 WHERE c.member_count <> 1 + (
+			SELECT count(1) FROM cir_member m WHERE m.circle_id=c.id AND m.status=0)`)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }
 
 // IsMember 是否成员。

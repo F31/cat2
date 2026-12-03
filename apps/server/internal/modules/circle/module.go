@@ -76,6 +76,10 @@ const (
 	codeMountLimit    = 140010
 	codeEnded         = 140012
 	codeMemberOnly    = 140013
+	// codeNotMember 退出/移出时发现不是成员。
+	codeNotMember = 140014
+	// codeOwnerCannotLeave 圈主退出（需解散或转让）。
+	codeOwnerCannotLeave = 140015
 )
 
 func (m *Module) Register(r *module.Registry) error {
@@ -100,6 +104,9 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/{id}/applications/{uid}/decide", Handler: m.auth(m.handleDecideApplication)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/circles/{id}/feeds", Handler: m.auth(m.handleListFeeds)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/{id}/dissolve", Handler: m.auth(m.handleDissolve)},
+		// 成员自助退出 / 圈主移出成员
+		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/{id}/leave", Handler: m.auth(m.handleLeave)},
+		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/{id}/members/{uid}/remove", Handler: m.auth(m.handleRemoveMember)},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/circles", Handler: m.handleAdminList, Admin: true, Perm: "content:moderation:decide"},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/circles/stats", Handler: m.handleAdminStats, Admin: true, Perm: "content:moderation:decide"},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/circles/{id}", Handler: m.handleAdminDetail, Admin: true, Perm: "content:moderation:decide"},
@@ -525,6 +532,29 @@ func (m *Module) handleDissolve(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	writeData(w, map[string]any{"dissolved": true})
+}
+
+// handleLeave 成员本人退出圈子。
+func (m *Module) handleLeave(w http.ResponseWriter, req *http.Request) {
+	if err := m.svc.Leave(req.Context(), pathID(req, "id"), userIDFrom(req.Context())); err != nil {
+		writeCircleErr(w, err)
+		return
+	}
+	writeData(w, map[string]any{"left": true})
+}
+
+// handleRemoveMember 圈主把成员移出圈子。
+func (m *Module) handleRemoveMember(w http.ResponseWriter, req *http.Request) {
+	uid, err := strconv.ParseInt(req.PathValue("uid"), 10, 64)
+	if err != nil || uid == 0 {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	if err := m.svc.RemoveMember(req.Context(), pathID(req, "id"), userIDFrom(req.Context()), uid); err != nil {
+		writeCircleErr(w, err)
+		return
+	}
+	writeData(w, map[string]any{"removed": true})
 }
 
 // handleAdminDissolve 平台代操作：解散圈子（before/after 快照入审计）。
@@ -1138,6 +1168,10 @@ func writeCircleErr(w http.ResponseWriter, err error) {
 		apperr.Write(w, apperr.TooManyRequests(codeMountLimit, "该圈挂载已满"))
 	case errors.Is(err, domain.ErrInvalidInput):
 		apperr.Write(w, apperr.BadRequest(codeInvalidInput, "参数错误"))
+	case errors.Is(err, domain.ErrNotMember):
+		apperr.Write(w, apperr.BadRequest(codeNotMember, "不是该圈成员"))
+	case errors.Is(err, domain.ErrOwnerCannotLeave):
+		apperr.Write(w, apperr.Forbidden(codeOwnerCannotLeave, "圈主不能退出圈子，请解散圈子或先转让"))
 	default:
 		apperr.Write(w, apperr.Internal(err))
 	}

@@ -1320,6 +1320,17 @@ export function createClient(opts: ClientOptions) {
     dissolveCircle(id: string) {
       return call<{ dissolved: boolean }>('POST', `/circles/${id}/dissolve`)
     },
+    // 成员自助退出（圈主不可退出，需解散或转让）
+    leaveCircle(id: string) {
+      return call<{ left: boolean }>('POST', `/circles/${id}/leave`)
+    },
+    // 圈主把成员移出圈子
+    removeCircleMember(id: string, userId: string) {
+      return call<{ removed: boolean }>(
+        'POST',
+        `/circles/${id}/members/${encodeURIComponent(userId)}/remove`,
+      )
+    },
     convertCircle(id: string) {
       return call<{ converted: boolean }>('POST', `/circles/${id}/convert`)
     },

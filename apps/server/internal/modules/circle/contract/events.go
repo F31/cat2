@@ -14,6 +14,8 @@ const (
 	EventCircleEnded     = "circle.CircleEnded.v1"
 	EventCircleDissolved = "circle.CircleDissolved.v1"
 	EventMemberJoined    = "circle.MemberJoined.v1"
+	// EventMemberLeft 成员退出或被圈主移出（载荷 MemberPayload，Reason 区分原因）。
+	EventMemberLeft      = "circle.MemberLeft.v1"
 	EventJoinApplied     = "circle.JoinApplied.v1"
 	EventJoinApproved    = "circle.JoinApproved.v1"
 	EventJoinRejected    = "circle.JoinRejected.v1"
@@ -35,6 +37,13 @@ type MemberPayload struct {
 	CircleID int64 `json:"circle_id,string"`
 	UserID   int64 `json:"user_id,string"`
 	Via      int16 `json:"via,omitempty"`
+	// Reason 离开原因：left=本人退出 / removed=圈主移出（仅 MemberLeft 使用）。
+	Reason string `json:"reason,omitempty"`
+}
+
+// NewMemberLeft 成员退出/被移出事件。
+func NewMemberLeft(id string, p MemberPayload) eventbus.Event {
+	return newEvent(id, EventMemberLeft, p)
 }
 
 // ApplyPayload 入圈申请事件载荷。
