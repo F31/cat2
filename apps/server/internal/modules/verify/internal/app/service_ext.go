@@ -78,10 +78,16 @@ func (s *Service) certify(ctx context.Context, userID int64, in contract.Certify
 		raw, _ := jsonMarshal(in.Extra)
 		extra = raw
 	}
-	// 状态机 #3：仅「已驳回」记录重提时才走 rejected→pending 转移（首次提交无需转移）
-	if latest, err := s.repo.LatestOfType(ctx, userID, in.CertType); err == nil && latest.Status == contract.CertRejected {
-		if _, err := s.engine.Apply(ctx, domain.MachineCert, latest.ID, domain.CertStateRejected, domain.CertEventSubmit, "user"); err != nil {
-			return contract.Cert{}, err
+	// 状态机 #3：仅「已驳回」记录重提时才走 rejected→pending 转移（首次提交无需转移）；
+	// 已有待审记录则直接拒绝，避免同一类型堆多条 pending（线上曾出现同用户 4 条待审）。
+	if latest, err := s.repo.LatestOfType(ctx, userID, in.CertType); err == nil {
+		switch latest.Status {
+		case contract.CertPending:
+			return contract.Cert{}, ErrCertPending
+		case contract.CertRejected:
+			if _, err := s.engine.Apply(ctx, domain.MachineCert, latest.ID, domain.CertStateRejected, domain.CertEventSubmit, "user"); err != nil {
+				return contract.Cert{}, err
+			}
 		}
 	}
 	rec := infra.Cert{ID: int64(ids.New()), UserID: userID, CertType: in.CertType,

@@ -136,6 +136,36 @@ func Topics() []string {
 }
 
 // handleCircleFanout 圈子结束/解散：向全部成员写站内信（按个人偏好过滤）。
+// handleCertSubmitted 认证提交通知：
+//   - reviewer_type=2（个人组织认证）→ 通知目标企业账号（org_id 即企业账号 user_id），
+//     让企业管理员在"认证中心"看到待审并处理；
+//   - reviewer_type=1（平台审核）→ 通知申请人"已收到，等待审核"，避免无反馈。
+func (s *Service) handleCertSubmitted(ctx context.Context, tpl domain.Template, payload map[string]any) error {
+	receiver := nestedID(payload, "user_id")
+	if rt := nestedID(payload, "reviewer_type"); rt == 2 {
+		if orgID := nestedID(payload, "org_id"); orgID > 0 {
+			receiver = orgID
+		}
+	}
+	if receiver == 0 {
+		return nil
+	}
+	if tpl.Closeable {
+		enabled, err := s.repo.Preference(ctx, receiver, tpl.Code)
+		if err != nil {
+			return err
+		}
+		if !enabled {
+			return nil
+		}
+	}
+	return s.repo.InsertNotice(ctx, s.pool, infra.Notice{
+		ID: int64(ids.New()), UserID: receiver, TemplateCode: tpl.Code,
+		Title: domain.Render(tpl.TitleTpl, payload), Content: domain.Render(tpl.ContentTpl, payload),
+		Ref: noticeRef(payload, ""), Channel: domain.ChannelInApp,
+	})
+}
+
 func (s *Service) handleCircleFanout(ctx context.Context, tpl domain.Template, payload map[string]any) error {
 	circleID := nestedID(payload, "circle_id")
 	if circleID == 0 || s.circle == nil {
@@ -180,6 +210,10 @@ func (s *Service) Handle(ctx context.Context, e eventbus.Event) error {
 	// 圈子结束/解散需要触达全部成员，而不是模板里的单个 owner/user。
 	if e.Topic == "circle.CircleEnded.v1" || e.Topic == "circle.CircleDissolved.v1" {
 		return s.handleCircleFanout(ctx, tpl, payload)
+	}
+	// 认证提交需要触达"审核方"：企业审核发给目标企业账号，平台审核发给申请人确认。
+	if e.Topic == "verify.CertificationSubmitted.v1" {
+		return s.handleCertSubmitted(ctx, tpl, payload)
 	}
 	userID, ok := domain.Receiver(tpl.ReceiverRule, payload)
 	if !ok || userID == 0 {
