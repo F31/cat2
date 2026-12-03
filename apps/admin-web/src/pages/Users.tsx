@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, TreeSelect, message } from 'antd'
+import { Alert, Button, Form, Input, InputNumber, Modal, Select, Space, Spin, Table, Tag, TreeSelect, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useNavigate } from 'react-router-dom'
 import { adminApi, type AdminCard, type DictOption } from '../api/admin'
@@ -48,6 +48,8 @@ export default function Users() {
   const [selectedRoles, setSelectedRoles] = useState<string[]>([])
   const [isSuper, setIsSuper] = useState(false)
   const [rolesLoading, setRolesLoading] = useState(false)
+  // 角色加载失败原因：直接显示在弹窗里，避免"空弹窗 + 一闪而过的 toast"看不出问题
+  const [roleError, setRoleError] = useState('')
   const [editing, setEditing] = useState<{ id?: string; phone_masked?: string; realname_status?: number; card?: AdminCard | null; cardFailed?: boolean } | null>(null)
   const [regionTree, setRegionTree] = useState<TreeNode[]>([])
   const [industryTree, setIndustryTree] = useState<TreeNode[]>([])
@@ -229,6 +231,10 @@ export default function Users() {
 
   const openRoles = async (u: { id: string; nickname?: string }) => {
     setRoleTarget(u)
+    // 先清空，避免弹窗短暂显示上一个用户已选中的角色（真实存在的串号问题）
+    setSelectedRoles([])
+    setIsSuper(false)
+    setRoleError('')
     setRolesLoading(true)
     try {
       const [all, cur] = await Promise.all([adminApi.rbacRoles(), adminApi.rbacAdminRoles(u.id)])
@@ -236,7 +242,9 @@ export default function Users() {
       setSelectedRoles(cur.roles ?? [])
       setIsSuper(!!cur.super)
     } catch (e) {
-      message.error(errText(e))
+      const msg = errText(e)
+      setRoleError(msg)
+      message.error(msg)
     } finally {
       setRolesLoading(false)
     }
@@ -435,6 +443,24 @@ export default function Users() {
         ) : (
           <>
             <p style={{ color: '#888' }}>后台角色决定可访问的模块与操作权限；数据范围在「角色与权限」中按角色配置。</p>
+            {roleError ? <Alert type="error" showIcon message={`角色加载失败：${roleError}`} style={{ marginBottom: 12 }} /> : null}
+            {/* 明确展示"当前已分配的角色"，不依赖下拉框的渲染结果 */}
+            <div style={{ marginBottom: 8 }}>
+              <span style={{ color: '#888', marginRight: 8 }}>
+                当前角色（{selectedRoles.length}）：
+              </span>
+              {rolesLoading ? (
+                <Spin size="small" />
+              ) : selectedRoles.length === 0 ? (
+                <Tag>未分配</Tag>
+              ) : (
+                selectedRoles.map((code) => (
+                  <Tag key={code} color="blue">
+                    {roleOptions.find((r) => r.code === code)?.name ?? code}（{code}）
+                  </Tag>
+                ))
+              )}
+            </div>
             <Select
               mode="multiple"
               style={{ width: '100%' }}
