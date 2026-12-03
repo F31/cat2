@@ -1712,6 +1712,11 @@ type SubmitCertParams struct {
 	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
+// GetPendingOrgCertsParams defines parameters for GetPendingOrgCerts.
+type GetPendingOrgCertsParams struct {
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // ReviewCertByOrgJSONBody defines parameters for ReviewCertByOrg.
 type ReviewCertByOrgJSONBody struct {
 	Pass   bool    `json:"pass"`
@@ -2471,6 +2476,9 @@ type ServerInterface interface {
 	// GetMyCerts 我的认证记录
 	// (GET /certs/mine)
 	GetMyCerts(w http.ResponseWriter, r *http.Request)
+	// GetPendingOrgCerts 企业管理员视角的待审认证（个人组织认证，reviewer_type=2）
+	// (GET /certs/pending)
+	GetPendingOrgCerts(w http.ResponseWriter, r *http.Request, params GetPendingOrgCertsParams)
 	// ReviewCertByOrg 企业/组织审核认证（个人企业身份，评审人须为组织管理员）
 	// (POST /certs/{id}/review)
 	ReviewCertByOrg(w http.ResponseWriter, r *http.Request, id string)
@@ -3697,6 +3705,39 @@ func (siw *ServerInterfaceWrapper) GetMyCerts(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMyCerts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPendingOrgCerts operation middleware
+func (siw *ServerInterfaceWrapper) GetPendingOrgCerts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetPendingOrgCertsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPendingOrgCerts(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8194,6 +8235,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/cards/{ref}", wrapper.GetCardByRef)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/certs", wrapper.SubmitCert)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certs/mine", wrapper.GetMyCerts)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certs/pending", wrapper.GetPendingOrgCerts)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/contents", wrapper.PublishContent)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/contents/mine", wrapper.ListMyContents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/contents/mine/signups", wrapper.ListMySignups)

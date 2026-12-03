@@ -1120,6 +1120,10 @@ export function createClient(opts: ClientOptions) {
     myCerts() {
       return call<{ items: Cert[] }>('GET', '/certs/mine')
     },
+    // 企业管理员视角的待审认证（个人组织认证）
+    pendingOrgCerts(limit = 50) {
+      return call<{ items: Cert[]; total: number }>('GET', `/certs/pending?limit=${limit}`)
+    },
 
     // ---- 媒体 ----
     createUpload(filename: string, contentType: string, size: number) {

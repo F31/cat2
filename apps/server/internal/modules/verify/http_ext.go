@@ -69,6 +69,17 @@ func (m *Module) handlePendingCerts(w http.ResponseWriter, req *http.Request) {
 	writeData(w, map[string]any{"items": items})
 }
 
+// handlePendingOrgCerts 企业管理员视角的待审认证（个人组织认证 cert_type=3）。
+func (m *Module) handlePendingOrgCerts(w http.ResponseWriter, req *http.Request) {
+	limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
+	items, err := m.svc.PendingOrgCerts(req.Context(), userIDFrom(req.Context()), limit)
+	if err != nil {
+		writeVerifyErrExt(w, err)
+		return
+	}
+	writeData(w, map[string]any{"items": items, "total": len(items)})
+}
+
 // ---- 一人多单位（归属核验）----
 
 func (m *Module) handleApplyAffiliation(w http.ResponseWriter, req *http.Request) {

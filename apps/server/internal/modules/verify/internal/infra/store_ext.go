@@ -332,6 +332,33 @@ func (s *Store) ActiveOrgAdmin(ctx context.Context, orgID, userID int64) (bool, 
 
 var _ = pgx.ErrNoRows
 
+// PendingOrgCerts 企业管理员视角的待审认证（reviewer_type=2 且属于其管理员的组织）。
+// 此前企业侧"待核验"只查归属表（vfy_affiliation），个人组织认证（cert_type=3）永远不出现。
+func (s *Store) PendingOrgCerts(ctx context.Context, reviewerID int64, limit int) ([]Cert, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+certCols+`, reviewer_type FROM vfy_certification c
+		WHERE c.status=0 AND c.reviewer_type=2
+		  AND EXISTS (SELECT 1 FROM vfy_org_admin a
+		              WHERE a.org_id=c.target_org_id AND a.user_id=$1 AND a.status=1)
+		ORDER BY c.submitted_at LIMIT $2`, reviewerID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Cert
+	for rows.Next() {
+		c, err := scanCertFull(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // GetCert 单条认证。
 func (s *Store) GetCert(ctx context.Context, id int64) (Cert, error) {
 	return scanCertFull(s.pool.QueryRow(ctx, `SELECT `+certCols+`, reviewer_type FROM vfy_certification WHERE id=$1`, id))

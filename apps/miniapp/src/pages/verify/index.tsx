@@ -118,6 +118,8 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
   const [affProof, setAffProof] = useState<string[]>([])
   // 组织管理员视角：待核验归属
   const [pending, setPending] = useState<Affiliation[]>([])
+  // 企业管理员：待审的「个人组织认证」（cert_type=3）
+  const [pendingCerts, setPendingCerts] = useState<Cert[]>([])
   const [managedLoading, setManagedLoading] = useState(false)
 
   const load = async () => {
@@ -296,6 +298,24 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
       if (!silent) Taro.showToast({ title: errText(e, '无权限或加载失败'), icon: 'none' })
     } finally {
       setManagedLoading(false)
+    }
+    // 企业管理员：待审的"个人组织认证"（此前入口只查归属关系，认证申请永远不显示）
+    try {
+      const pc = await api.pendingOrgCerts()
+      setPendingCerts(pc.items ?? [])
+    } catch {
+      setPendingCerts([])
+    }
+  }
+
+  // 企业管理员审核个人组织认证
+  const decideOrgCert = async (id: string, pass: boolean) => {
+    try {
+      await api.reviewCertByOrg(id, pass, pass ? '' : '材料不足')
+      Taro.showToast({ title: pass ? '已通过' : '已驳回', icon: 'success' })
+      void load()
+    } catch (e) {
+      Taro.showToast({ title: errText(e, '操作失败'), icon: 'none' })
     }
   }
 
@@ -604,6 +624,28 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
         <Button className="btn-secondary" loading={managedLoading} onClick={() => void loadPending()}>
           刷新待核验（红点）
         </Button>
+        {/* 企业管理员：待审的「个人组织认证」（cert_type=3，reviewer_type=2） */}
+        {pendingCerts.length > 0 ? (
+          <View className="detail-block">
+            <Text className="detail-block__title">待我审核的个人组织认证（{pendingCerts.length}）</Text>
+            {pendingCerts.map((c) => (
+              <View key={`pc-${String(c.id)}`} className="detail-block">
+                <Text className="detail-block__body">
+                  认证 #{String(c.id)} · 提交于{' '}
+                  {c.submitted_at ? c.submitted_at.slice(0, 16).replace('T', ' ') : ''} · 状态：待审核
+                </Text>
+                <View className="detail-actions" style={{ marginTop: '16px' }}>
+                  <Button size="mini" className="btn-primary" onClick={() => void decideOrgCert(String(c.id), true)}>
+                    审核通过
+                  </Button>
+                  <Button size="mini" className="btn-secondary" onClick={() => void decideOrgCert(String(c.id), false)}>
+                    驳回
+                  </Button>
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : null}
         {pending.length === 0 ? (
           <Text className="detail-block__body">暂无待核验</Text>
         ) : (

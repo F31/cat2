@@ -237,6 +237,20 @@ func (s *Service) PendingCerts(ctx context.Context, reviewerType int16, orgID in
 	return out, nil
 }
 
+// PendingOrgCerts 企业管理员视角的待审认证（个人组织认证 cert_type=3）。
+// 与 PendingAffiliations 的区别：那个查"归属关系"，这个查"认证申请"。
+func (s *Service) PendingOrgCerts(ctx context.Context, reviewerID int64, limit int) ([]contract.Cert, error) {
+	rows, err := s.repo.PendingOrgCerts(ctx, reviewerID, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contract.Cert, 0, len(rows))
+	for _, c := range rows {
+		out = append(out, toContract(c))
+	}
+	return out, nil
+}
+
 // ApplyAffiliation 申请加入组织（一人多单位）。
 func (s *Service) ApplyAffiliation(ctx context.Context, userID, orgID int64, role string, proofFileIDs []int64) (contract.Affiliation, error) {
 	if orgID == 0 {

@@ -71,6 +71,8 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/certs/mine", Handler: m.auth(m.handleCertsOf)},
 		// 企业/组织审核（个人企业身份由企业管理员审）
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/certs/{id}/review", Handler: m.auth(m.handleOrgReviewCert)},
+		// 企业管理员视角的待审认证（个人组织认证；红点与审核入口的数据源）
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/certs/pending", Handler: m.auth(m.handlePendingOrgCerts)},
 		// 平台审核认证（全类型）
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/certs/{id}/review", Handler: m.handlePlatformReviewCert, Admin: true, Perm: rbac.PermCertReview},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/certs/pending", Handler: m.handlePendingCerts, Admin: true, Perm: rbac.PermCertReview},
@@ -170,6 +172,11 @@ func (m *Module) ReviewCert(ctx context.Context, certID, reviewerID int64, revie
 }
 func (m *Module) PendingCerts(ctx context.Context, reviewerType int16, orgID int64, limit int) ([]contract.Cert, error) {
 	return m.svc.PendingCerts(ctx, reviewerType, orgID, limit)
+}
+
+// PendingOrgCerts 企业管理员视角的待审认证（个人组织认证）。
+func (m *Module) PendingOrgCerts(ctx context.Context, reviewerID int64, limit int) ([]contract.Cert, error) {
+	return m.svc.PendingOrgCerts(ctx, reviewerID, limit)
 }
 func (m *Module) ApplyAffiliation(ctx context.Context, userID, orgID int64, role string, proofFileIDs []int64) (contract.Affiliation, error) {
 	return m.svc.ApplyAffiliation(ctx, userID, orgID, role, proofFileIDs)

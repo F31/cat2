@@ -32,12 +32,16 @@ const CERT_STATUS: Record<number, { text: string; color: string }> = {
 export default function VerifyCerts({ fixedType = 0, group }: { fixedType?: number; group?: 'personal' | 'org' }) {
   const tabs = group === 'personal'
     ? [
+        // 「全部」置首并作为默认：此前默认停在实名认证，type=2/3 的待审记录被 tab 藏起来，
+        // 运营会误以为"后台没有审核记录"。
+        { key: 0, label: '全部' },
         { key: 1, label: '实名认证' },
         { key: 2, label: '个人资质认证' },
         { key: 3, label: '个人组织认证' },
       ]
     : group === 'org'
       ? [
+          { key: 0, label: '全部' },
           { key: 5, label: '机构认证' },
           { key: 4, label: '企业认证' },
         ]

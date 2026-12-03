@@ -196,6 +196,8 @@ type Facade interface {
 	ReviewCert(ctx context.Context, certID, reviewerID int64, reviewerType int16, pass bool, reason string) error
 	// PendingCerts 待审认证（平台视角 / 组织视角）。
 	PendingCerts(ctx context.Context, reviewerType int16, orgID int64, limit int) ([]Cert, error)
+	// PendingOrgCerts 企业管理员视角的待审认证（个人组织认证，reviewer_type=2）。
+	PendingOrgCerts(ctx context.Context, reviewerID int64, limit int) ([]Cert, error)
 
 	// ApplyAffiliation 申请加入组织（一人多单位，需组织管理员核验）。
 	ApplyAffiliation(ctx context.Context, userID, orgID int64, role string, proofFileIDs []int64) (Affiliation, error)

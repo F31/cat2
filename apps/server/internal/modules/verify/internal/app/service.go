@@ -33,6 +33,8 @@ type Repo interface {
 	InsertPending(ctx context.Context, tx db.Tx, c infra.Cert, reviewerType int16, extra []byte) error
 	DecideCert(ctx context.Context, tx db.Tx, id, reviewerID int64, status int16, reason string) (bool, error)
 	PendingCerts(ctx context.Context, reviewerType int16, orgID int64, limit int) ([]infra.Cert, error)
+	// PendingOrgCerts 企业管理员视角的待审认证（reviewer_type=2 且目标组织在其管理下）。
+	PendingOrgCerts(ctx context.Context, reviewerID int64, limit int) ([]infra.Cert, error)
 	AdminCerts(ctx context.Context, certType, status int16, limit int) ([]infra.Cert, error)
 	InsertAffiliation(ctx context.Context, tx db.Tx, a infra.Affiliation) error
 	GetAffiliation(ctx context.Context, id int64) (infra.Affiliation, error)

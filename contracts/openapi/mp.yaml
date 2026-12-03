@@ -368,6 +368,32 @@ paths:
                             type: array
                             items: { $ref: '#/components/schemas/Cert' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /certs/pending:
+    get:
+      tags: [verify]
+      summary: 企业管理员视角的待审认证（个人组织认证，reviewer_type=2）
+      operationId: getPendingOrgCerts
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer } }
+      responses:
+        '200':
+          description: 待审列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/Cert' }
+                          total: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /contents:
     post:
       tags: [content]
