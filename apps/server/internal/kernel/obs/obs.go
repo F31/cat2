@@ -149,11 +149,6 @@ func RequestIDMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// SpanFromContext 取当前 span（供业务补录属性；未装配 SDK 时返回 no-op span）。
-func SpanFromContext(ctx context.Context) trace.Span {
-	return trace.SpanFromContext(ctx)
-}
-
 // parseTraceparent 解析 W3C traceparent，返回 trace_id 与 parent span_id（非法返回空）。
 func parseTraceparent(tp string) (traceID, spanID string) {
 	parts := strings.Split(tp, "-")
@@ -172,20 +167,6 @@ func randomHex(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
-}
-
-func itoa(n int64) string {
-	if n == 0 {
-		return "0"
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(b[i:])
 }
 
 const (

@@ -221,21 +221,6 @@ func (m *Module) handleMatchMetrics(w http.ResponseWriter, req *http.Request) {
 	})
 }
 
-func (m *Module) handleSearch(w http.ResponseWriter, req *http.Request) {
-	q := req.URL.Query()
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	res, next, err := m.svc.SearchPage(req.Context(), contract.SearchQuery{
-		Keyword: q.Get("q"), Type: q.Get("type"), Region: q.Get("region"),
-		Industry: splitCSV(q.Get("industry")), Need: splitCSV(q.Get("need")), Offer: splitCSV(q.Get("offer")),
-		Limit: limit, Cursor: q.Get("cursor"),
-	})
-	if err != nil {
-		writeDiscErr(w, err)
-		return
-	}
-	writeData(w, map[string]any{"items": res, "next_cursor": next})
-}
-
 func (m *Module) handleFeed(w http.ResponseWriter, req *http.Request) {
 	limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
 	offset, _ := strconv.Atoi(req.URL.Query().Get("offset"))
@@ -285,20 +270,6 @@ func (m *Module) auth(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func userIDFrom(ctx context.Context) int64 { return authctx.UserID(ctx) }
-
-func splitCSV(s string) []string {
-	if s == "" {
-		return nil
-	}
-	parts := strings.Split(s, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
-}
 
 func writeDiscErr(w http.ResponseWriter, err error) {
 	switch {
