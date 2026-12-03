@@ -245,7 +245,9 @@ func (s *Service) certifyManual(ctx context.Context, userID int64, in contract.C
 	if len(in.MaterialFileIDs) != 2 {
 		return contract.Cert{}, ErrIDCardMaterials
 	}
-	// 姓名变更会由 profile 重置实名状态（0）；此时允许已通过用户重新提交认证。
+	// 已通过实名后仍允许"修改认证信息"：提交一条新的待审记录，当前认证在审核期间继续有效，
+	// 审核通过后以最新记录为准。仅当提交内容与当前认证完全一致时按幂等处理（ErrAlreadyVerified）。
+	// 姓名变更仍会由 profile 重置实名状态（0），那条路径照样可用。
 	realnameReset := false
 	if brief, berr := s.identity.UserBrief(ctx, userID); berr == nil {
 		realnameReset = brief.RealnameStatus != 1
@@ -253,7 +255,7 @@ func (s *Service) certifyManual(ctx context.Context, userID int64, in contract.C
 	if latest, err := s.repo.LatestRealname(ctx, userID); err == nil {
 		switch latest.Status {
 		case contract.CertApproved:
-			if !realnameReset {
+			if !realnameReset && s.sameAsCert(latest, in.RealName, in.IDCardNo) {
 				return contract.Cert{}, domain.ErrAlreadyVerified
 			}
 		case contract.CertPending:
@@ -478,6 +480,22 @@ func (s *Service) IsRealname(ctx context.Context, userID int64) (bool, error) {
 		return false, err
 	}
 	return c.Status == contract.CertApproved, nil
+}
+
+// sameAsCert 判断提交的实名信息是否与当前已通过的认证完全一致（一致则按幂等处理，不新建待审记录）。
+func (s *Service) sameAsCert(c infra.Cert, realName, idCardNo string) bool {
+	if s.enc == nil {
+		return false
+	}
+	name, err := s.enc.Decrypt(c.RealNameEnc)
+	if err != nil || strings.TrimSpace(string(name)) != strings.TrimSpace(realName) {
+		return false
+	}
+	idNo, err := s.enc.Decrypt(c.IDNoEnc)
+	if err != nil || strings.TrimSpace(string(idNo)) != strings.TrimSpace(idCardNo) {
+		return false
+	}
+	return true
 }
 
 // CurrentRealName 最近一条已通过实名的真实姓名；无记录或未通过返回空串。
