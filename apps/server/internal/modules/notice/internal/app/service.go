@@ -86,6 +86,8 @@ type Options struct {
 	Subscribe  SubscribeSender
 	OpenID     func(ctx context.Context, userID int64) (string, error)
 	TemplateID func(ctx context.Context, code string) (string, bool)
+	// ReviewerIDs 按权限点取后台用户（平台审核类通知的收件人）。
+	ReviewerIDs func(ctx context.Context, perm string) ([]int64, error)
 }
 
 // Service notice 应用服务。
@@ -100,6 +102,8 @@ type Service struct {
 	subscribe  SubscribeSender
 	openID     func(ctx context.Context, userID int64) (string, error)
 	templateID func(ctx context.Context, code string) (string, bool)
+	// reviewerIDs 平台审核类通知的收件人来源（按权限点查后台用户）。
+	reviewerIDs func(ctx context.Context, perm string) ([]int64, error)
 
 	mu        sync.RWMutex
 	templates map[string]domain.Template
@@ -109,7 +113,8 @@ func New(o Options) *Service {
 	s := &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, circle: o.Circle,
 		membership: o.Membership, cube: o.Cube, content: o.Content,
 		subscribe: o.Subscribe, openID: o.OpenID, templateID: o.TemplateID,
-		templates: map[string]domain.Template{}}
+		reviewerIDs: o.ReviewerIDs,
+		templates:   map[string]domain.Template{}}
 	for _, t := range Templates {
 		s.templates[t.EventCode] = t
 	}
@@ -139,31 +144,41 @@ func Topics() []string {
 // handleCertSubmitted 认证提交通知：
 //   - reviewer_type=2（个人组织认证）→ 通知目标企业账号（org_id 即企业账号 user_id），
 //     让企业管理员在"认证中心"看到待审并处理；
-//   - reviewer_type=1（平台审核）→ 通知申请人"已收到，等待审核"，避免无反馈。
+//   - reviewer_type=1（平台审核）→ 通知拥有 verify:cert:review 的后台用户；
+//     同时给申请人发一条"已收到"，避免无反馈。
 func (s *Service) handleCertSubmitted(ctx context.Context, tpl domain.Template, payload map[string]any) error {
-	receiver := nestedID(payload, "user_id")
-	if rt := nestedID(payload, "reviewer_type"); rt == 2 {
-		if orgID := nestedID(payload, "org_id"); orgID > 0 {
-			receiver = orgID
-		}
-	}
-	if receiver == 0 {
-		return nil
-	}
-	if tpl.Closeable {
-		enabled, err := s.repo.Preference(ctx, receiver, tpl.Code)
-		if err != nil {
-			return err
-		}
-		if !enabled {
+	rt := nestedID(payload, "reviewer_type")
+	title := domain.Render(tpl.TitleTpl, payload)
+	content := domain.Render(tpl.ContentTpl, payload)
+	insert := func(uid int64, ti, co string) error {
+		if uid == 0 {
 			return nil
 		}
+		return s.repo.InsertNotice(ctx, s.pool, infra.Notice{
+			ID: int64(ids.New()), UserID: uid, TemplateCode: tpl.Code,
+			Title: ti, Content: co, Ref: noticeRef(payload, ""), Channel: domain.ChannelInApp,
+		})
 	}
-	return s.repo.InsertNotice(ctx, s.pool, infra.Notice{
-		ID: int64(ids.New()), UserID: receiver, TemplateCode: tpl.Code,
-		Title: domain.Render(tpl.TitleTpl, payload), Content: domain.Render(tpl.ContentTpl, payload),
-		Ref: noticeRef(payload, ""), Channel: domain.ChannelInApp,
-	})
+
+	if rt == 2 {
+		orgID := nestedID(payload, "org_id")
+		return insert(orgID, title, content)
+	}
+
+	// 平台审核：通知审核人 + 回执给申请人
+	var firstErr error
+	if s.reviewerIDs != nil {
+		if ids, err := s.reviewerIDs(ctx, "verify:cert:review"); err != nil {
+			firstErr = err
+		} else {
+			for _, uid := range ids {
+				if err := insert(uid, title, content); err != nil && firstErr == nil {
+					firstErr = err
+				}
+			}
+		}
+	}
+	return firstErr
 }
 
 func (s *Service) handleCircleFanout(ctx context.Context, tpl domain.Template, payload map[string]any) error {

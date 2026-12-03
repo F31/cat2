@@ -19,6 +19,7 @@ import (
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/module"
+	"catcube/internal/kernel/rbac"
 	"catcube/internal/kernel/settings"
 	circlecontract "catcube/internal/modules/circle/contract"
 	contentcontract "catcube/internal/modules/content/contract"
@@ -43,6 +44,8 @@ type Deps struct {
 	Audit      *audit.Recorder
 	Notifier   ports.Notify
 	Settings   *settings.Registry
+	// RBAC 平台审核类通知的收件人来源（按权限点查后台用户）。
+	RBAC *rbac.Store
 }
 
 // Module notice 模块。
@@ -89,6 +92,12 @@ func (m *Module) Register(r *module.Registry) error {
 		Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus, Circle: m.deps.Circle,
 		Membership: m.deps.Membership, Cube: m.deps.Cube, Content: m.deps.Content,
 		Subscribe: m.deps.Notifier, OpenID: m.deps.Identity.OpenID,
+		ReviewerIDs: func(ctx context.Context, perm string) ([]int64, error) {
+			if m.deps.RBAC == nil {
+				return nil, nil
+			}
+			return m.deps.RBAC.AdminUserIDsWithPerm(ctx, perm)
+		},
 		TemplateID: func(ctx context.Context, code string) (string, bool) {
 			if m.deps.Settings == nil {
 				return "", false

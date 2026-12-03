@@ -386,6 +386,35 @@ func (s *Store) HasPerm(ctx context.Context, userID int64, perm string) (bool, e
 	return sn.permSet[perm], nil
 }
 
+// AdminUserIDsWithPerm 拥有某权限点的后台用户（含超级管理员）。
+// 供通知类扇出使用：例如"新的认证申请"要通知所有能审认证的人。
+func (s *Store) AdminUserIDsWithPerm(ctx context.Context, perm string) ([]int64, error) {
+	if perm == "" {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT au.user_id
+		  FROM sys_admin_user au
+		  JOIN sys_admin_user_role ur ON ur.user_id=au.id
+		  JOIN sys_admin_role_permission rp ON rp.role_id=ur.role_id
+		 WHERE au.status=1 AND rp.perm=$1
+		 GROUP BY au.user_id
+		 ORDER BY au.user_id`, perm)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var uid int64
+		if err := rows.Scan(&uid); err != nil {
+			return nil, err
+		}
+		out = append(out, uid)
+	}
+	return out, rows.Err()
+}
+
 // Roles 全部角色（含各类权限）。
 func (s *Store) Roles(ctx context.Context) ([]Role, error) {
 	rows, err := s.pool.Query(ctx, `SELECT code, name, protected, builtin, COALESCE(region_codes,'{}'), include_subtree FROM sys_admin_role ORDER BY protected DESC, id`)

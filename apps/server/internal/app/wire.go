@@ -392,7 +392,7 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 	noticeMod := notice.New(notice.Deps{
 		Pool: pool, Bus: bus, Identity: identityMod.Facade(), Circle: circleMod.Facade(),
 		Membership: membershipMod.Facade(), Cube: cubeMod.Facade(), Content: contentMod.Facade(),
-		Audit: auditRec, Notifier: notifyClient, Settings: settingsReg,
+		Audit: auditRec, Notifier: notifyClient, Settings: settingsReg, RBAC: rbacStore,
 	})
 	flagStore := featureflag.NewStore(pool)
 	schedRunner := scheduler.NewRunner(pool, 20261013)
