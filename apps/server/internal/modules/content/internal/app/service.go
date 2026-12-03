@@ -1087,12 +1087,11 @@ func (s *Service) AdminRestore(ctx context.Context, itemID int64, reason string)
 	if it.Status != contentcontract.StatusTakenDown {
 		return contentcontract.Item{}, domain.ErrInvalidState
 	}
-	if it.PendingAction != "restore" && it.PendingAction != "revision" {
-		return contentcontract.Item{}, domain.ErrInvalidState
-	}
 	if it.PendingAction == "revision" && len(it.PrevSnapshot) > 0 {
 		return s.restoreSnapshot(ctx, it, reason)
 	}
+	// 后台可直接把已下架内容恢复上架：不再要求先有"恢复申请"，
+	// 否则运营面对下架内容无从恢复（线上曾出现 5 条卡在恢复待审）。
 	now := time.Now().UTC()
 	if err := s.transition(ctx, it, contentcontract.StatusPublished, reason, &now,
 		domain.EventPublish, contentcontract.EventContentPublished, "admin"); err != nil {

@@ -399,6 +399,21 @@ export default function Contents() {
             <Space>
               <Button
                 size="small"
+                type="primary"
+                onClick={async () => {
+                  try {
+                    await adminApi.restoreContent(r.id, '后台直接恢复上架')
+                    message.success('已恢复上架')
+                    void reload()
+                  } catch (e) {
+                    message.error(e instanceof Error ? e.message : '恢复失败')
+                  }
+                }}
+              >
+                恢复上架
+              </Button>
+              <Button
+                size="small"
                 onClick={async () => {
                   await adminApi.requestRestore(r.id)
                   message.success('已提交恢复申请')
