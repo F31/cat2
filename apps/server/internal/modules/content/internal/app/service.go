@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -108,6 +109,9 @@ func (s *Service) Publish(ctx context.Context, userID int64, in contentcontract.
 	if err := validateTimedFields(in.Kind, in.Fields); err != nil {
 		return contentcontract.Item{}, err
 	}
+	if err := validateProjectFields(in.Kind, in.Fields); err != nil {
+		return contentcontract.Item{}, err
+	}
 	// 限制期禁止发布（trust 提供 publish.allowed 能力）
 	if ok, err := s.hasCap(ctx, userID, "publish.allowed"); err == nil && !ok {
 		return contentcontract.Item{}, domain.ErrRestricted
@@ -179,6 +183,9 @@ func (s *Service) Update(ctx context.Context, userID, itemID int64, in contentco
 		return contentcontract.Item{}, err
 	}
 	if err := validateTimedFields(in.Kind, in.Fields); err != nil {
+		return contentcontract.Item{}, err
+	}
+	if err := validateProjectFields(in.Kind, in.Fields); err != nil {
 		return contentcontract.Item{}, err
 	}
 	if ok, err := s.hasCap(ctx, userID, "publish.allowed"); err == nil && !ok {
@@ -370,6 +377,38 @@ func (s *Service) Close(ctx context.Context, userID, itemID int64) (contentcontr
 }
 
 // Get 详情：未展示内容非本人不可见；非会员过滤会员可见字段。
+// ContactPhone 读取内容配置的合作联系电话（解密）。调用方负责会员校验与审计。
+func (s *Service) ContactPhone(ctx context.Context, itemID int64) (string, error) {
+	fields, err := s.repo.GetSub(ctx, contentcontract.KindProject, itemID)
+	if err != nil || fields == nil {
+		return "", domain.ErrNotFound
+	}
+	raw, ok := fields["contact_phone_enc"]
+	if !ok {
+		return "", domain.ErrNotFound
+	}
+	var enc []byte
+	switch v := raw.(type) {
+	case []byte:
+		enc = v
+	case string:
+		enc = []byte(v)
+	default:
+		return "", domain.ErrNotFound
+	}
+	if len(enc) == 0 {
+		return "", domain.ErrNotFound
+	}
+	if s.enc == nil {
+		return string(enc), nil
+	}
+	plain, err := s.enc.Decrypt(enc)
+	if err != nil {
+		return "", err
+	}
+	return string(plain), nil
+}
+
 func (s *Service) Get(ctx context.Context, viewerID, itemID int64) (contentcontract.Item, error) {
 	it, err := s.repo.GetItem(ctx, itemID)
 	if err != nil {
@@ -1212,6 +1251,81 @@ func (s *Service) publish(ctx context.Context, tx db.Tx, it infra.Item, reason, 
 	}))
 }
 
+// validateProjectFields 项目字段校验（前端校验之外的后端兜底）：
+//   - amount_wan 预算金额（万元）：必须为非负数字、≤1,000,000、最多 2 位小数；
+//   - budget_text 预算说明：≤40 字，且不允许出现负号（"﹣100万"这类曾经能存进去）；
+//   - contact_phone 合作联系电话：非空时必须是 11 位手机号。
+func validateProjectFields(k string, f map[string]any) error {
+	if k != contentcontract.KindProject {
+		return nil
+	}
+	if v, ok := f["amount_wan"]; ok && v != nil {
+		amt, ok := toFloat64(v)
+		if !ok || math.IsNaN(amt) || math.IsInf(amt, 0) {
+			return domain.ErrInvalidAmount
+		}
+		if amt < 0 || amt > 1_000_000 {
+			return domain.ErrInvalidAmount
+		}
+		// 最多两位小数（避免 0.001 这种精度噪音写进库）
+		if math.Abs(amt*100-math.Round(amt*100)) > 1e-9 {
+			return domain.ErrInvalidAmount
+		}
+	}
+	if s, ok := f["budget_text"].(string); ok {
+		s = strings.TrimSpace(s)
+		if utf8.RuneCountInString(s) > 40 || strings.Contains(s, "-") {
+			return domain.ErrInvalidBudget
+		}
+	}
+	if s, ok := f["contact_phone"].(string); ok {
+		s = strings.TrimSpace(s)
+		if s != "" && !validMobile(s) {
+			return domain.ErrInvalidPhone
+		}
+	}
+	return nil
+}
+
+// toFloat64 宽松数值转换：兼容 json 解码出来的 float64 与前端传来的数字字符串。
+func toFloat64(v any) (float64, bool) {
+	switch x := v.(type) {
+	case float64:
+		return x, true
+	case float32:
+		return float64(x), true
+	case int:
+		return float64(x), true
+	case int64:
+		return float64(x), true
+	case json.Number:
+		f, err := x.Float64()
+		return f, err == nil
+	case string:
+		s := strings.TrimSpace(x)
+		if s == "" {
+			return 0, false
+		}
+		f, err := strconv.ParseFloat(s, 64)
+		return f, err == nil
+	default:
+		return 0, false
+	}
+}
+
+// validMobile 中国大陆手机号（11 位，1 开头）。
+func validMobile(s string) bool {
+	if len(s) != 11 || s[0] != '1' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // validateTimedFields 会议/活动时间与人数校验（前端校验之外的后端兜底）。
 func validateTimedFields(k string, f map[string]any) error {
 	if k != contentcontract.KindMeeting && k != contentcontract.KindEvent {
@@ -1267,6 +1381,16 @@ func (s *Service) toItem(ctx context.Context, it infra.Item, includeFields bool)
 	if includeFields {
 		f, err := s.repo.GetSub(ctx, it.Kind, it.ID)
 		if err == nil && f != nil {
+			// 联系方式明文永不下发：只回一个"是否已配置"的标记，
+			// 会员通过 /aggregate/contact 揭示（带会员校验、日限频与审计）。
+			if enc, ok := f["contact_phone_enc"]; ok && enc != nil {
+				switch v := enc.(type) {
+				case []byte:
+					out.HasContact = len(v) > 0
+				case string:
+					out.HasContact = v != ""
+				}
+			}
 			delete(f, "contact_phone_enc")
 			out.Fields = f
 		}

@@ -138,6 +138,11 @@ func (m *Module) Get(ctx context.Context, viewerID, itemID int64) (contentcontra
 	return m.svc.Get(ctx, viewerID, itemID)
 }
 
+// ContactPhone 揭示内容配置的合作联系电话（BFF 会员校验后调用，需审计）。
+func (m *Module) ContactPhone(ctx context.Context, itemID int64) (string, error) {
+	return m.svc.ContactPhone(ctx, itemID)
+}
+
 // CardMetasOf 批量取列表卡片投影（BFF 首屏/搜索聚合，避免逐条 Get）。
 func (m *Module) CardMetasOf(ctx context.Context, itemIDs []int64) (map[int64]contentcontract.CardMeta, error) {
 	return m.svc.CardMetasOf(ctx, itemIDs)
@@ -808,7 +813,9 @@ func writeContentErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrNotRealname):
 		writeErr(w, codeRealnameNeeded, "发布需先完成实名认证")
 	case errors.Is(err, domain.ErrTitleRequired), errors.Is(err, domain.ErrTitleTooLong),
-		errors.Is(err, domain.ErrInvalidTime), errors.Is(err, domain.ErrInvalidCount):
+		errors.Is(err, domain.ErrInvalidTime), errors.Is(err, domain.ErrInvalidCount),
+		errors.Is(err, domain.ErrInvalidAmount), errors.Is(err, domain.ErrInvalidBudget),
+		errors.Is(err, domain.ErrInvalidPhone):
 		writeErr(w, codeFieldInvalid, err.Error())
 	case errors.Is(err, domain.ErrKindUnknown):
 		writeErr(w, codeKindUnknown, "未知内容类型")

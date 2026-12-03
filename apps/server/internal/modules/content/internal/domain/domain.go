@@ -24,6 +24,12 @@ var (
 	ErrSignupClosed  = errors.New("content: 报名已截止")
 	ErrInvalidTime   = errors.New("content: 结束时间不能早于开始时间")
 	ErrInvalidCount  = errors.New("content: 已报名人数不能为负或超过人数上限")
+	// ErrInvalidAmount 预算金额非法（负数/超上限/小数位过多/非数字）。
+	ErrInvalidAmount = errors.New("content: 预算金额需为 0~1000000 之间的数字，最多 2 位小数")
+	// ErrInvalidBudget 预算文案非法（超长或含负号）。
+	ErrInvalidBudget = errors.New("content: 预算说明超长（≤40字）或含非法字符")
+	// ErrInvalidPhone 联系电话非法。
+	ErrInvalidPhone = errors.New("content: 联系电话需为 11 位手机号")
 )
 
 // 状态机 #2 状态。

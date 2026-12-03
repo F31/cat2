@@ -183,6 +183,8 @@ export interface ContentItem {
   fields: Record<string, unknown>
   member_gate?: string[]
   unlock_reason?: string
+  /** 是否配置了合作联系电话（明文不下发，会员经 /aggregate/contact 揭示） */
+  has_contact?: boolean
 }
 
 /** AI 生成草稿字段。 */

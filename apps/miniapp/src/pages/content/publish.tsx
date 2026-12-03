@@ -42,7 +42,8 @@ const FIELDS: Record<string, FieldDef[]> = {
   project: [
     { key: 'project_type', label: '项目类型', required: true, options: PROJECT_TYPES },
     { key: 'cooperation_mode', label: '合作模式', required: true, options: COOPERATION_MODES },
-    { key: 'budget_text', label: '预算/金额' },
+    { key: 'budget_text', label: '预算说明（如"面议"）' },
+    { key: 'amount_wan', label: '预算金额（万元）', number: true },
     { key: 'demander', label: '需求方' },
     { key: 'undertaker', label: '承接方' },
     { key: 'image_file_ids', label: '项目图片（最多5张）', required: true, imageMax: 5 },
@@ -252,6 +253,31 @@ export default function Publish() {
           Taro.showToast({ title: `${d.label}请填写数字`, icon: 'none' })
           return
         }
+        // 金额（万元）：非负、最多 2 位小数（服务端同一规则兜底）
+        if (d.key === 'amount_wan') {
+          if (n < 0) {
+            Taro.showToast({ title: '预算金额不能为负数', icon: 'none' })
+            return
+          }
+          if (n > 1000000) {
+            Taro.showToast({ title: '预算金额不能超过 1000000 万元', icon: 'none' })
+            return
+          }
+          if (Math.abs(n * 100 - Math.round(n * 100)) > 1e-9) {
+            Taro.showToast({ title: '预算金额最多 2 位小数', icon: 'none' })
+            return
+          }
+        }
+      }
+      // 合作联系电话：非空必须是 11 位手机号
+      if (d.key === 'contact_phone' && typeof raw === 'string' && raw && !/^1\d{10}$/.test(raw.trim())) {
+        Taro.showToast({ title: '联系电话需为 11 位手机号', icon: 'none' })
+        return
+      }
+      // 预算说明：≤40 字
+      if (d.key === 'budget_text' && typeof raw === 'string' && raw.trim().length > 40) {
+        Taro.showToast({ title: '预算说明最多 40 字', icon: 'none' })
+        return
       }
     }
     let timedEnd = ''

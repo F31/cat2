@@ -48,24 +48,26 @@ type Brief struct {
 
 // Item 内容信封 + 类型字段。
 type Item struct {
-	ID            int64               `json:"id,string"`
-	Kind          string              `json:"kind"`
-	OwnerRef      OwnerRef            `json:"owner_ref"`
-	OwnerName     string              `json:"owner_name,omitempty"`
-	OwnerPhone    string              `json:"owner_phone,omitempty"`
-	Title         string              `json:"title"`
-	Summary       string              `json:"summary,omitempty"`
-	CoverFileID   int64               `json:"cover_file_id,string,omitempty"`
-	RegionCode    string              `json:"region_code,omitempty"`
-	TagSet        dictcontract.TagSet `json:"tagset"`
-	Status        int16               `json:"status"`
-	PendingAction string              `json:"pending_action,omitempty"`
-	RejectReason  string              `json:"reject_reason,omitempty"`
-	PublishedAt   *time.Time          `json:"published_at,omitempty"`
-	CreatedAt     *time.Time          `json:"created_at,omitempty"`
-	Fields        map[string]any      `json:"fields"`
-	MemberGate    []string            `json:"member_gate,omitempty"` // 因非会员被隐藏的字段
-	UnlockReason  string              `json:"unlock_reason,omitempty"`
+	ID          int64               `json:"id,string"`
+	Kind        string              `json:"kind"`
+	OwnerRef    OwnerRef            `json:"owner_ref"`
+	OwnerName   string              `json:"owner_name,omitempty"`
+	OwnerPhone  string              `json:"owner_phone,omitempty"`
+	Title       string              `json:"title"`
+	Summary     string              `json:"summary,omitempty"`
+	CoverFileID int64               `json:"cover_file_id,string,omitempty"`
+	RegionCode  string              `json:"region_code,omitempty"`
+	TagSet      dictcontract.TagSet `json:"tagset"`
+	Status      int16               `json:"status"`
+	// HasContact 是否配置了合作联系电话（明文不下发，会员经 /aggregate/contact 揭示）。
+	HasContact    bool           `json:"has_contact,omitempty"`
+	PendingAction string         `json:"pending_action,omitempty"`
+	RejectReason  string         `json:"reject_reason,omitempty"`
+	PublishedAt   *time.Time     `json:"published_at,omitempty"`
+	CreatedAt     *time.Time     `json:"created_at,omitempty"`
+	Fields        map[string]any `json:"fields"`
+	MemberGate    []string       `json:"member_gate,omitempty"` // 因非会员被隐藏的字段
+	UnlockReason  string         `json:"unlock_reason,omitempty"`
 }
 
 // PublishInput 发布入参（创建草稿；Fields 按 kind 字段 schema 校验）。
@@ -140,6 +142,8 @@ type Facade interface {
 	Update(ctx context.Context, userID, itemID int64, in PublishInput) (Item, error)
 	Submit(ctx context.Context, userID, itemID int64) (Item, error)
 	Get(ctx context.Context, viewerID, itemID int64) (Item, error)
+	// ContactPhone 读取内容的合作联系电话（解密后返回；仅供会员揭示流程调用并需审计）。
+	ContactPhone(ctx context.Context, itemID int64) (string, error)
 	// CardMetasOf 批量取列表卡片投影（发布人 / 封面）。
 	// 仅返回展示中的内容；缺失的 id 不出现在结果中（调用方按"取不到"处理）。
 	// 用于 BFF 首屏/列表聚合，避免逐条 Get 造成 N+1。

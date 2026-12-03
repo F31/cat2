@@ -404,6 +404,26 @@ export default function ContentDetail() {
     void Taro.navigateTo({ url: `/pages/card/index?ref=${encodeURIComponent(ref)}` })
   }
 
+  // 查看内容自带的合作联系电话（发布时填写，会员可见）。
+  // 与"联系Ta"不同：这里揭示的是项目/产品字段里的联系方式，不是发布人名片。
+  const revealItemContact = async () => {
+    if (!ref) return
+    try {
+      await ensureLogin()
+      const res = await api.contactOf(ref)
+      setPhone(res.phone)
+      setContactOpen(true)
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 120007) {
+        Taro.navigateTo({ url: '/pages/member/open' })
+      } else if (e instanceof ApiError && e.code === 2) {
+        Taro.showToast({ title: '请先登录', icon: 'none' })
+      } else {
+        Taro.showToast({ title: '对方暂未配置联系方式', icon: 'none' })
+      }
+    }
+  }
+
   // 联系Ta：会员权益（揭示手机号）；非会员引导开通。
   const revealContact = async () => {
     try {
@@ -727,6 +747,11 @@ export default function ContentDetail() {
       />
 
       <View className="detail-actions">
+        {detail.content?.has_contact ? (
+          <Button className="btn-secondary" onClick={() => void revealItemContact()}>
+            查看合作联系方式
+          </Button>
+        ) : null}
         {detail.content ? (
           <Button className="btn-primary" loading={favoriteBusy} onClick={() => void toggleFavorite()}>
             {favorited ? '已收藏' : '收藏'}

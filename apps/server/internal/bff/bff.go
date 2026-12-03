@@ -872,11 +872,13 @@ type ContactData struct {
 	Phone string `json:"phone"`
 }
 
-// handleContact 揭示联系方式（手机号）：登录 + 会员权益校验 + 日限频后经 profile 解密下发。
+// handleContact 揭示联系方式（手机号）：登录 + 会员权益校验 + 日限频后解密下发。
+// 支持两类 ref：user/org（名片联系方式）与 content.*（项目/产品的合作联系电话）。
 func (a *Aggregator) handleContact(w http.ResponseWriter, req *http.Request) {
 	ref := req.URL.Query().Get("ref")
 	typ, id, ok := splitRef(ref)
-	if !ok || (typ != "user" && typ != "org") {
+	isContent := strings.HasPrefix(typ, "content.")
+	if !ok || (!isContent && typ != "user" && typ != "org") {
 		writeErr(w, 1, "参数错误")
 		return
 	}
@@ -898,7 +900,12 @@ func (a *Aggregator) handleContact(w http.ResponseWriter, req *http.Request) {
 		writeErrCode(w, http.StatusForbidden, 120007, "查看联系方式需要会员权益")
 		return
 	}
-	phone, err := a.deps.Profile.ContactPhone(req.Context(), id)
+	var phone string
+	if isContent {
+		phone, err = a.deps.Content.ContactPhone(req.Context(), id)
+	} else {
+		phone, err = a.deps.Profile.ContactPhone(req.Context(), id)
+	}
 	if err != nil {
 		writeErrCode(w, http.StatusInternalServerError, 9, "服务错误")
 		return
