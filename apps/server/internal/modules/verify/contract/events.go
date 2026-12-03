@@ -10,10 +10,12 @@ import (
 
 // 事件 Topic（载荷不含姓名/证件号等敏感字段）。
 const (
-	EventCertificationApproved = "verify.CertificationApproved.v1"
-	EventCertificationRejected = "verify.CertificationRejected.v1"
-	EventAffiliationVerified   = "verify.AffiliationVerified.v1"
-	EventOrgAdminChanged       = "verify.OrgAdminChanged.v1"
+	// EventCertificationSubmitted 用户提交认证（待审核）；notice 据此通知对应审核方。
+	EventCertificationSubmitted = "verify.CertificationSubmitted.v1"
+	EventCertificationApproved  = "verify.CertificationApproved.v1"
+	EventCertificationRejected  = "verify.CertificationRejected.v1"
+	EventAffiliationVerified    = "verify.AffiliationVerified.v1"
+	EventOrgAdminChanged        = "verify.OrgAdminChanged.v1"
 )
 
 // AffiliationPayload 归属核验结果。
@@ -50,11 +52,18 @@ type CertificationPayload struct {
 	OrgID     int64  `json:"org_id,string,omitempty"`
 	BadgeCode string `json:"badge_code,omitempty"`
 	Reason    string `json:"reason,omitempty"`
+	// ReviewerType 谁该审（1 平台 / 2 归属企业），Notice 据此选择收件人。
+	ReviewerType int16 `json:"reviewer_type,omitempty"`
 }
 
 // NewCertificationApproved 构造通过事件。
 func NewCertificationApproved(id string, p CertificationPayload) eventbus.Event {
 	return newEvent(id, EventCertificationApproved, p)
+}
+
+// NewCertificationSubmitted 构造"提交认证"事件（待审）。
+func NewCertificationSubmitted(id string, p CertificationPayload) eventbus.Event {
+	return newEvent(id, EventCertificationSubmitted, p)
 }
 
 // NewCertificationRejected 构造驳回事件。

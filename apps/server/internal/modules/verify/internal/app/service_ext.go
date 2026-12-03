@@ -87,7 +87,18 @@ func (s *Service) certify(ctx context.Context, userID int64, in contract.Certify
 	rec := infra.Cert{ID: int64(ids.New()), UserID: userID, CertType: in.CertType,
 		TargetOrgID: in.TargetOrgID, MaterialIDs: in.MaterialFileIDs, Status: contract.CertPending}
 	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
-		return s.repo.InsertPending(ctx, tx, rec, reviewerType, extra)
+		if err := s.repo.InsertPending(ctx, tx, rec, reviewerType, extra); err != nil {
+			return err
+		}
+		// 提交即通知审核方：此前只发了 Approved/Rejected，导致企业管理员收不到任何提醒，
+		// 待审记录只能靠人工翻列表。
+		if s.bus == nil {
+			return nil
+		}
+		return s.bus.Publish(ctx, tx, contract.NewCertificationSubmitted(ids.New().String(),
+			contract.CertificationPayload{
+				UserID: userID, CertType: in.CertType, OrgID: in.TargetOrgID, ReviewerType: reviewerType,
+			}))
 	}); err != nil {
 		return contract.Cert{}, err
 	}
