@@ -474,6 +474,23 @@ func (s *Service) SetBadgeGrant(ctx context.Context, subjectType string, subject
 	})
 }
 
+// IsOrgCertified 是否已通过企业/机构认证（type 4/5 且已通过）。
+func (s *Service) IsOrgCertified(ctx context.Context, userID int64) (bool, error) {
+	for _, t := range []int16{contract.CertEnterprise, contract.CertInstitution} {
+		c, err := s.repo.LatestOfType(ctx, userID, t)
+		if errors.Is(err, infra.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if c.Status == contract.CertApproved {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // IsRealname 是否已实名。
 func (s *Service) IsRealname(ctx context.Context, userID int64) (bool, error) {
 	c, err := s.repo.LatestRealname(ctx, userID)

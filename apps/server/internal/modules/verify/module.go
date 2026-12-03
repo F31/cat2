@@ -235,6 +235,11 @@ func (m *Module) IsRealname(ctx context.Context, userID int64) (bool, error) {
 	return m.svc.IsRealname(ctx, userID)
 }
 
+// IsOrgCertified 是否已通过企业/机构认证（企业改名需审核的判定依据）。
+func (m *Module) IsOrgCertified(ctx context.Context, userID int64) (bool, error) {
+	return m.svc.IsOrgCertified(ctx, userID)
+}
+
 // CurrentRealName 最近一条已通过实名的真实姓名（用于姓名变更时判断是否与证件一致）。
 func (m *Module) CurrentRealName(ctx context.Context, userID int64) (string, error) {
 	return m.svc.CurrentRealName(ctx, userID)

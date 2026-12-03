@@ -15,13 +15,16 @@ import (
 
 // IdentityChange 身份变更申请。
 type IdentityChange struct {
-	ID        int64
-	UserID    int64
-	UserName  string
-	FromType  int16
-	ToType    int16
-	Status    int16
-	Reason    string
+	ID       int64
+	UserID   int64
+	UserName string
+	FromType int16
+	ToType   int16
+	Status   int16
+	Reason   string
+	// Kind 变更类型：identity=个人/组织身份切换；org_name=认证企业改名。
+	Kind      string
+	ToName    string
 	CreatedAt time.Time
 }
 
@@ -161,15 +164,40 @@ func (s *Store) SetLockedFields(ctx context.Context, userID int64, fields []stri
 	return err
 }
 
-// UpsertIdentityChange 创建/覆盖待审核身份变更（同一用户只保留一条待审）。
+// UpsertIdentityChange 创建/覆盖待审核身份变更（同一用户同一 kind 只保留一条待审）。
 func (s *Store) UpsertIdentityChange(ctx context.Context, tx db.Tx, id, userID int64, fromType, toType int16) error {
-	if _, err := tx.Exec(ctx, `DELETE FROM prf_identity_change WHERE user_id=$1 AND status=0`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM prf_identity_change WHERE user_id=$1 AND status=0 AND kind='identity'`, userID); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `
-		INSERT INTO prf_identity_change (id, user_id, from_type, to_type, status, created_at)
-		VALUES ($1,$2,$3,$4,0,now())`, id, userID, fromType, toType)
+		INSERT INTO prf_identity_change (id, user_id, from_type, to_type, kind, status, created_at)
+		VALUES ($1,$2,$3,$4,'identity',0,now())`, id, userID, fromType, toType)
 	return err
+}
+
+// UpsertOrgNameChange 认证企业改名：写入待审记录，名称审核通过前不生效。
+func (s *Store) UpsertOrgNameChange(ctx context.Context, tx db.Tx, id, userID int64, toName string) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM prf_identity_change WHERE user_id=$1 AND status=0 AND kind='org_name'`, userID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO prf_identity_change (id, user_id, from_type, to_type, kind, to_name, status, created_at)
+		VALUES ($1,$2,2,2,'org_name',$3,0,now())`, id, userID, toName)
+	return err
+}
+
+// PendingOrgNameChange 当前用户待审的名称变更（没有则 ErrNotFound）。
+func (s *Store) PendingOrgNameChange(ctx context.Context, userID int64) (IdentityChange, error) {
+	var c IdentityChange
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, user_id, '', from_type, to_type, status, reason, kind, to_name, created_at
+		FROM prf_identity_change WHERE user_id=$1 AND status=0 AND kind='org_name'
+		ORDER BY created_at DESC LIMIT 1`, userID).
+		Scan(&c.ID, &c.UserID, &c.UserName, &c.FromType, &c.ToType, &c.Status, &c.Reason, &c.Kind, &c.ToName, &c.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return c, ErrNotFound
+	}
+	return c, err
 }
 
 // PendingIdentityChange 当前用户的待审身份变更。
@@ -177,10 +205,10 @@ func (s *Store) PendingIdentityChange(ctx context.Context, userID int64) (Identi
 	var c IdentityChange
 	err := s.pool.QueryRow(ctx, `
 		SELECT id, user_id, COALESCE((SELECT name FROM prf_card WHERE user_id=prf_identity_change.user_id),''),
-		       from_type, to_type, status, reason, created_at
-		FROM prf_identity_change WHERE user_id=$1 AND status=0
+		       from_type, to_type, status, reason, kind, to_name, created_at
+		FROM prf_identity_change WHERE user_id=$1 AND status=0 AND kind='identity'
 		ORDER BY created_at DESC LIMIT 1`, userID).
-		Scan(&c.ID, &c.UserID, &c.UserName, &c.FromType, &c.ToType, &c.Status, &c.Reason, &c.CreatedAt)
+		Scan(&c.ID, &c.UserID, &c.UserName, &c.FromType, &c.ToType, &c.Status, &c.Reason, &c.Kind, &c.ToName, &c.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -194,7 +222,7 @@ func (s *Store) ListIdentityChanges(ctx context.Context, status int16, limit int
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT c.id, c.user_id, COALESCE((SELECT name FROM prf_card WHERE user_id=c.user_id),''),
-		       c.from_type, c.to_type, c.status, c.reason, c.created_at
+		       c.from_type, c.to_type, c.status, c.reason, c.kind, c.to_name, c.created_at
 		FROM prf_identity_change c
 		WHERE ($1 < 0 OR c.status=$1)
 		ORDER BY c.status, c.created_at DESC LIMIT $2`, status, limit)
@@ -205,7 +233,7 @@ func (s *Store) ListIdentityChanges(ctx context.Context, status int16, limit int
 	var out []IdentityChange
 	for rows.Next() {
 		var c IdentityChange
-		if err := rows.Scan(&c.ID, &c.UserID, &c.UserName, &c.FromType, &c.ToType, &c.Status, &c.Reason, &c.CreatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.UserID, &c.UserName, &c.FromType, &c.ToType, &c.Status, &c.Reason, &c.Kind, &c.ToName, &c.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -229,9 +257,9 @@ func (s *Store) GetIdentityChange(ctx context.Context, id int64) (IdentityChange
 	var c IdentityChange
 	err := s.pool.QueryRow(ctx, `
 		SELECT id, user_id, COALESCE((SELECT name FROM prf_card WHERE user_id=prf_identity_change.user_id),''),
-		       from_type, to_type, status, reason, created_at
+		       from_type, to_type, status, reason, kind, to_name, created_at
 		FROM prf_identity_change WHERE id=$1`, id).
-		Scan(&c.ID, &c.UserID, &c.UserName, &c.FromType, &c.ToType, &c.Status, &c.Reason, &c.CreatedAt)
+		Scan(&c.ID, &c.UserID, &c.UserName, &c.FromType, &c.ToType, &c.Status, &c.Reason, &c.Kind, &c.ToName, &c.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
 	}

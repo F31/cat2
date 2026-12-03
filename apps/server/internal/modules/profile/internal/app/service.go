@@ -30,6 +30,9 @@ type Repo interface {
 	SetLockedFields(ctx context.Context, userID int64, fields []string) error
 	UpsertIdentityChange(ctx context.Context, tx db.Tx, id, userID int64, fromType, toType int16) error
 	PendingIdentityChange(ctx context.Context, userID int64) (infra.IdentityChange, error)
+	// UpsertOrgNameChange 认证企业改名（待审）；PendingOrgNameChange 读取待审改名。
+	UpsertOrgNameChange(ctx context.Context, tx db.Tx, id, userID int64, toName string) error
+	PendingOrgNameChange(ctx context.Context, userID int64) (infra.IdentityChange, error)
 	ListIdentityChanges(ctx context.Context, status int16, limit int) ([]infra.IdentityChange, error)
 	ReviewIdentityChange(ctx context.Context, tx db.Tx, id, reviewerID int64, status int16, reason string) (bool, error)
 	GetIdentityChange(ctx context.Context, id int64) (infra.IdentityChange, error)
@@ -132,6 +135,8 @@ type Options struct {
 	Identity idcontract.Facade
 	Encrypt  *sensitive.Encryptor
 	RealName RealNameProvider
+	// OrgCertified 是否已通过企业/机构认证（决定改名是否需要审核）。
+	OrgCertified OrgCertifiedProvider
 }
 
 // RealNameProvider 已实名姓名查询（verify 提供；用于判断改名是否与证件一致）。
@@ -139,21 +144,28 @@ type RealNameProvider interface {
 	CurrentRealName(ctx context.Context, userID int64) (string, error)
 }
 
+// OrgCertifiedProvider 是否已通过企业/机构认证（verify 提供；用于判断改名是否需审核）。
+type OrgCertifiedProvider interface {
+	IsOrgCertified(ctx context.Context, userID int64) (bool, error)
+}
+
 // Service 名片应用服务。
 type Service struct {
-	repo     Repo
-	pool     *db.Pool
-	bus      *eventbus.Bus
-	media    mediacontract.Facade
-	dict     dictcontract.Facade
-	identity idcontract.Facade
-	enc      *sensitive.Encryptor
-	realname RealNameProvider
+	repo         Repo
+	pool         *db.Pool
+	bus          *eventbus.Bus
+	media        mediacontract.Facade
+	dict         dictcontract.Facade
+	identity     idcontract.Facade
+	enc          *sensitive.Encryptor
+	realname     RealNameProvider
+	orgCertified OrgCertifiedProvider
 }
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, media: o.Media,
-		dict: o.Dict, identity: o.Identity, enc: o.Encrypt, realname: o.RealName}
+		dict: o.Dict, identity: o.Identity, enc: o.Encrypt, realname: o.RealName,
+		orgCertified: o.OrgCertified}
 }
 
 // EnsureCard 确保名片存在（注册/首次访问时懒建，返回账号摘要）。
@@ -191,6 +203,10 @@ func (s *Service) withPending(ctx context.Context, c infra.Card) prfcontract.Car
 		out.PendingIdentityStatus = 1
 		out.PendingIdentityReason = ch.Reason
 	}
+	if ch, err := s.repo.PendingOrgNameChange(ctx, c.UserID); err == nil {
+		out.PendingName = ch.ToName
+		out.PendingNameStatus = 1
+	}
 	return out
 }
 
@@ -215,7 +231,8 @@ func (s *Service) ListIdentityChanges(ctx context.Context, status int16, limit i
 	for _, c := range rows {
 		out = append(out, prfcontract.IdentityChange{
 			ID: c.ID, UserID: c.UserID, UserName: c.UserName, FromType: c.FromType,
-			ToType: c.ToType, Status: c.Status, Reason: c.Reason, CreatedAt: c.CreatedAt,
+			ToType: c.ToType, Status: c.Status, Reason: c.Reason, Kind: c.Kind, ToName: c.ToName,
+			CreatedAt: c.CreatedAt,
 		})
 	}
 	return out, nil
@@ -233,6 +250,50 @@ func (s *Service) ResolveIdentityChange(ctx context.Context, id, reviewerID int6
 	if !pass {
 		return s.pool.InTx(ctx, func(tx db.Tx) error {
 			ok, err := s.repo.ReviewIdentityChange(ctx, tx, id, reviewerID, 2, reason)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return domain.ErrFieldLocked
+			}
+			return nil
+		})
+	}
+
+	// 认证企业改名：审核通过才写入新名称；驳回只更新申请状态。
+	if ch.Kind == "org_name" {
+		if !pass {
+			return s.pool.InTx(ctx, func(tx db.Tx) error {
+				ok, err := s.repo.ReviewIdentityChange(ctx, tx, id, reviewerID, 2, reason)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return domain.ErrFieldLocked
+				}
+				return nil
+			})
+		}
+		toName := strings.TrimSpace(ch.ToName)
+		if toName == "" {
+			return domain.ErrFieldLocked
+		}
+		return s.pool.InTx(ctx, func(tx db.Tx) error {
+			card, err := s.repo.GetByUserID(ctx, ch.UserID)
+			if err != nil {
+				return err
+			}
+			card.Name = toName
+			card.SearchDocVersion++
+			if err := s.repo.Save(ctx, tx, card); err != nil {
+				return err
+			}
+			if s.bus != nil {
+				if err := s.bus.Publish(ctx, tx, buildEvent(card)); err != nil {
+					return err
+				}
+			}
+			ok, err := s.repo.ReviewIdentityChange(ctx, tx, id, reviewerID, 1, reason)
 			if err != nil {
 				return err
 			}
@@ -446,6 +507,20 @@ func (s *Service) UpdateCard(ctx context.Context, userID int64, in UpdateInput) 
 			restoreRealname = true
 		}
 	}
+	// 认证企业改名：不直接生效，写待审记录，审核期间名片继续用旧名。
+	orgNamePending := ""
+	if cur.IdentityType == 2 && normalizeCardName(next.Name) != normalizeCardName(cur.Name) {
+		certified := true
+		if s.orgCertified != nil {
+			if ok, cerr := s.orgCertified.IsOrgCertified(ctx, userID); cerr == nil {
+				certified = ok
+			}
+		}
+		if certified {
+			orgNamePending = next.Name
+			next.Name = cur.Name
+		}
+	}
 	// 标签合法性（行业/区域/需求/供给统一校验）
 	if s.dict != nil {
 		if err := s.dict.ValidateTagSet(ctx, dictcontract.TagSet{
@@ -495,6 +570,11 @@ func (s *Service) UpdateCard(ctx context.Context, userID int64, in UpdateInput) 
 		}
 		if identityChange {
 			if err := s.repo.UpsertIdentityChange(ctx, tx, int64(ids.New()), userID, cur.IdentityType, targetIdentity); err != nil {
+				return err
+			}
+		}
+		if orgNamePending != "" {
+			if err := s.repo.UpsertOrgNameChange(ctx, tx, int64(ids.New()), userID, orgNamePending); err != nil {
 				return err
 			}
 		}

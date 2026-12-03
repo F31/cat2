@@ -8,6 +8,9 @@ export interface AdminIdentityChange {
   to_type: number
   status: number
   reason?: string
+  /** identity=身份切换；org_name=认证企业改名 */
+  kind?: string
+  to_name?: string
   created_at?: string
 }
 

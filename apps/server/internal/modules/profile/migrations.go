@@ -56,4 +56,12 @@ CREATE TABLE IF NOT EXISTS prf_identity_change (
 );
 CREATE INDEX IF NOT EXISTS idx_prf_identity_change_status ON prf_identity_change(status, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_prf_identity_change_pending ON prf_identity_change(user_id) WHERE status=0;
+
+-- 名称变更也走同一张审核表（kind='org_name'），认证企业改名需后台审核后才生效。
+ALTER TABLE prf_identity_change ADD COLUMN IF NOT EXISTS kind varchar(16) NOT NULL DEFAULT 'identity';
+ALTER TABLE prf_identity_change ADD COLUMN IF NOT EXISTS to_name varchar(64) NOT NULL DEFAULT '';
+-- 原来按 user 唯一，改成按 (user, kind)：身份切换与改名可以各自有一条待审
+DROP INDEX IF EXISTS uq_prf_identity_change_pending;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_prf_identity_change_pending_kind
+	ON prf_identity_change(user_id, kind) WHERE status=0;
 `

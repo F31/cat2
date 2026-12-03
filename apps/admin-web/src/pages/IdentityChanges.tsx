@@ -62,14 +62,23 @@ export default function IdentityChanges() {
       ),
     },
     {
-      title: '身份变更',
-      render: (_, r) => (
-        <Space>
-          <Tag>{TYPE[r.from_type] ?? r.from_type}</Tag>
-          <span>→</span>
-          <Tag color="blue">{TYPE[r.to_type] ?? r.to_type}</Tag>
-        </Space>
-      ),
+      title: '变更类型',
+      render: (_, r) =>
+        r.kind === 'org_name' ? (
+          <Space>
+            <Tag color="gold">企业改名</Tag>
+            <span>
+              {r.user_name || '企业'} → <b>{r.to_name}</b>
+            </span>
+          </Space>
+        ) : (
+          <Space>
+            <Tag>身份切换</Tag>
+            <Tag>{TYPE[r.from_type] ?? r.from_type}</Tag>
+            <span>→</span>
+            <Tag color="blue">{TYPE[r.to_type] ?? r.to_type}</Tag>
+          </Space>
+        ),
     },
     {
       title: '申请时间',

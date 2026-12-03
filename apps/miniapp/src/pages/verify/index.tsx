@@ -95,6 +95,8 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [realnameStatus, setRealnameStatus] = useState(0)
+  // 已实名后点「修改认证信息」进入编辑态（提交后重新审核）
+  const [editRealname, setEditRealname] = useState(false)
 
   // 实名表单
   const [name, setName] = useState('')
@@ -482,10 +484,18 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
             <Text className="detail-block__title">实名认证审核中</Text>
             <Text className="detail-block__body">已提交身份证材料，请等待运营管理员审核；审核通过后可发布内容、创建圈子与猫立方。</Text>
           </View>
-        ) : passed ? (
+        ) : passed && !editRealname ? (
           <View className="detail-block">
             <Text className="detail-block__title">已实名认证</Text>
             <Text className="detail-block__body">你已完成实名认证，可发布内容、创建圈子与猫立方。</Text>
+            <Button
+              className="btn-secondary"
+              style={{ marginTop: '16px' }}
+              onClick={() => setEditRealname(true)}
+            >
+              修改认证信息
+            </Button>
+            <Text className="form-field__label">修改后需重新审核，审核期间现有认证继续有效。</Text>
           </View>
         ) : (
           <>

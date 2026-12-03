@@ -40,6 +40,8 @@ type Deps struct {
 	EntityRegistry *entityref.Registry
 	Audit          *audit.Recorder
 	RealName       app.RealNameProvider
+	// OrgCertified 是否已通过企业/机构认证（决定改名是否需审核）。
+	OrgCertified app.OrgCertifiedProvider
 }
 
 // Module profile 模块。
@@ -82,7 +84,7 @@ func (m *Module) Register(r *module.Registry) error {
 	m.svc = app.New(app.Options{
 		Repo: m.store, Pool: m.deps.Pool, Bus: m.deps.Bus, Media: m.deps.Media,
 		Dict: m.deps.Dict, Identity: m.deps.Identity, Encrypt: m.deps.Encryptor,
-		RealName: m.deps.RealName,
+		RealName: m.deps.RealName, OrgCertified: m.deps.OrgCertified,
 	})
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cards/me", Handler: m.auth(m.handleGetMe)},

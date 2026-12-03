@@ -67,6 +67,9 @@ export default function CardEdit() {
   const [error, setError] = useState(false)
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [pendingIdentity, setPendingIdentity] = useState('')
+  // 认证企业改名：待审中的新名称（审核通过后生效）
+  const [pendingName, setPendingName] = useState('')
+  const [cardName, setCardName] = useState('')
   const set = <K extends keyof FormState>(key: K, v: FormState[K]) => setForm((f) => ({ ...f, [key]: v }))
 
   const load = () => {
@@ -76,6 +79,8 @@ export default function CardEdit() {
       try {
         await ensureLogin()
         const c: Card = await api.getMyCard()
+        setPendingName(c.pending_name ?? '')
+        setCardName(c.name ?? '')
         // 本人可查看并编辑自己的手机号（接口仅本人可取；不回显给他人）
         const phone = await api
           .myContact()
@@ -270,6 +275,12 @@ export default function CardEdit() {
 
       <FormField label="姓名" required value={form.name} onChange={(v) => set('name', v)} />
       <Text className="form-field__hint">姓名需与实名认证信息一致；修改姓名需重新认证</Text>
+      {/* 已认证企业（组织身份）：改名需后台审核，审核期间仍显示旧名称 */}
+      <Text className="form-field__hint">
+        {pendingName
+          ? `企业名称变更审核中：${pendingName}（通过后生效，当前仍显示「${cardName}」）`
+          : '已认证企业的名称变更需后台审核，提交后审核通过才生效'}
+      </Text>
       <Uploader
         label="头像 / Logo"
         max={1}

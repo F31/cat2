@@ -189,6 +189,8 @@ type Facade interface {
 	BadgesOfMany(ctx context.Context, refs []entityref.Ref) (map[string][]Badge, error)
 	// IsRealname 是否已实名（能力查询）。
 	IsRealname(ctx context.Context, userID int64) (bool, error)
+	// IsOrgCertified 是否已通过企业/机构认证（决定企业改名是否需审核）。
+	IsOrgCertified(ctx context.Context, userID int64) (bool, error)
 	// CurrentRealName 最近一条已通过实名的真实姓名（无则返回空串）。
 	CurrentRealName(ctx context.Context, userID int64) (string, error)
 

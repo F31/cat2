@@ -38,17 +38,23 @@ type Card struct {
 	PendingIdentityType   int16  `json:"pending_identity_type,omitempty"`
 	PendingIdentityStatus int16  `json:"pending_identity_status,omitempty"`
 	PendingIdentityReason string `json:"pending_identity_reason,omitempty"`
+	// 认证企业改名审核状态（审核期间名片继续用旧名）
+	PendingNameStatus int16  `json:"pending_name_status,omitempty"`
+	PendingName       string `json:"pending_name,omitempty"`
 }
 
 // IdentityChange 个人/组织身份变更申请。
 type IdentityChange struct {
-	ID        int64     `json:"id,string"`
-	UserID    int64     `json:"user_id,string"`
-	UserName  string    `json:"user_name,omitempty"`
-	FromType  int16     `json:"from_type"`
-	ToType    int16     `json:"to_type"`
-	Status    int16     `json:"status"`
-	Reason    string    `json:"reason,omitempty"`
+	ID       int64  `json:"id,string"`
+	UserID   int64  `json:"user_id,string"`
+	UserName string `json:"user_name,omitempty"`
+	FromType int16  `json:"from_type"`
+	ToType   int16  `json:"to_type"`
+	Status   int16  `json:"status"`
+	Reason   string `json:"reason,omitempty"`
+	// Kind identity=身份切换；org_name=认证企业改名
+	Kind      string    `json:"kind,omitempty"`
+	ToName    string    `json:"to_name,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 

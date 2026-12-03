@@ -94,6 +94,9 @@ export interface Card {
   pending_identity_type?: number
   pending_identity_status?: number
   pending_identity_reason?: string
+  /** 认证企业改名审核中（通过后生效，期间仍显示旧名称） */
+  pending_name_status?: number
+  pending_name?: string
   visibility_settings?: Record<string, boolean>
 }
 
