@@ -548,7 +548,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
                 onChange={(v) => setDetails((d) => ({ ...d, [f.key]: v }))}
               />
             ))}
-            <Uploader label="认证材料" max={3} value={materials} onChange={setMaterials} />
+            <Uploader label="认证材料（必传）" required max={3} value={materials} onChange={setMaterials} />
             <FormField label="补充说明（可选）" value={extra} onChange={setExtra} />
             <Button className="btn-primary" loading={submitting} onClick={() => void submitMaterialCert()}>
               提交{kind === 3 ? '企业审核' : '平台审核'}

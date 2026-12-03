@@ -33,6 +33,33 @@ export default function CircleCreate() {
       .catch(() => undefined)
   }, [])
 
+  // 进页面先判实名：未实名不要先让人填一整页资料（与发布内容页保持同一体验）。
+  useEffect(() => {
+    if (!getToken()) return
+    let alive = true
+    void api
+      .myCerts()
+      .then((res) => {
+        if (!alive) return
+        const realnamePassed = (res.items ?? []).some((c) => c.cert_type === 1 && c.status === 1)
+        if (realnamePassed) return
+        void Taro.showModal({
+          title: '请先完成实名认证',
+          content: '创建圈子需要先完成实名认证，认证后即可正常创建圈子并参与互动。',
+          confirmText: '去认证',
+          cancelText: '稍后',
+          success: (r) => {
+            if (r.confirm) void Taro.navigateTo({ url: '/pages/verify/index' })
+            else void Taro.navigateBack().catch(() => undefined)
+          },
+        })
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
+
   const submit = async () => {
     if (!name.trim()) {
       Taro.showToast({ title: '请填写圈名', icon: 'none' })

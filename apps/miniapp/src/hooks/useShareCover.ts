@@ -27,7 +27,11 @@ export function useShareCover(canvasId: string, avatarURL: string, name: string)
         ctx.beginPath()
         ctx.arc(100, 200, 60, 0, Math.PI * 2)
         ctx.clip()
-        ctx.drawImage(info.path, 40, 140, 120, 120)
+        // 按 cover 裁剪：取原图中心正方形再画到 120×120，避免非 1:1 头像被拉伸变形
+        const side = Math.min(info.width || 120, info.height || 120) || 120
+        const sx = ((info.width || side) - side) / 2
+        const sy = ((info.height || side) - side) / 2
+        ctx.drawImage(info.path, sx, sy, side, side, 40, 140, 120, 120)
         ctx.restore()
         ctx.draw(false, () => {
           setTimeout(() => {
