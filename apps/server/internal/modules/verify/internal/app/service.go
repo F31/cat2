@@ -52,6 +52,8 @@ type Repo interface {
 	InsertOrgAdmin(ctx context.Context, tx db.Tx, id, orgID, inviterID, inviteeID int64) error
 	ConfirmOrgAdmin(ctx context.Context, tx db.Tx, inviteID, userID int64) (bool, error)
 	UpsertActiveOrgAdmin(ctx context.Context, tx db.Tx, id, orgID, userID int64) error
+	// UpsertVerifiedAffiliation 个人组织认证通过后把归属落成已核验。
+	UpsertVerifiedAffiliation(ctx context.Context, tx db.Tx, id, userID, orgID, reviewerID int64, role string) error
 	RemoveOrgAdmin(ctx context.Context, tx db.Tx, orgID, userID int64, reason string) error
 	OrgAdminsOf(ctx context.Context, orgID int64) ([]infra.OrgAdmin, error)
 	ActiveOrgAdmin(ctx context.Context, orgID, userID int64) (bool, error)

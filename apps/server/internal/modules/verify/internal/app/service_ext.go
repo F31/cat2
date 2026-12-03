@@ -177,6 +177,20 @@ func (s *Service) ReviewCert(ctx context.Context, certID, reviewerID int64, revi
 				return err
 			}
 		}
+		// 个人组织认证通过：归属直接落"已核验"，名片单位与认证结果保持一致
+		if c.CertType == contract.CertPersonEnterprise && c.TargetOrgID > 0 {
+			role := ""
+			if c.Extra != nil {
+				if v, ok := c.Extra["role"]; ok && v != "" {
+					role = v
+				} else if v, ok := c.Extra["job_title"]; ok {
+					role = v
+				}
+			}
+			if err := s.repo.UpsertVerifiedAffiliation(ctx, tx, int64(ids.New()), c.UserID, c.TargetOrgID, reviewerID, role); err != nil {
+				return err
+			}
+		}
 		if s.bus == nil {
 			return nil
 		}

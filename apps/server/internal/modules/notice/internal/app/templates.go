@@ -11,8 +11,9 @@ var Templates = []domain.Template{
 	{Code: "verify.AffiliationVerified.v1", Module: "verify", EventCode: "verify.AffiliationVerified.v1", TitleTpl: "单位归属核验结果", ContentTpl: "你对组织的归属核验已出结果，请在认证页查看。", Channels: []string{"inapp"}, ReceiverRule: "payload.user_id", Closeable: true},
 	{Code: "verify.OrgAdminChanged.v1", Module: "verify", EventCode: "verify.OrgAdminChanged.v1", TitleTpl: "组织管理员变更", ContentTpl: "组织管理员信息有更新。", Channels: []string{"inapp"}, ReceiverRule: "payload.user_id", Closeable: true},
 	{Code: "verify.CertificationSubmitted.v1", Module: "verify", EventCode: "verify.CertificationSubmitted.v1", TitleTpl: "新的认证申请", ContentTpl: "有新的认证申请待处理，请到认证中心审核。", Channels: []string{"inapp"}, ReceiverRule: "payload.user_id", Closeable: false},
-	{Code: "verify.CertificationApproved.v1", Module: "verify", EventCode: "verify.CertificationApproved.v1", TitleTpl: "实名认证通过", ContentTpl: "你已通过实名认证，可发布内容与创建猫立方。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.user_id", Closeable: false},
-	{Code: "verify.CertificationRejected.v1", Module: "verify", EventCode: "verify.CertificationRejected.v1", TitleTpl: "实名认证未通过", ContentTpl: "认证未通过，请核对信息后重新提交。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.user_id", Closeable: false},
+	// 文案保持通用：这两条覆盖全部认证类型（实名/个人资质/个人组织/企业/机构）
+	{Code: "verify.CertificationApproved.v1", Module: "verify", EventCode: "verify.CertificationApproved.v1", TitleTpl: "认证通过", ContentTpl: "你的认证申请已通过，可在认证中心查看。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.user_id", Closeable: false},
+	{Code: "verify.CertificationRejected.v1", Module: "verify", EventCode: "verify.CertificationRejected.v1", TitleTpl: "认证未通过", ContentTpl: "认证未通过：{reason}。请核对材料后重新提交。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.user_id", Closeable: false},
 	// content
 	{Code: "content.ContentSubmitted.v1", Module: "content", EventCode: "content.ContentSubmitted.v1", TitleTpl: "内容已提交审核", ContentTpl: "「{title}」已提交，审核通过后展示。", Channels: []string{"inapp"}, ReceiverRule: "payload.owner_ref.id", Closeable: true},
 	{Code: "content.ContentPublished.v1", Module: "content", EventCode: "content.ContentPublished.v1", TitleTpl: "内容已通过审核", ContentTpl: "「{title}」已展示。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.owner_ref.id", Closeable: true},

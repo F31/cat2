@@ -130,6 +130,19 @@ func (s *Store) GetAffiliation(ctx context.Context, id int64) (Affiliation, erro
 	return scanAff(s.pool.QueryRow(ctx, `SELECT `+affCols+` FROM vfy_affiliation WHERE id=$1`, id))
 }
 
+// UpsertVerifiedAffiliation 个人组织认证通过后，直接把归属落成"已核验"。
+// 否则申请人拿到了认证与标识，但名片上的单位归属仍为空/待核验，前后不一致。
+func (s *Store) UpsertVerifiedAffiliation(ctx context.Context, tx db.Tx, id, userID, orgID, reviewerID int64, role string) error {
+	_, err := tx.Exec(ctx, `
+		INSERT INTO vfy_affiliation (id, user_id, org_id, role, proof_file_ids, status, reviewer_id, reviewed_at, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,'[]'::jsonb,1,$5,now(),now(),now())
+		ON CONFLICT (user_id, org_id) DO UPDATE
+		SET status=1, reviewer_id=EXCLUDED.reviewer_id, reviewed_at=now(), reject_reason=NULL,
+		    role=COALESCE(NULLIF(EXCLUDED.role,''), vfy_affiliation.role), updated_at=now()`,
+		id, userID, orgID, role, reviewerID)
+	return err
+}
+
 // DecideAffiliation 核验/驳回/代处理（幂等：仅待核验可改）。
 func (s *Store) DecideAffiliation(ctx context.Context, tx db.Tx, id, reviewerID int64, status int16, reason string) (bool, error) {
 	tag, err := tx.Exec(ctx, `
