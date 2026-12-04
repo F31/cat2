@@ -39,6 +39,9 @@ type MemberPayload struct {
 	Via      int16 `json:"via,omitempty"`
 	// Reason 离开原因：left=本人退出 / removed=圈主移出（仅 MemberLeft 使用）。
 	Reason string `json:"reason,omitempty"`
+	// CircleName 圈子名称（通知文案用）；OwnerID 圈主（通知收件人）
+	CircleName string `json:"circle_name,omitempty"`
+	OwnerID    int64  `json:"owner_id,string,omitempty"`
 }
 
 // NewMemberLeft 成员退出/被移出事件。

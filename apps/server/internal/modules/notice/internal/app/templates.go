@@ -60,7 +60,9 @@ var Templates = []domain.Template{
 	{Code: "circle.CircleCreated.v1", Module: "circle", EventCode: "circle.CircleCreated.v1", TitleTpl: "圈子已创建", ContentTpl: "「{name}」已创建，邀请成员加入吧。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.owner_id", Closeable: true},
 	{Code: "circle.CircleEnded.v1", Module: "circle", EventCode: "circle.CircleEnded.v1", TitleTpl: "圈子已到期", ContentTpl: "「{name}」已到期转为只读，可转常设。", Channels: []string{"inapp"}, ReceiverRule: "payload.owner_id", Closeable: true},
 	{Code: "circle.CircleDissolved.v1", Module: "circle", EventCode: "circle.CircleDissolved.v1", TitleTpl: "圈子已解散", ContentTpl: "「{name}」已解散。", Channels: []string{"inapp"}, ReceiverRule: "payload.user_id", Closeable: false},
-	{Code: "circle.MemberJoined.v1", Module: "circle", EventCode: "circle.MemberJoined.v1", TitleTpl: "新成员加入圈子", ContentTpl: "有新成员加入圈子。", Channels: []string{"inapp"}, ReceiverRule: "payload.user_id", Closeable: true},
+	// 入圈/退圈只通知圈主，且不涉及任何审核（邀请码入圈即时生效）
+	{Code: "circle.MemberJoined.v1", Module: "circle", EventCode: "circle.MemberJoined.v1", TitleTpl: "新成员加入圈子", ContentTpl: "「{circle_name}」有新成员加入。", Channels: []string{"inapp"}, ReceiverRule: "payload.owner_id", Closeable: true},
+	{Code: "circle.MemberLeft.v1", Module: "circle", EventCode: "circle.MemberLeft.v1", TitleTpl: "成员退出圈子", ContentTpl: "「{circle_name}」有成员退出或被移出。", Channels: []string{"inapp"}, ReceiverRule: "payload.owner_id", Closeable: true},
 	{Code: "circle.JoinApplied.v1", Module: "circle", EventCode: "circle.JoinApplied.v1", TitleTpl: "新的入圈申请", ContentTpl: "有人申请加入「{name}」，请及时审核。", Channels: []string{"inapp"}, ReceiverRule: "payload.owner_id", Closeable: true},
 	{Code: "circle.JoinApproved.v1", Module: "circle", EventCode: "circle.JoinApproved.v1", TitleTpl: "入圈申请已通过", ContentTpl: "你已加入「{name}」。", Channels: []string{"inapp", "subscribe"}, ReceiverRule: "payload.user_id", Closeable: false},
 	{Code: "circle.JoinRejected.v1", Module: "circle", EventCode: "circle.JoinRejected.v1", TitleTpl: "入圈申请未通过", ContentTpl: "「{name}」的入圈申请未通过：{reason}。", Channels: []string{"inapp"}, ReceiverRule: "payload.user_id", Closeable: false},

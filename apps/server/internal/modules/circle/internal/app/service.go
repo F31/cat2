@@ -509,7 +509,7 @@ func (s *Service) DecideApplication(ctx context.Context, circleID, ownerID, appl
 			return err
 		}
 		if err := s.publish(ctx, tx, contract.NewMemberJoined(ids.New().String(), contract.MemberPayload{
-			CircleID: circleID, UserID: applicantID, Via: contract.ViaApply,
+			CircleID: circleID, CircleName: c.Name, OwnerID: c.OwnerUserID, UserID: applicantID, Via: contract.ViaApply,
 		})); err != nil {
 			return err
 		}
@@ -613,7 +613,7 @@ func (s *Service) JoinByInvite(ctx context.Context, userID int64, code string) (
 	if _, err := s.repo.AddMember(ctx, s.pool, int64(ids.New()), circleID, userID, contract.ViaInvite); err != nil {
 		return contract.CircleBrief{}, err
 	}
-	_ = s.emitMemberJoined(ctx, circleID, userID, contract.ViaInvite)
+	_ = s.emitMemberJoined(ctx, c, userID, contract.ViaInvite)
 	return toBrief(c), nil
 }
 
@@ -640,7 +640,7 @@ func (s *Service) JoinFromContentSignup(ctx context.Context, payload []byte) err
 			return err
 		}
 		return s.publish(ctx, tx, contract.NewMemberJoined(ids.New().String(), contract.MemberPayload{
-			CircleID: c.ID, UserID: p.UserID, Via: contract.ViaEvent,
+			CircleID: c.ID, CircleName: c.Name, OwnerID: c.OwnerUserID, UserID: p.UserID, Via: contract.ViaEvent,
 		}))
 	})
 }
@@ -671,7 +671,7 @@ func (s *Service) Leave(ctx context.Context, circleID, userID int64) error {
 			return domain.ErrNotMember
 		}
 		return s.publish(ctx, tx, contract.NewMemberLeft(ids.New().String(), contract.MemberPayload{
-			CircleID: circleID, UserID: userID, Reason: "left",
+			CircleID: circleID, CircleName: c.Name, OwnerID: c.OwnerUserID, UserID: userID, Reason: "left",
 		}))
 	})
 }
@@ -700,7 +700,7 @@ func (s *Service) RemoveMember(ctx context.Context, circleID, operatorID, target
 			return domain.ErrNotMember
 		}
 		return s.publish(ctx, tx, contract.NewMemberLeft(ids.New().String(), contract.MemberPayload{
-			CircleID: circleID, UserID: targetID, Reason: "removed",
+			CircleID: circleID, CircleName: c.Name, OwnerID: c.OwnerUserID, UserID: targetID, Reason: "removed",
 		}))
 	})
 }
@@ -1221,10 +1221,11 @@ func (s *Service) hasCap(ctx context.Context, userID int64, cap string) bool {
 	return err == nil && ok
 }
 
-func (s *Service) emitMemberJoined(ctx context.Context, circleID, userID int64, via int16) error {
+// emitMemberJoined 通知圈主"有新成员加入"（不再发给新成员本人，也不涉及任何审核）。
+func (s *Service) emitMemberJoined(ctx context.Context, c infra.Circle, userID int64, via int16) error {
 	return s.pool.InTx(ctx, func(tx db.Tx) error {
 		return s.publish(ctx, tx, contract.NewMemberJoined(ids.New().String(), contract.MemberPayload{
-			CircleID: circleID, UserID: userID, Via: via,
+			CircleID: c.ID, CircleName: c.Name, OwnerID: c.OwnerUserID, UserID: userID, Via: via,
 		}))
 	})
 }

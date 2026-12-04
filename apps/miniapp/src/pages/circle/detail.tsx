@@ -457,7 +457,11 @@ export default function CircleDetail() {
 
           {tab === 'members' ? (
           <View className="detail-block">
-            <Text className="detail-block__title">成员（{members.length}）</Text>
+            {/* 人数以圈子 member_count 为准（含圈主），避免"卡片 N 人、列表 M 人"的口径差异 */}
+            <Text className="detail-block__title">成员（{circle.member_count}）</Text>
+            {!joined ? (
+              <Text className="detail-block__body">成员名单仅圈子成员可见。</Text>
+            ) : null}
             {members.map((m) => (
               <View key={m.user_id} className="detail-block__row">
                 <Text className="detail-block__body">

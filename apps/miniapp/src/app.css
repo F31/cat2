@@ -3357,6 +3357,10 @@ page {
 .circle-invite__row { display:flex; align-items:center; gap:12px; }
 .circle-invite__input { flex:1; height:64px; background:#F2F0EC; border-radius:10px; padding:0 16px; font-size:24px; }
 .circle-invite__btn { flex:0 0 auto; }
+/* 圈子广场搜索栏 */
+.circle-search { display:flex; align-items:center; gap:12px; margin-bottom:12px; }
+.circle-search__input { flex:1; height:64px; background:#F2F0EC; border-radius:10px; padding:0 16px; font-size:24px; }
+.circle-search__clear { flex:0 0 auto; color:#8A857C; font-size:24px; padding:0 8px; }
 .circle-empty-text { display:block; color:#8A857C; font-size:24px; text-align:center; padding:40px 0; }
 
 /* 圈子详情：原型 cir_detail 头卡 */

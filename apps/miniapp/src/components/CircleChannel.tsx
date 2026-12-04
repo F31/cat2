@@ -32,6 +32,8 @@ export default function CircleChannel({ refreshKey = 0 }: { refreshKey?: number 
   const [error, setError] = useState(false)
   const [discoverErr, setDiscoverErr] = useState(false)
   const [mineErr, setMineErr] = useState(false)
+  // 圈子搜索：按名称/简介检索（后端 discover 支持 q）
+  const [keyword, setKeyword] = useState('')
   const [, setAuthTick] = useState(0)
 
   const loadMine = useCallback(async () => {
@@ -40,9 +42,17 @@ export default function CircleChannel({ refreshKey = 0 }: { refreshKey?: number 
   }, [])
 
   const loadDiscover = useCallback(async () => {
-    const res = await api.discoverCircles({ limit: 50 })
+    const res = await api.discoverCircles({ q: keyword.trim() || undefined, limit: 50 })
     setDiscover(res.items ?? [])
-  }, [])
+  }, [keyword])
+
+  useEffect(() => {
+    if (!getToken() || view !== 'square') return
+    const t = setTimeout(() => {
+      void loadDiscover().catch(() => setDiscoverErr(true))
+    }, 300)
+    return () => clearTimeout(t)
+  }, [keyword, view, loadDiscover])
 
   const load = useCallback(async () => {
     if (!getToken()) {
@@ -255,6 +265,27 @@ export default function CircleChannel({ refreshKey = 0 }: { refreshKey?: number 
     <View className="circle-channel">
       {view === 'square' ? (
         <>
+          {/* 圈子搜索：按名称/简介检索 */}
+          <View className="circle-search">
+            <Input
+              className="circle-search__input"
+              value={keyword}
+              placeholder="搜索圈子名称 / 简介"
+              confirmType="search"
+              onInput={(e) => setKeyword(e.detail.value)}
+              onConfirm={() => void loadDiscover()}
+            />
+            {keyword ? (
+              <Text
+                className="circle-search__clear"
+                onClick={() => {
+                  setKeyword('')
+                }}
+              >
+                清空
+              </Text>
+            ) : null}
+          </View>
           <View className="circle-seg">
             {FILTERS.map((f) => (
               <Text
