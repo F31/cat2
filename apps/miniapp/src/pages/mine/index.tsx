@@ -51,9 +51,8 @@ export default function Mine() {
     avatarURL,
     name: displayName || '猫平方名片',
     badges,
-    // 身份信息：至少显示"个人/企业"，再拼接身份标签、单位职务、地区（有则加）
+    // 身份信息：身份标签 · 单位职务 · 地区（不再前置"个人/企业"，由认证标识表达）
     identity: [
-      card?.identity_type === 2 ? '企业' : '个人',
       card?.identity_tag,
       card?.company && card?.job_title ? `${card.company} · ${card.job_title}` : card?.company || card?.job_title,
       regionName,

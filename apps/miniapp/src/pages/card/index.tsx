@@ -33,9 +33,8 @@ export default function CardShow() {
   // 认证标识（已实名/企业认证…），分享封面优先展示
   const [badges, setBadges] = useState<string[]>([])
   const avatarURL = useMediaURL(card?.avatar_file_id || '')
-  // 分享封面：姓名 + 身份信息（+ 已揭示时的手机号）
+  // 分享封面：姓名 + 认证标识 + 身份信息（不再前置"个人/企业"）
   const shareIdentity = [
-    card?.identity_type === 2 ? '企业' : '个人',
     card?.identity_tag || '',
     card?.company && card?.job_title ? `${card.company} · ${card.job_title}` : card?.company || card?.job_title || '',
   ]

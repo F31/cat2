@@ -48,9 +48,8 @@ export default function MyPersonCard() {
   const [error, setError] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  // 分享封面：姓名 + 身份信息 + 手机号（本人名片展示自己的联系方式）
+  // 分享封面：姓名 + 认证标识 + 身份信息 + 手机号（不再单独写"个人/企业"，由认证标识表达）
   const shareIdentity = [
-    card?.identity_type === 2 ? '企业' : '个人',
     identityTag,
     company && jobTitle ? `${company} · ${jobTitle}` : company || jobTitle,
   ]

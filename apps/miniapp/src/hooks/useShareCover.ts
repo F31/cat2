@@ -46,12 +46,38 @@ export function useShareCover(canvasId: string, info: ShareCoverInfo): string {
           y += 32
         }
 
-        // 身份信息（个人/组织 + 身份标签/行业/单位）
+        // 身份信息：超宽自动换行（右侧可用宽度 = 500 - 180 - 24）
         const idLine = identity || '猫平方用户'
         ctx.setFillStyle('#3A362F')
         ctx.setFontSize(22)
-        ctx.fillText(idLine.slice(0, 18), 180, y)
-        y += 34
+        const maxW = 296
+        const chars = Array.from(idLine)
+        const lines: string[] = []
+        let cur = ''
+        for (const ch of chars) {
+          const next = cur + ch
+          let w = 0
+          try {
+            w = ctx.measureText(next).width
+          } catch {
+            w = next.length * 22 // 兜底：按字号估算
+          }
+          if (w > maxW && cur) {
+            lines.push(cur)
+            cur = ch
+          } else {
+            cur = next
+          }
+        }
+        if (cur) lines.push(cur)
+        // 最多两行，超出用省略号，避免挤掉手机号
+        const shown = lines.slice(0, 2)
+        if (lines.length > 2) shown[1] = `${shown[1].slice(0, Math.max(0, shown[1].length - 1))}…`
+        shown.forEach((line) => {
+          ctx.fillText(line, 180, y)
+          y += 30
+        })
+        y += 4
 
         // 手机号（有才画）
         if (phone) {
