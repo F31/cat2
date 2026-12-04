@@ -281,8 +281,7 @@ export default function CardEdit() {
           ? `企业名称变更审核中：${pendingName}（通过后生效，当前仍显示「${cardName}」）`
           : '已认证企业的名称变更需后台审核，提交后审核通过才生效'}
       </Text>
-      <Uploader
-        label="头像 / Logo"
+      <Uploader label="头像 / Logo" square
         max={1}
         value={form.avatar_file_id ? [form.avatar_file_id] : []}
         onChange={(v) => set('avatar_file_id', v[0] ?? '')}

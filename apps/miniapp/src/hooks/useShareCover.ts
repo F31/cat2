@@ -27,11 +27,18 @@ export function useShareCover(canvasId: string, avatarURL: string, name: string)
         ctx.beginPath()
         ctx.arc(100, 200, 60, 0, Math.PI * 2)
         ctx.clip()
-        // 按 cover 裁剪：取原图中心正方形再画到 120×120，避免非 1:1 头像被拉伸变形
-        const side = Math.min(info.width || 120, info.height || 120) || 120
-        const sx = ((info.width || side) - side) / 2
-        const sy = ((info.height || side) - side) / 2
-        ctx.drawImage(info.path, sx, sy, side, side, 40, 140, 120, 120)
+        // cover 方式绘制：按比例放大到覆盖 120×120，再居中偏移（圆形 clip 会裁掉多余部分）。
+        // 只用 5 参数 drawImage —— 旧版 CanvasContext 不支持 9 参数形式，9 参数会被忽略。
+        const tw = 120
+        const th = 120
+        const dx = 40
+        const dy = 140
+        const iw = info.width || tw
+        const ih = info.height || th
+        const scale = Math.max(tw / iw, th / ih)
+        const dw = iw * scale
+        const dh = ih * scale
+        ctx.drawImage(info.path, dx - (dw - tw) / 2, dy - (dh - th) / 2, dw, dh)
         ctx.restore()
         ctx.draw(false, () => {
           setTimeout(() => {

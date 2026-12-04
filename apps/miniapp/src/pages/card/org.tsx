@@ -152,7 +152,7 @@ export default function MyOrgCard() {
       </View>
 
       <StateView loading={loading} error={error} onRetry={() => void load()}>
-        <Uploader label="企业 Logo（上传后展示在广场卡片与名片详情）" max={1} value={avatar ? [avatar] : []} onChange={(v) => setAvatar(v[0] ?? '')} />
+        <Uploader label="企业 Logo（上传后展示在广场卡片与名片详情）" square max={1} value={avatar ? [avatar] : []} onChange={(v) => setAvatar(v[0] ?? '')} />
       <Button
         className="btn-secondary"
         openType="chooseAvatar"

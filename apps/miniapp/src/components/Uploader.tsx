@@ -10,6 +10,8 @@ export interface UploaderProps {
   value: string[]
   max?: number
   required?: boolean
+  /** 需要 1:1 方图（头像/Logo）：非方图会提示，避免分享卡片裁切异常 */
+  square?: boolean
   onChange: (fileIds: string[]) => void
 }
 
@@ -22,8 +24,29 @@ function contentTypeOf(path: string): string | null {
   return null
 }
 
+// confirmSquare 头像/Logo 的方图校验：非 1:1 时明确提示（分享卡片按方图裁切），
+// 允许"继续使用"或"重新选择"。已是方图（±2%）直接放行。
+async function confirmSquare(path: string): Promise<boolean> {
+  try {
+    const info = await Taro.getImageInfo({ src: path })
+    const w = info.width || 0
+    const h = info.height || 0
+    if (!w || !h || Math.abs(w - h) / Math.max(w, h) <= 0.02) return true
+    const res = await Taro.showModal({
+      title: '建议使用方图（1:1）',
+      content: `当前图片 ${w}×${h}。非方图头像在分享卡片、列表圆形头像里会被裁切，可能显示不完整。`,
+      confirmText: '继续使用',
+      cancelText: '重新选择',
+    })
+    return Boolean(res.confirm)
+  } catch {
+    // 取不到尺寸时不阻塞上传
+    return true
+  }
+}
+
 // 图片上传：申请预签名 → 上传 → 回填 file_id（JPG/PNG，大小上限由后台配置），并以缩略图预览。
-export default function Uploader({ label, value, max = 1, required, onChange }: UploaderProps) {
+export default function Uploader({ label, value, max = 1, required, square, onChange }: UploaderProps) {
   const [busy, setBusy] = useState(false)
   const [urls, setUrls] = useState<Record<string, string>>({})
   const [maxSize, setMaxSize] = useState(DEFAULT_MAX_SIZE)
@@ -89,6 +112,11 @@ export default function Uploader({ label, value, max = 1, required, onChange }: 
           Taro.showToast({ title: `图片需 ≤${Math.round(maxSize / 1024 / 1024)}MB`, icon: 'none' })
           continue
         }
+        // 头像/Logo 需要 1:1：非方图在分享卡片里会被裁切，先明确提示并允许重选
+        if (square) {
+          const ok = await confirmSquare(path)
+          if (!ok) continue
+        }
         const fileID = await uploadMedia(path)
         ids.push(fileID)
         previews[fileID] = path // 先用本地临时文件立即出图，避免等远端
@@ -117,6 +145,7 @@ export default function Uploader({ label, value, max = 1, required, onChange }: 
           {label}
           {required ? <Text className="form-field__req">*</Text> : null}
         </Text>
+        {square ? <Text className="form-field__hint">建议 1:1 方图（分享卡片与圆形头像按方图裁切）</Text> : null}
       </View>
       <View className="uploader">
         {value.map((id) => (
