@@ -47,7 +47,15 @@ export default function Mine() {
   const shareCover = useShareCover('mineShareCover', {
     avatarURL,
     name: displayName || '猫平方名片',
-    identity: [regionName, card?.identity_tag].filter(Boolean).join(' · '),
+    // 身份信息：至少显示"个人/企业"，再拼接身份标签、单位职务、地区（有则加）
+    identity: [
+      card?.identity_type === 2 ? '企业' : '个人',
+      card?.identity_tag,
+      card?.company && card?.job_title ? `${card.company} · ${card.job_title}` : card?.company || card?.job_title,
+      regionName,
+    ]
+      .filter(Boolean)
+      .join(' · '),
     // 自己的手机号：优先明文（本人可见），无则用脱敏号
     phone: contactPhone || phoneMasked,
   })

@@ -36,12 +36,11 @@ export function useShareCover(canvasId: string, info: ShareCoverInfo): string {
 
         // 身份信息（个人/组织 + 身份标签/行业/单位）
         let y = 200
-        if (identity) {
-          ctx.setFillStyle('#4A463F')
-          ctx.setFontSize(22)
-          ctx.fillText(identity.slice(0, 18), 180, y)
-          y += 36
-        }
+        const idLine = identity || '猫平方用户'
+        ctx.setFillStyle('#3A362F')
+        ctx.setFontSize(22)
+        ctx.fillText(idLine.slice(0, 18), 180, y)
+        y += 36
 
         // 手机号（有才画）
         if (phone) {
