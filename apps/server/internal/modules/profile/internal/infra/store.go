@@ -129,7 +129,7 @@ func (s *Store) CreateShareToken(ctx context.Context, id, userID int64, token st
 	return err
 }
 
-// ShareTokenValid 校验令牌属于该用户且未过期。
+// ShareTokenValid 校验令牌属于该用户、未过期且未被撤销。
 func (s *Store) ShareTokenValid(ctx context.Context, userID int64, token string) (bool, error) {
 	if token == "" {
 		return false, nil
@@ -137,8 +137,19 @@ func (s *Store) ShareTokenValid(ctx context.Context, userID int64, token string)
 	var n int
 	err := s.pool.QueryRow(ctx, `
 		SELECT count(1) FROM prf_card_share
-		 WHERE user_id=$1 AND token=$2 AND expire_at > now()`, userID, token).Scan(&n)
+		 WHERE user_id=$1 AND token=$2 AND expire_at > now() AND revoked_at IS NULL`, userID, token).Scan(&n)
 	return n > 0, err
+}
+
+// RevokeShareTokens 撤销该用户全部未过期令牌（旧分享链接立即失效）。
+func (s *Store) RevokeShareTokens(ctx context.Context, userID int64) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE prf_card_share SET revoked_at=now()
+		 WHERE user_id=$1 AND revoked_at IS NULL AND expire_at > now()`, userID)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }
 
 // GetByUserIDs 批量取名片（BFF 列表补全作者信息，替代逐条 CardOf）。

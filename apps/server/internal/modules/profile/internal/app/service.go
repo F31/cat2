@@ -15,6 +15,7 @@ import (
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/sensitive"
+	"catcube/internal/kernel/settings"
 	idcontract "catcube/internal/modules/identity/contract"
 	prfcontract "catcube/internal/modules/profile/contract"
 	"catcube/internal/modules/profile/internal/domain"
@@ -39,6 +40,8 @@ type Repo interface {
 	// 名片分享令牌：CreateShareToken 写入，ShareTokenValid 校验。
 	CreateShareToken(ctx context.Context, id, userID int64, token string, expire time.Time) error
 	ShareTokenValid(ctx context.Context, userID int64, token string) (bool, error)
+	// RevokeShareTokens 撤销该用户全部有效令牌（返回受影响条数）。
+	RevokeShareTokens(ctx context.Context, userID int64) (int64, error)
 	ListIdentityChanges(ctx context.Context, status int16, limit int) ([]infra.IdentityChange, error)
 	ReviewIdentityChange(ctx context.Context, tx db.Tx, id, reviewerID int64, status int16, reason string) (bool, error)
 	GetIdentityChange(ctx context.Context, id int64) (infra.IdentityChange, error)
@@ -143,6 +146,8 @@ type Options struct {
 	RealName RealNameProvider
 	// OrgCertified 是否已通过企业/机构认证（决定改名是否需要审核）。
 	OrgCertified OrgCertifiedProvider
+	// Settings 运营参数（名片分享链接有效期）
+	Settings *settings.Registry
 }
 
 // RealNameProvider 已实名姓名查询（verify 提供；用于判断改名是否与证件一致）。
@@ -166,12 +171,13 @@ type Service struct {
 	enc          *sensitive.Encryptor
 	realname     RealNameProvider
 	orgCertified OrgCertifiedProvider
+	settings     *settings.Registry
 }
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, media: o.Media,
 		dict: o.Dict, identity: o.Identity, enc: o.Encrypt, realname: o.RealName,
-		orgCertified: o.OrgCertified}
+		orgCertified: o.OrgCertified, settings: o.Settings}
 }
 
 // IssueShareToken 生成名片分享令牌（7 天有效）：只有带令牌打开分享链接的游客才能看到
@@ -182,7 +188,13 @@ func (s *Service) IssueShareToken(ctx context.Context, userID int64) (string, ti
 		return "", time.Time{}, err
 	}
 	token := hex.EncodeToString(buf)
-	expire := time.Now().UTC().AddDate(0, 0, 7)
+	days := 7
+	if s.settings != nil {
+		if v, err := s.settings.Int(ctx, 1, "card.share_ttl_days"); err == nil && v > 0 && v <= 365 {
+			days = int(v)
+		}
+	}
+	expire := time.Now().UTC().AddDate(0, 0, days)
 	if err := s.repo.CreateShareToken(ctx, int64(ids.New()), userID, token, expire); err != nil {
 		return "", time.Time{}, err
 	}
@@ -192,6 +204,11 @@ func (s *Service) IssueShareToken(ctx context.Context, userID int64) (string, ti
 // ShareTokenValid 校验分享令牌（BFF 用它判定游客能否看完整公开资料）。
 func (s *Service) ShareTokenValid(ctx context.Context, userID int64, token string) (bool, error) {
 	return s.repo.ShareTokenValid(ctx, userID, token)
+}
+
+// RevokeShareTokens 撤销该用户全部未过期的分享令牌（旧链接立即失效）。
+func (s *Service) RevokeShareTokens(ctx context.Context, userID int64) (int64, error) {
+	return s.repo.RevokeShareTokens(ctx, userID)
 }
 
 // EnsureCard 确保名片存在（注册/首次访问时懒建，返回账号摘要）。

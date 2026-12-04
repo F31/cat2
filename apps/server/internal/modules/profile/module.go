@@ -19,6 +19,7 @@ import (
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/module"
 	"catcube/internal/kernel/sensitive"
+	"catcube/internal/kernel/settings"
 	idcontract "catcube/internal/modules/identity/contract"
 	"catcube/internal/modules/profile/contract"
 	"catcube/internal/modules/profile/internal/app"
@@ -42,6 +43,8 @@ type Deps struct {
 	RealName       app.RealNameProvider
 	// OrgCertified 是否已通过企业/机构认证（决定改名是否需审核）。
 	OrgCertified app.OrgCertifiedProvider
+	// Settings 运营参数（名片分享链接有效期）
+	Settings *settings.Registry
 }
 
 // Module profile 模块。
@@ -84,8 +87,11 @@ func (m *Module) Register(r *module.Registry) error {
 	m.svc = app.New(app.Options{
 		Repo: m.store, Pool: m.deps.Pool, Bus: m.deps.Bus, Media: m.deps.Media,
 		Dict: m.deps.Dict, Identity: m.deps.Identity, Encrypt: m.deps.Encryptor,
-		RealName: m.deps.RealName, OrgCertified: m.deps.OrgCertified,
+		RealName: m.deps.RealName, OrgCertified: m.deps.OrgCertified, Settings: m.deps.Settings,
 	})
+	if m.deps.Settings != nil {
+		m.deps.Settings.Register(Schemas)
+	}
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cards/me", Handler: m.auth(m.handleGetMe)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cards/me/contact", Handler: m.auth(m.handleMyContact)},
@@ -93,6 +99,7 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPut, Path: "/api/mp/v1/cards/me/avatar", Handler: m.auth(m.handlePutAvatar)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cards/me/completion", Handler: m.auth(m.handleCompletion)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/cards/me/share", Handler: m.auth(m.handleShare)},
+		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/cards/me/share/revoke", Handler: m.auth(m.handleRevokeShare)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cards/{ref}", Handler: m.handlePublicCard},
 		// 后台：画像字段模板（字段池 + 各主体类型渲染结果；p4 §8.1）
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/profile-templates", Handler: m.handleAdminTemplates, Admin: true, Perm: "content:moderation:decide"},
@@ -413,6 +420,16 @@ func (m *Module) handleShare(w http.ResponseWriter, req *http.Request) {
 		"expire_at":   expire,
 		"title":       card.Name,
 	})
+}
+
+// handleRevokeShare 撤销全部分享令牌（旧链接立即失效）。
+func (m *Module) handleRevokeShare(w http.ResponseWriter, req *http.Request) {
+	n, err := m.svc.RevokeShareTokens(req.Context(), userIDFrom(req.Context()))
+	if err != nil {
+		writeErr(w, codeInternal, "服务错误")
+		return
+	}
+	writeData(w, map[string]any{"revoked": n})
 }
 
 // handleMyContact 本人联系方式（仅本人可见；用于名片预览/分享页展示自己的手机号）。

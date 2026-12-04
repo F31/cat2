@@ -76,4 +76,6 @@ CREATE TABLE IF NOT EXISTS prf_card_share (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_prf_card_share_token ON prf_card_share(token);
 CREATE INDEX IF NOT EXISTS idx_prf_card_share_user ON prf_card_share(user_id, expire_at);
+-- 撤销位：用户重置分享链接后，旧令牌立即失效（不必等过期）
+ALTER TABLE prf_card_share ADD COLUMN IF NOT EXISTS revoked_at timestamptz;
 `

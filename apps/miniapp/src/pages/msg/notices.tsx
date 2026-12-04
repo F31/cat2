@@ -45,10 +45,13 @@ export default function Notices() {
       }
     }
     const ref = n.ref || ''
-    setSelected(n)
-    if (ref.startsWith('circle:') || ref.startsWith('cube:')) {
-      // 详情弹窗里提供跳转按钮，不直接离开列表
+    // "有人关注了你"：点通知直接进对方名片（正文已写明姓名+脱敏手机号），
+    // 能否看完整联系方式仍由名片页的实名/会员规则决定
+    if (ref.startsWith('user:') || ref.startsWith('org:')) {
+      void Taro.navigateTo({ url: `/pages/card/index?ref=${encodeURIComponent(ref)}` })
+      return
     }
+    setSelected(n)
   }
 
   const openRef = (n: Notice) => {

@@ -333,6 +333,7 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		Pool: pool, Bus: bus, Media: mediaMod.Facade(), Dict: dictMod.Facade(),
 		Identity: identityMod.Facade(), Encryptor: encryptor, EntityRegistry: entityReg,
 		Audit: auditRec, RealName: verifyMod.Facade(), OrgCertified: verifyMod.Facade(),
+		Settings: settingsReg,
 	})
 	contentMod := content.New(content.Deps{
 		Pool: pool, Bus: bus, Dict: dictMod.Facade(), Trust: trustMod.Facade(), Media: mediaMod.Facade(),
