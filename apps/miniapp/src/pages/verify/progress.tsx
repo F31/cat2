@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import Taro, { useDidShow } from '@tarojs/taro'
+import Taro, { useDidShow, useRouter } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
 import type { Cert } from '@catcube/api-client'
 import { fontClass } from '../../services/font'
@@ -33,6 +33,7 @@ const STATUS: Record<number, { text: string; tone: string }> = {
 }
 
 export default function VerifyProgress() {
+  const router = useRouter()
   const [certs, setCerts] = useState<Cert[]>([])
   const [realname, setRealname] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -57,7 +58,20 @@ export default function VerifyProgress() {
     void load()
   })
 
-  const rows = certs.slice().sort((a, b) => a.cert_type - b.cert_type)
+  // 每种认证的字段骨架：即便历史记录没填，也按类型渲染对应行，
+  // 避免"所有类型的详情页长得一模一样"。
+  const TYPE_FIELDS: Record<number, string[]> = {
+    1: ['real_name'],
+    2: ['identity_label', 'industry', 'intro'],
+    3: ['position', 'proof', 'org_name'],
+    4: ['company_name', 'credit_code', 'legal_person', 'contact'],
+    5: ['org_name', 'org_type', 'reg_no', 'legal_person'],
+  }
+  const wantType = Number(router.params.type ?? 0) || 0
+  const rows = certs
+    .slice()
+    .filter((c) => (wantType ? c.cert_type === wantType : true))
+    .sort((a, b) => a.cert_type - b.cert_type)
 
   return (
     <View className={`verify-page ${fontClass()}`}>
@@ -84,13 +98,20 @@ export default function VerifyProgress() {
                   <Text className="verify-card__desc">提交时间：{fmtTime(c.submitted_at) || '—'}</Text>
                   {c.reviewed_at ? <Text className="verify-card__desc">审核时间：{fmtTime(c.reviewed_at)}</Text> : null}
                   {c.status === 2 ? <Text className="verify-card__reason">驳回原因：{c.reject_reason || '材料不完整'}</Text> : null}
-                  {Object.entries(c.extra ?? {})
-                    .filter(([k, v]) => k !== 'ocr_status' && String(v ?? '').trim())
-                    .map(([k, v]) => (
+                  {/* 按认证类型渲染字段骨架：没有值的行显示"未填写"，不同类型字段集合不同 */}
+                  {(TYPE_FIELDS[c.cert_type] ?? Object.keys(c.extra ?? {})).map((k) => {
+                    const v = String((c.extra ?? {})[k] ?? '').trim()
+                    return (
                       <Text key={k} className="verify-card__desc">
-                        {FIELD_LABELS[k] ?? k}：{String(v)}
+                        {FIELD_LABELS[k] ?? k}：{v || '未填写'}
                       </Text>
-                    ))}
+                    )
+                  })}
+                  {c.material_file_ids?.length ? (
+                    <Text className="verify-card__desc">
+                      认证材料：{c.material_file_ids.length} 份
+                    </Text>
+                  ) : null}
                 </View>
               </View>
             )

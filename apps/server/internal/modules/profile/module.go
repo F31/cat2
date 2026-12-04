@@ -353,6 +353,11 @@ func (m *Module) handleAdminReviewIdentityChange(w http.ResponseWriter, req *htt
 	}
 	err := m.svc.ResolveIdentityChange(req.Context(), id, userIDFrom(req.Context()), body.Pass, strings.TrimSpace(body.Reason))
 	if err != nil {
+		// 已被处理 ≠ 系统故障：分别给出可操作的提示，避免统一报"处理失败"。
+		if errors.Is(err, domain.ErrFieldLocked) {
+			writeErr(w, codeFieldLocked, "该申请已被处理或不可再处理，请刷新列表")
+			return
+		}
 		if m.deps.Audit != nil {
 			_ = m.deps.Audit.Record(req.Context(), nil, audit.Entry{
 				ActorID: userIDFrom(req.Context()), ActorType: audit.ActorAdmin, Channel: "admin",

@@ -244,8 +244,8 @@ func (s *Store) ListIdentityChanges(ctx context.Context, status int16, limit int
 // ReviewIdentityChange 标记审核结果（仅待审可处理）。
 func (s *Store) ReviewIdentityChange(ctx context.Context, tx db.Tx, id, reviewerID int64, status int16, reason string) (bool, error) {
 	tag, err := tx.Exec(ctx, `
-		UPDATE prf_identity_change SET status=$3, reason=$4, reviewer_id=$5, reviewed_at=now()
-		WHERE id=$1 AND status=0`, id, reviewerID, status, reason)
+		UPDATE prf_identity_change SET status=$2, reason=$3, reviewer_id=$4, reviewed_at=now()
+		WHERE id=$1 AND status=0`, id, status, reason, reviewerID)
 	if err != nil {
 		return false, err
 	}

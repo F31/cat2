@@ -599,6 +599,14 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
             <Button className="btn-primary" loading={submitting} onClick={() => void submitMaterialCert()}>
               提交{kind === 3 ? '企业审核' : '平台审核'}
             </Button>
+            {/* 本类型的认证记录详情（字段按类型不同，与其它类型不是同一张页） */}
+            <Button
+              className="btn-secondary"
+              style={{ marginTop: '16px' }}
+              onClick={() => Taro.navigateTo({ url: `/pages/verify/progress?type=${kind}` })}
+            >
+              查看我的{CERT_LABELS[kind] ?? '认证'}记录
+            </Button>
           </>
         ) : null}
 
