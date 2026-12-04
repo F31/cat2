@@ -369,6 +369,8 @@ export interface FollowItem {
   follower_id: string
   target: Target
   title?: string
+  /** 脱敏手机号（关注/粉丝列表展示"姓名+手机号"） */
+  phone_masked?: string
   cover?: string
   created_at: string
 }

@@ -8,6 +8,7 @@ import (
 
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
+	idcontract "catcube/internal/modules/identity/contract"
 	"catcube/internal/modules/social/contract"
 	"catcube/internal/modules/social/internal/domain"
 	"catcube/internal/modules/social/internal/infra"
@@ -38,6 +39,8 @@ type Options struct {
 	Pool     *db.Pool
 	Bus      *eventbus.Bus
 	Resolver *entityref.Registry
+	// Identity 取昵称与脱敏手机号（关注/粉丝列表展示"姓名+手机号"）
+	Identity idcontract.Facade
 }
 
 // Service social 应用服务。
@@ -46,10 +49,26 @@ type Service struct {
 	pool     *db.Pool
 	bus      *eventbus.Bus
 	resolver *entityref.Registry
+	identity idcontract.Facade
 }
 
 func New(o Options) *Service {
-	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, resolver: o.Resolver}
+	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, resolver: o.Resolver, identity: o.Identity}
+}
+
+// personLabel 关注/粉丝列表的展示信息：姓名（名片名优先，回落昵称）+ 脱敏手机号。
+func (s *Service) personLabel(ctx context.Context, title string, userID int64) (name, phone string) {
+	name = title
+	if s.identity == nil || userID == 0 {
+		return name, ""
+	}
+	if brief, err := s.identity.UserBrief(ctx, userID); err == nil {
+		if name == "" {
+			name = brief.Nickname
+		}
+		phone = brief.PhoneMasked
+	}
+	return name, phone
 }
 
 // Follow 关注（幂等）。
@@ -136,6 +155,9 @@ func (s *Service) Following(ctx context.Context, userID int64) ([]contract.Follo
 			CreatedAt:  f.CreatedAt,
 		}
 		item.Title, item.Cover = s.backfill(ctx, f.Ref)
+		if f.Ref.Type == "user" || f.Ref.Type == "org" {
+			item.Title, item.PhoneMasked = s.personLabel(ctx, item.Title, f.Ref.ID)
+		}
 		out = append(out, item)
 	}
 	return out, nil
@@ -167,7 +189,8 @@ func (s *Service) Followers(ctx context.Context, userID int64) ([]contract.Follo
 	for _, fid := range ids_ {
 		ref := domain.Ref{Type: "user", ID: fid}
 		title, cover := s.backfill(ctx, ref)
-		out = append(out, contract.FollowItem{FollowerID: fid, Target: contract.Target{Type: ref.Type, ID: ref.ID}, Title: title, Cover: cover})
+		title, phone := s.personLabel(ctx, title, fid)
+		out = append(out, contract.FollowItem{FollowerID: fid, Target: contract.Target{Type: ref.Type, ID: ref.ID}, Title: title, PhoneMasked: phone, Cover: cover})
 	}
 	return out, nil
 }

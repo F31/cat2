@@ -1255,8 +1255,11 @@ type FollowItem struct {
 	Cover      *string    `json:"cover,omitempty"`
 	CreatedAt  *time.Time `json:"created_at,omitempty"`
 	FollowerId string     `json:"follower_id"`
-	Target     Target     `json:"target"`
-	Title      *string    `json:"title,omitempty"`
+
+	// PhoneMasked 脱敏手机号（关注/粉丝列表展示）
+	PhoneMasked *string `json:"phone_masked,omitempty"`
+	Target      Target  `json:"target"`
+	Title       *string `json:"title,omitempty"`
 }
 
 // InviteTicket defines model for InviteTicket.

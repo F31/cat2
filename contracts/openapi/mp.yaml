@@ -4579,6 +4579,7 @@ components:
         follower_id: { type: string }
         target: { $ref: '#/components/schemas/Target' }
         title: { type: string }
+        phone_masked: { type: string, description: 脱敏手机号（关注/粉丝列表展示） }
         cover: { type: string }
         created_at: { type: string, format: date-time }
     FavoriteItem:

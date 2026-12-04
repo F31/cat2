@@ -14,11 +14,13 @@ type Target struct {
 
 // FollowItem 关注关系（含回填展示信息）。
 type FollowItem struct {
-	FollowerID int64     `json:"follower_id,string"`
-	Target     Target    `json:"target"`
-	Title      string    `json:"title,omitempty"`
-	Cover      string    `json:"cover,omitempty"`
-	CreatedAt  time.Time `json:"created_at"`
+	FollowerID int64  `json:"follower_id,string"`
+	Target     Target `json:"target"`
+	Title      string `json:"title,omitempty"`
+	// PhoneMasked 脱敏手机号（关注/粉丝列表展示"姓名+手机号"，明文不下发）
+	PhoneMasked string    `json:"phone_masked,omitempty"`
+	Cover       string    `json:"cover,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 // FavoriteItem 收藏项（含回填展示信息）。

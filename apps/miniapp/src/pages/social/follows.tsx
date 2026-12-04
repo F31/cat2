@@ -84,7 +84,10 @@ export default function Follows() {
                   className="menu__item"
                   onClick={() => openTarget(it)}
                 >
-                  <Text>{it.title || `${it.target.type}:${it.target.id}`}</Text>
+                  <View className="follow-row">
+                    <Text className="follow-row__name">{it.title || `用户 ${it.target.id}`}</Text>
+                    <Text className="follow-row__phone">{it.phone_masked || '未绑定手机号'}</Text>
+                  </View>
                 </View>
               ))}
             </View>

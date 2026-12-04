@@ -41,7 +41,7 @@ func (m *Module) Rank() module.Rank   { return module.RankR1 }
 func (m *Module) DependsOn() []string { return []string{"identity"} }
 
 func (m *Module) Register(r *module.Registry) error {
-	m.svc = app.New(app.Options{Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus, Resolver: m.deps.Resolver})
+	m.svc = app.New(app.Options{Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus, Resolver: m.deps.Resolver, Identity: m.deps.Identity})
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/follows", Handler: m.auth(m.handleFollow)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/follows", Handler: m.auth(m.handleFollowing)},

@@ -3755,3 +3755,8 @@ page {
 .session-item__meta { flex: 0 0 auto; margin-left: 16px; }
 .notice-card__title,
 .notice-card__body { word-break: break-word; overflow-wrap: anywhere; }
+
+/* 关注/粉丝列表：姓名 + 脱敏手机号（两行，右侧号码不挤占姓名） */
+.follow-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; width: 100%; }
+.follow-row__name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 28px; color: #211F1C; }
+.follow-row__phone { flex: 0 0 auto; font-size: 24px; color: #8A857C; }
