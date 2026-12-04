@@ -18,7 +18,11 @@ const DEFAULT_AVATAR = require('../../assets/default-avatar.png')
 export default function CardShow() {
   const router = useRouter()
   const ref = decodeURIComponent(router.params.ref ?? '')
+  // 分享令牌：只有通过分享链接进入才会带，带上才返回完整公开资料
+  const shareToken = decodeURIComponent(router.params.share ?? '')
   const [card, setCard] = useState<Card | null>(null)
+  // 分享路径（带令牌）：本人现签、转发沿用收到的令牌
+  const [sharePath, setSharePath] = useState('')
   const [names, setNames] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
@@ -90,7 +94,7 @@ export default function CardShow() {
     setLoading(true)
     try {
       // 统一走聚合详情：一次返回名片、认证与已发布内容，避免 /cards 与聚合接口不一致。
-      const d = await api.getDetail(ref)
+      const d = await api.getDetail(ref, shareToken || undefined)
       const c = d.card
       if (!c) throw new Error('card not found')
       setCard(c)
@@ -109,6 +113,12 @@ export default function CardShow() {
           setIsOwner(true)
           const mc = await api.myContact()
           setMyPhone(mc.phone || '')
+          // 本人分享：现签一个令牌，带上它别人才能看完整资料
+          const link = await api.myShareLink().catch(() => null)
+          if (link?.share_path) setSharePath(link.share_path)
+        } else if (shareToken) {
+          // 转发他人名片：沿用收到的令牌
+          setSharePath(`/pages/card/index?ref=${encodeURIComponent(ref)}&share=${encodeURIComponent(shareToken)}`)
         }
       } catch {
         /* 游客/未登录 */
@@ -127,7 +137,8 @@ export default function CardShow() {
 
   useShareAppMessage(() => ({
     title: card?.name ? `${card.name}的名片` : '猫平方名片',
-    path: `/pages/card/index?ref=${encodeURIComponent(ref)}`,
+    // 分享必须带令牌：只有拿到这条链接的人，才能看到完整公开资料
+    path: sharePath || `/pages/card/index?ref=${encodeURIComponent(ref)}`,
     imageUrl: shareCover || avatarURL || DEFAULT_AVATAR,
   }))
 

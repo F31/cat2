@@ -121,6 +121,26 @@ func (s *Store) GetByUserID(ctx context.Context, userID int64) (Card, error) {
 	return scan(s.pool.QueryRow(ctx, `SELECT `+cols+` FROM prf_card WHERE user_id=$1`, userID))
 }
 
+// CreateShareToken 记录名片分享令牌（同用户可有多条，旧链接到期前继续有效）。
+func (s *Store) CreateShareToken(ctx context.Context, id, userID int64, token string, expire time.Time) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO prf_card_share (id, user_id, token, expire_at) VALUES ($1,$2,$3,$4)`,
+		id, userID, token, expire)
+	return err
+}
+
+// ShareTokenValid 校验令牌属于该用户且未过期。
+func (s *Store) ShareTokenValid(ctx context.Context, userID int64, token string) (bool, error) {
+	if token == "" {
+		return false, nil
+	}
+	var n int
+	err := s.pool.QueryRow(ctx, `
+		SELECT count(1) FROM prf_card_share
+		 WHERE user_id=$1 AND token=$2 AND expire_at > now()`, userID, token).Scan(&n)
+	return n > 0, err
+}
+
 // GetByUserIDs 批量取名片（BFF 列表补全作者信息，替代逐条 CardOf）。
 func (s *Store) GetByUserIDs(ctx context.Context, userIDs []int64) ([]Card, error) {
 	if len(userIDs) == 0 {

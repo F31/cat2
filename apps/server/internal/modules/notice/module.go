@@ -91,7 +91,7 @@ func (m *Module) Register(r *module.Registry) error {
 	m.svc = app.New(app.Options{
 		Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus, Circle: m.deps.Circle,
 		Membership: m.deps.Membership, Cube: m.deps.Cube, Content: m.deps.Content,
-		Subscribe: m.deps.Notifier, OpenID: m.deps.Identity.OpenID,
+		Subscribe: m.deps.Notifier, OpenID: m.deps.Identity.OpenID, Identity: m.deps.Identity,
 		ReviewerIDs: func(ctx context.Context, perm string) ([]int64, error) {
 			if m.deps.RBAC == nil {
 				return nil, nil

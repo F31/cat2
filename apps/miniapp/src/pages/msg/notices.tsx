@@ -57,6 +57,9 @@ export default function Notices() {
       Taro.navigateTo({ url: `/pages/circle/detail?id=${ref.slice(7)}` })
     } else if (ref.startsWith('cube:')) {
       Taro.navigateTo({ url: `/pages/cube/detail?id=${ref.slice(5)}` })
+    } else if (ref.startsWith('user:') || ref.startsWith('org:')) {
+      // "有人关注了你"等：直接打开对方名片（能否看联系方式仍由名片页的会员/实名规则决定）
+      Taro.navigateTo({ url: `/pages/card/index?ref=${encodeURIComponent(ref)}` })
     } else if (ref.startsWith('session:')) {
       Taro.navigateTo({
         url: `/pages/msg/chat?session=${encodeURIComponent(ref.slice(8))}&peer=${encodeURIComponent('新消息')}`,
@@ -103,6 +106,8 @@ export default function Notices() {
             <View className="auth-modal__actions">
               {selected.ref?.startsWith('circle:') ||
               selected.ref?.startsWith('cube:') ||
+              selected.ref?.startsWith('user:') ||
+              selected.ref?.startsWith('org:') ||
               selected.ref?.startsWith('session:') ? (
                 <Button className="btn-primary auth-modal__btn" onClick={() => openRef(selected)}>
                   查看相关

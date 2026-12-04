@@ -148,6 +148,11 @@ func (m *Module) CardOf(ctx context.Context, userID int64) (contract.Card, error
 	return m.svc.PublicCard(ctx, userID)
 }
 
+// ShareTokenValid 校验名片分享令牌（BFF 判定游客能否看完整公开资料）。
+func (m *Module) ShareTokenValid(ctx context.Context, userID int64, token string) (bool, error) {
+	return m.svc.ShareTokenValid(ctx, userID, token)
+}
+
 // CardsOfMany 批量取对外名片（BFF 列表补全作者信息）。
 func (m *Module) CardsOfMany(ctx context.Context, userIDs []int64) (map[int64]contract.Card, error) {
 	return m.svc.PublicCardsOf(ctx, userIDs)
@@ -396,9 +401,17 @@ func (m *Module) handleShare(w http.ResponseWriter, req *http.Request) {
 		writeCardErr(w, err)
 		return
 	}
+	// 分享链接携带一次性令牌：只有拿到该链接的人，才会看到完整公开资料
+	token, expire, err := m.svc.IssueShareToken(req.Context(), uid)
+	if err != nil {
+		writeErr(w, codeInternal, "服务错误")
+		return
+	}
 	writeData(w, map[string]any{
-		"share_path": fmt.Sprintf("/pages/card/index?ref=user:%d", uid),
-		"title":      card.Name,
+		"share_path":  fmt.Sprintf("/pages/card/index?ref=user:%d&share=%s", uid, token),
+		"share_token": token,
+		"expire_at":   expire,
+		"title":       card.Name,
 	})
 }
 

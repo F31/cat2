@@ -25,6 +25,8 @@ const DEFAULT_AVATAR = require('../../assets/default-avatar.png')
 // 我的名片·个人：入驻资料保存后展示/编辑，含对外展示开关与分享。
 export default function MyPersonCard() {
   const [card, setCard] = useState<Card | null>(null)
+  // 分享路径（带令牌）
+  const [sharePath, setSharePath] = useState('')
   // 认证标识（已实名/企业认证…），分享封面优先展示
   const [badges, setBadges] = useState<string[]>([])
   const [avatar, setAvatar] = useState('')
@@ -77,6 +79,11 @@ export default function MyPersonCard() {
       // 认证标识：分享封面优先展示（已实名/企业认证…）
       const certs = await api.myCerts().catch(() => ({ items: [] }))
       setBadges(certLabels(certs.items ?? []))
+      // 预签分享令牌（失败不阻塞页面）
+      void api
+        .myShareLink()
+        .then((r) => setSharePath(r.share_path || ''))
+        .catch(() => undefined)
       setCard(c)
       setAvatar(c.avatar_file_id ?? '')
       setName(c.name ?? '')
@@ -113,7 +120,8 @@ export default function MyPersonCard() {
 
   useShareAppMessage(() => ({
     title: `${card?.name || '我的'} · 猫平方名片`,
-    path: `/pages/card/index?ref=${encodeURIComponent(`user:${card?.user_id ?? ''}`)}`,
+    // 带分享令牌：只有拿到链接的人能看完整资料
+    path: sharePath || `/pages/card/index?ref=${encodeURIComponent(`user:${card?.user_id ?? ''}`)}`,
     imageUrl: shareCover || avatarURL || DEFAULT_AVATAR,
   }))
 

@@ -64,4 +64,16 @@ ALTER TABLE prf_identity_change ADD COLUMN IF NOT EXISTS to_name varchar(64) NOT
 DROP INDEX IF EXISTS uq_prf_identity_change_pending;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_prf_identity_change_pending_kind
 	ON prf_identity_change(user_id, kind) WHERE status=0;
+
+-- 名片分享令牌：只有带着有效令牌打开分享链接，才返回完整公开资料；
+-- 无令牌的游客只看到姓名与简介（避免"任意游客都能看全量名片"）。
+CREATE TABLE IF NOT EXISTS prf_card_share (
+	id bigint PRIMARY KEY,
+	user_id bigint NOT NULL,
+	token varchar(64) NOT NULL,
+	expire_at timestamptz NOT NULL,
+	created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_prf_card_share_token ON prf_card_share(token);
+CREATE INDEX IF NOT EXISTS idx_prf_card_share_user ON prf_card_share(user_id, expire_at);
 `

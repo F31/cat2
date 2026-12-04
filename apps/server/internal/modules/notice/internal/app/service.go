@@ -4,6 +4,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"math"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	circlecontract "catcube/internal/modules/circle/contract"
 	contentcontract "catcube/internal/modules/content/contract"
 	cubecontract "catcube/internal/modules/cube/contract"
+	idcontract "catcube/internal/modules/identity/contract"
 	memcontract "catcube/internal/modules/membership/contract"
 	"catcube/internal/modules/notice/contract"
 	"catcube/internal/modules/notice/internal/domain"
@@ -86,6 +88,8 @@ type Options struct {
 	Subscribe  SubscribeSender
 	OpenID     func(ctx context.Context, userID int64) (string, error)
 	TemplateID func(ctx context.Context, code string) (string, bool)
+	// Identity 取昵称/脱敏手机号（用于"有人关注了你"这类需要说明"是谁"的通知）
+	Identity idcontract.Facade
 	// ReviewerIDs 按权限点取后台用户（平台审核类通知的收件人）。
 	ReviewerIDs func(ctx context.Context, perm string) ([]int64, error)
 }
@@ -102,6 +106,7 @@ type Service struct {
 	subscribe  SubscribeSender
 	openID     func(ctx context.Context, userID int64) (string, error)
 	templateID func(ctx context.Context, code string) (string, bool)
+	identity   idcontract.Facade
 	// reviewerIDs 平台审核类通知的收件人来源（按权限点查后台用户）。
 	reviewerIDs func(ctx context.Context, perm string) ([]int64, error)
 
@@ -113,8 +118,8 @@ func New(o Options) *Service {
 	s := &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, circle: o.Circle,
 		membership: o.Membership, cube: o.Cube, content: o.Content,
 		subscribe: o.Subscribe, openID: o.OpenID, templateID: o.TemplateID,
-		reviewerIDs: o.ReviewerIDs,
-		templates:   map[string]domain.Template{}}
+		reviewerIDs: o.ReviewerIDs, identity: o.Identity,
+		templates: map[string]domain.Template{}}
 	for _, t := range Templates {
 		s.templates[t.EventCode] = t
 	}
@@ -181,6 +186,51 @@ func (s *Service) handleCertSubmitted(ctx context.Context, tpl domain.Template, 
 	return firstErr
 }
 
+// handleFollowed "有人关注了你"：收件人是被关注者，正文写清"谁关注了你"（姓名 + 脱敏手机号），
+// ref 指向关注人的名片，点击即可查看（能否看到完整联系方式仍由名片页的会员/实名规则决定）。
+func (s *Service) handleFollowed(ctx context.Context, tpl domain.Template, payload map[string]any) error {
+	followeeID := nestedID(payload, "followee_id")
+	if followeeID == 0 {
+		// 关注的是企业/机构主体时，followee_id 为空，退回收件人规则
+		if uid, ok := domain.Receiver(tpl.ReceiverRule, payload); ok {
+			followeeID = uid
+		}
+	}
+	followerID := nestedID(payload, "follower_id")
+	if followeeID == 0 || followerID == 0 {
+		return nil
+	}
+	if tpl.Closeable {
+		enabled, err := s.repo.Preference(ctx, followeeID, tpl.Code)
+		if err != nil {
+			return err
+		}
+		if !enabled {
+			return nil
+		}
+	}
+	name, phone := "", ""
+	if s.identity != nil {
+		if brief, err := s.identity.UserBrief(ctx, followerID); err == nil {
+			name = brief.Nickname
+			phone = brief.PhoneMasked
+		}
+	}
+	if name == "" {
+		name = "一位用户"
+	}
+	content := fmt.Sprintf("%s 关注了你，点击查看名片。", name)
+	if phone != "" {
+		content = fmt.Sprintf("%s（%s）关注了你，点击查看名片。", name, phone)
+	}
+	return s.repo.InsertNotice(ctx, s.pool, infra.Notice{
+		ID: int64(ids.New()), UserID: followeeID, TemplateCode: tpl.Code,
+		Title: domain.Render(tpl.TitleTpl, payload), Content: content,
+		Ref:     fmt.Sprintf("user:%d", followerID),
+		Channel: domain.ChannelInApp,
+	})
+}
+
 func (s *Service) handleCircleFanout(ctx context.Context, tpl domain.Template, payload map[string]any) error {
 	circleID := nestedID(payload, "circle_id")
 	if circleID == 0 || s.circle == nil {
@@ -229,6 +279,10 @@ func (s *Service) Handle(ctx context.Context, e eventbus.Event) error {
 	// 认证提交需要触达"审核方"：企业审核发给目标企业账号，平台审核发给申请人确认。
 	if e.Topic == "verify.CertificationSubmitted.v1" {
 		return s.handleCertSubmitted(ctx, tpl, payload)
+	}
+	// "有人关注了你"：带上关注人姓名 + 脱敏手机号，并指向其名片，方便直接点开查看
+	if e.Topic == "social.Followed.v1" {
+		return s.handleFollowed(ctx, tpl, payload)
 	}
 	userID, ok := domain.Receiver(tpl.ReceiverRule, payload)
 	if !ok || userID == 0 {

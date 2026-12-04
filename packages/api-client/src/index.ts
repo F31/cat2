@@ -859,8 +859,15 @@ export function createClient(opts: ClientOptions) {
         })}`,
       )
     },
-    getDetail(ref: string) {
-      return call<DetailData>('GET', `/aggregate/detail${qs({ ref })}`)
+    getDetail(ref: string, share?: string) {
+      return call<DetailData>('GET', `/aggregate/detail${qs({ ref, share })}`)
+    },
+    /** 我的名片分享链接（带一次性令牌；只有拿到链接的人能看到完整资料） */
+    myShareLink() {
+      return call<{ share_path: string; share_token: string; expire_at: string; title: string }>(
+        'POST',
+        '/cards/me/share',
+      )
     },
     getObjectDetail(ref: string) {
       return call<ObjectDetailData>('GET', `/objects/detail${qs({ ref })}`)

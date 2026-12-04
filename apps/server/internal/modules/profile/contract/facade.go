@@ -95,6 +95,8 @@ type OrgBrief struct {
 type Facade interface {
 	// CardOf 取名片（对外只读视图，敏感字段已过滤）。
 	CardOf(ctx context.Context, userID int64) (Card, error)
+	// ShareTokenValid 校验名片分享令牌：仅令牌有效时，游客才可看完整公开资料。
+	ShareTokenValid(ctx context.Context, userID int64, token string) (bool, error)
 	// CardsOfMany 批量取名片（对外只读视图），列表聚合用，避免逐条 CardOf。
 	// 不存在的用户不会出现在结果中。
 	CardsOfMany(ctx context.Context, userIDs []int64) (map[int64]Card, error)

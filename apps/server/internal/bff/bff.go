@@ -296,6 +296,18 @@ func (a *Aggregator) enrichCardOwners(ctx context.Context, cards []discoverycont
 	}
 }
 
+// cardPreview 无分享令牌的游客只能看到"姓名 + 简介"（预览级）。
+// 完整公开资料需要分享链接里的令牌（见 guestCard）。
+func cardPreview(card profilecontract.Card) profilecontract.Card {
+	return profilecontract.Card{
+		UserID:       card.UserID,
+		IdentityType: card.IdentityType,
+		Name:         card.Name,
+		AvatarFileID: card.AvatarFileID,
+		Intro:        card.Intro,
+	}
+}
+
 // guestCard 游客可见的名片字段：公开资料全给（头像/地区/行业/需求/供给/优势/单位/职务…），
 // 只剔除联系方式与仅本人可见的状态字段。游客点开分享名片即可看完整资料，无需登录。
 func guestCard(card profilecontract.Card) profilecontract.Card {
@@ -792,7 +804,15 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 	case typ == "user" || typ == "org":
 		if card, err := a.deps.Profile.CardOf(req.Context(), id); err == nil {
 			if uid == 0 {
-				card = guestCard(card)
+				// 游客：只有分享链接自带的令牌有效时，才返回完整公开资料；
+				// 否则仅返回姓名与简介（名片详情本身不是公开可爬的）。
+				share := req.URL.Query().Get("share")
+				full, _ := a.deps.Profile.ShareTokenValid(req.Context(), id, share)
+				if full {
+					card = guestCard(card)
+				} else {
+					card = cardPreview(card)
+				}
 			}
 			out.Card = &card
 		}

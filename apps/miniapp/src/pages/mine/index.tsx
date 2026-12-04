@@ -22,6 +22,8 @@ const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员',
 export default function Mine() {
   const authed = useAuthGate()
   const [card, setCard] = useState<Card | null>(null)
+  // 分享路径（带令牌）
+  const [sharePath, setSharePath] = useState('')
   // 认证标识（已实名/企业认证…）：分享封面优先展示
   const [badges, setBadges] = useState<string[]>([])
   const [member, setMember] = useState<{ member: Member; active: boolean } | null>(null)
@@ -82,6 +84,11 @@ export default function Mine() {
       setContactPhone(phone)
       // 认证标识（只在已通过时展示），分享封面优先用它们表达身份
       setBadges(certLabels(certs.items ?? []))
+      // 预签分享令牌（失败不阻塞页面）
+      void api
+        .myShareLink()
+        .then((r) => setSharePath(r.share_path || ''))
+        .catch(() => undefined)
       setUserId(info.id)
       setError(false)
     } catch {
@@ -157,7 +164,8 @@ export default function Mine() {
     const uid = card?.user_id || userId
     return {
       title: displayName ? `${displayName}的名片` : '猫平方名片',
-      path: uid ? `/pages/card/index?ref=${encodeURIComponent(`user:${uid}`)}` : '/pages/discover/index',
+      // 带分享令牌：只有拿到链接的人能看完整资料
+      path: sharePath || (uid ? `/pages/card/index?ref=${encodeURIComponent(`user:${uid}`)}` : '/pages/discover/index'),
       imageUrl: shareCover || avatarURL || undefined,
     }
   })

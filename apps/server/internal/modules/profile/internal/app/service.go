@@ -3,11 +3,14 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -33,6 +36,9 @@ type Repo interface {
 	// UpsertOrgNameChange 认证企业改名（待审）；PendingOrgNameChange 读取待审改名。
 	UpsertOrgNameChange(ctx context.Context, tx db.Tx, id, userID int64, toName string) error
 	PendingOrgNameChange(ctx context.Context, userID int64) (infra.IdentityChange, error)
+	// 名片分享令牌：CreateShareToken 写入，ShareTokenValid 校验。
+	CreateShareToken(ctx context.Context, id, userID int64, token string, expire time.Time) error
+	ShareTokenValid(ctx context.Context, userID int64, token string) (bool, error)
 	ListIdentityChanges(ctx context.Context, status int16, limit int) ([]infra.IdentityChange, error)
 	ReviewIdentityChange(ctx context.Context, tx db.Tx, id, reviewerID int64, status int16, reason string) (bool, error)
 	GetIdentityChange(ctx context.Context, id int64) (infra.IdentityChange, error)
@@ -166,6 +172,26 @@ func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, media: o.Media,
 		dict: o.Dict, identity: o.Identity, enc: o.Encrypt, realname: o.RealName,
 		orgCertified: o.OrgCertified}
+}
+
+// IssueShareToken 生成名片分享令牌（7 天有效）：只有带令牌打开分享链接的游客才能看到
+// 完整公开资料；无令牌的游客仅见姓名与简介。
+func (s *Service) IssueShareToken(ctx context.Context, userID int64) (string, time.Time, error) {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return "", time.Time{}, err
+	}
+	token := hex.EncodeToString(buf)
+	expire := time.Now().UTC().AddDate(0, 0, 7)
+	if err := s.repo.CreateShareToken(ctx, int64(ids.New()), userID, token, expire); err != nil {
+		return "", time.Time{}, err
+	}
+	return token, expire, nil
+}
+
+// ShareTokenValid 校验分享令牌（BFF 用它判定游客能否看完整公开资料）。
+func (s *Service) ShareTokenValid(ctx context.Context, userID int64, token string) (bool, error) {
+	return s.repo.ShareTokenValid(ctx, userID, token)
 }
 
 // EnsureCard 确保名片存在（注册/首次访问时懒建，返回账号摘要）。
