@@ -279,22 +279,7 @@ export default function CardShow() {
               </View>
             ) : null}
 
-            {!loggedIn ? (
-              authSettling ? (
-                <View className="detail-lock">
-                  <Text className="detail-lock__title">正在恢复登录状态…</Text>
-                  <Text className="detail-lock__desc">正在自动登录，稍候即可查看完整资料。</Text>
-                </View>
-              ) : (
-                <View className="detail-lock">
-                  <Text className="detail-lock__title">登录后查看完整资料</Text>
-                  <Text className="detail-lock__desc">合作需求、合作供给、优势领域、背景与核心能力仅登录用户可见。</Text>
-                  <Button className="btn-primary detail-lock__btn" onClick={() => void Taro.navigateTo({ url: '/pages/auth/enter' })}>
-                    去登录
-                  </Button>
-                </View>
-              )
-            ) : null}
+            {/* 游客直接看完整公开资料（姓名/头像/地区/行业/需求/供给/单位/职务/认证），不再挡登录 */}
 
             {card.core_strength ? (
               <View className="detail-block">
@@ -395,23 +380,22 @@ export default function CardShow() {
               </View>
             ) : null}
 
-            {loggedIn ? (
-              <View className="detail-actions">
-                {!isOwner ? (
-                  <>
-                    <Button className="btn-secondary" loading={followBusy} onClick={() => void toggleFollow()}>
-                      {following ? '取消关注' : '关注'}
-                    </Button>
-                    <Button className="btn-secondary" loading={messageBusy} onClick={() => void openChat()}>
-                      发消息
-                    </Button>
-                  </>
-                ) : null}
-                <Button className="btn-primary" openType="share">
-                  分享名片
-                </Button>
-              </View>
-            ) : null}
+            {/* 游客也能看完整公开资料，不再提示登录；需要账号的操作（关注/发消息）点击时再引导 */}
+            <View className="detail-actions">
+              {!isOwner ? (
+                <>
+                  <Button className="btn-secondary" loading={followBusy} onClick={() => void toggleFollow()}>
+                    {following ? '取消关注' : '关注'}
+                  </Button>
+                  <Button className="btn-secondary" loading={messageBusy} onClick={() => void openChat()}>
+                    发消息
+                  </Button>
+                </>
+              ) : null}
+              <Button className="btn-primary" openType="share">
+                分享名片
+              </Button>
+            </View>
           </>
         ) : null}
       </StateView>

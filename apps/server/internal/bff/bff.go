@@ -296,13 +296,34 @@ func (a *Aggregator) enrichCardOwners(ctx context.Context, cards []discoverycont
 	}
 }
 
-// guestCard 游客只保留名称与简介，其他资料需登录查看。
+// guestCard 游客可见的名片字段：公开资料全给（头像/地区/行业/需求/供给/优势/单位/职务…），
+// 只剔除联系方式与仅本人可见的状态字段。游客点开分享名片即可看完整资料，无需登录。
 func guestCard(card profilecontract.Card) profilecontract.Card {
 	return profilecontract.Card{
-		UserID:       card.UserID,
-		IdentityType: card.IdentityType,
-		Name:         card.Name,
-		Intro:        card.Intro,
+		UserID:          card.UserID,
+		SubjectTypeCode: card.SubjectTypeCode,
+		OrgTypeCode:     card.OrgTypeCode,
+		IdentityType:    card.IdentityType,
+		Name:            card.Name,
+		AvatarFileID:    card.AvatarFileID,
+		RegionCode:      card.RegionCode,
+		IndustryCodes:   card.IndustryCodes,
+		NeedCodes:       card.NeedCodes,
+		OfferCodes:      card.OfferCodes,
+		AdvantageField:  card.AdvantageField,
+		Background:      card.Background,
+		TargetCustomers: card.TargetCustomers,
+		TargetChannels:  card.TargetChannels,
+		CoreStrength:    card.CoreStrength,
+		OrgHonor:        card.OrgHonor,
+		OrgDelivery:     card.OrgDelivery,
+		Company:         card.Company,
+		JobTitle:        card.JobTitle,
+		Association:     card.Association,
+		IdentityTag:     card.IdentityTag,
+		Intro:           card.Intro,
+		ProfileTier:     card.ProfileTier,
+		HasContact:      card.HasContact,
 	}
 }
 
@@ -775,10 +796,11 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 			}
 			out.Card = &card
 		}
+		// 认证标识是公开信任信息，游客也应看到（不必登录）
+		if badges, err := a.deps.Verify.BadgesOf(req.Context(), entityref.Ref{Type: typ, ID: id}); err == nil {
+			out.Badges = badges
+		}
 		if uid > 0 {
-			if badges, err := a.deps.Verify.BadgesOf(req.Context(), entityref.Ref{Type: typ, ID: id}); err == nil {
-				out.Badges = badges
-			}
 			if m, active, err := a.deps.Membership.Me(req.Context(), id); err == nil && active {
 				out.Member = &m
 			}
