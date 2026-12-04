@@ -31,7 +31,21 @@ export default function CardShow() {
   const [messageBusy, setMessageBusy] = useState(false)
   const [works, setWorks] = useState<Array<{ id: string; kind: string; title: string }>>([])
   const avatarURL = useMediaURL(card?.avatar_file_id || '')
-  const shareCover = useShareCover('cardShowShareCover', avatarURL, card?.name || '猫平方名片')
+  // 分享封面：姓名 + 身份信息（+ 已揭示时的手机号）
+  const shareIdentity = [
+    card?.identity_type === 2 ? '企业' : '个人',
+    card?.identity_tag || '',
+    card?.company && card?.job_title ? `${card.company} · ${card.job_title}` : card?.company || card?.job_title || '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const shareCover = useShareCover('cardShowShareCover', {
+    avatarURL,
+    name: card?.name || '猫平方名片',
+    identity: shareIdentity,
+    // 只有已揭示时（会员）或本人名片才把号码放进封面，避免把他人联系方式画进可转发的图里
+    phone: revealed || myPhone,
+  })
   const [avatarFailed, setAvatarFailed] = useState(false)
   useEffect(() => setAvatarFailed(false), [avatarURL])
   // 登录态可响应：冷启动/令牌失效恢复后，关注、私信、联系方式等立即跟着变

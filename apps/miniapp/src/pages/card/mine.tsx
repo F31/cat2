@@ -27,7 +27,6 @@ export default function MyPersonCard() {
   const [avatar, setAvatar] = useState('')
   const [avatarBusy, setAvatarBusy] = useState(false)
   const avatarURL = useMediaURL(avatar)
-  const shareCover = useShareCover('cardShareCover', avatarURL, card?.name || '猫平方名片')
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [region, setRegion] = useState('')
@@ -45,6 +44,21 @@ export default function MyPersonCard() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [saving, setSaving] = useState(false)
+
+  // 分享封面：姓名 + 身份信息 + 手机号（本人名片展示自己的联系方式）
+  const shareIdentity = [
+    card?.identity_type === 2 ? '企业' : '个人',
+    identityTag,
+    company && jobTitle ? `${company} · ${jobTitle}` : company || jobTitle,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const shareCover = useShareCover('cardShareCover', {
+    avatarURL,
+    name: card?.name || '猫平方名片',
+    identity: shareIdentity,
+    phone,
+  })
 
   const load = async () => {
     setLoading(true)

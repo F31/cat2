@@ -44,7 +44,13 @@ export default function Mine() {
   const phoneDisplay = contactPhone ? maskPhone(contactPhone) : phoneMasked
   const regionName = useRegionName(card?.region_code)
   const avatarURL = useMediaURL(card?.avatar_file_id || '')
-  const shareCover = useShareCover('mineShareCover', avatarURL, displayName || '猫平方名片')
+  const shareCover = useShareCover('mineShareCover', {
+    avatarURL,
+    name: displayName || '猫平方名片',
+    identity: [regionName, card?.identity_tag].filter(Boolean).join(' · '),
+    // 自己的手机号：优先明文（本人可见），无则用脱敏号
+    phone: contactPhone || phoneMasked,
+  })
 
   const load = async () => {
     setLoading(true)
