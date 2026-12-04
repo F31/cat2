@@ -5,6 +5,7 @@ import type { Card } from '@catcube/api-client'
 import { fontClass } from '../../services/font'
 import { api, uploadMedia } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
+import { certLabels } from '../../services/certBadges'
 import { useMediaURL } from '../../hooks/useMediaURL'
 import FormField from '../../components/FormField'
 import TagPicker from '../../components/TagPicker'
@@ -24,6 +25,8 @@ const DEFAULT_AVATAR = require('../../assets/default-avatar.png')
 // 我的名片·个人：入驻资料保存后展示/编辑，含对外展示开关与分享。
 export default function MyPersonCard() {
   const [card, setCard] = useState<Card | null>(null)
+  // 认证标识（已实名/企业认证…），分享封面优先展示
+  const [badges, setBadges] = useState<string[]>([])
   const [avatar, setAvatar] = useState('')
   const [avatarBusy, setAvatarBusy] = useState(false)
   const avatarURL = useMediaURL(avatar)
@@ -56,6 +59,7 @@ export default function MyPersonCard() {
   const shareCover = useShareCover('cardShareCover', {
     avatarURL,
     name: card?.name || '猫平方名片',
+    badges,
     identity: shareIdentity,
     phone,
   })
@@ -71,6 +75,9 @@ export default function MyPersonCard() {
         return
       }
       const contact = await api.myContact().then((r) => r.phone || '').catch(() => '')
+      // 认证标识：分享封面优先展示（已实名/企业认证…）
+      const certs = await api.myCerts().catch(() => ({ items: [] }))
+      setBadges(certLabels(certs.items ?? []))
       setCard(c)
       setAvatar(c.avatar_file_id ?? '')
       setName(c.name ?? '')

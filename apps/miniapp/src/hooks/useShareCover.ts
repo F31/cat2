@@ -4,6 +4,8 @@ import Taro from '@tarojs/taro'
 export interface ShareCoverInfo {
   avatarURL: string
   name: string
+  /** 认证标识（如「已实名」「企业认证」），优先于自我介绍展示 */
+  badges?: string[]
   /** 身份信息：如「个人 · 智能制造 · 找投资人」 */
   identity?: string
   /** 手机号（本人名片或已揭示时才有） */
@@ -14,7 +16,7 @@ export interface ShareCoverInfo {
 // 分享卡片上要能一眼看出"是谁、什么身份、怎么联系"，所以手机号与身份信息放在封面里。
 export function useShareCover(canvasId: string, info: ShareCoverInfo): string {
   const [cover, setCover] = useState('')
-  const { avatarURL, name, identity = '', phone = '' } = info
+  const { avatarURL, name, identity = '', phone = '', badges = [] } = info
 
   useEffect(() => {
     let alive = true
@@ -34,13 +36,22 @@ export function useShareCover(canvasId: string, info: ShareCoverInfo): string {
         ctx.setFontSize(30)
         ctx.fillText((name || '猫平方名片').slice(0, 12), 180, 160)
 
+        // 认证标识（已实名/企业认证…）优先于自我介绍，画在姓名下方第一行
+        let y = 196
+        const badgeLine = badges.slice(0, 3).join(' · ')
+        if (badgeLine) {
+          ctx.setFillStyle('#C2410C')
+          ctx.setFontSize(20)
+          ctx.fillText(badgeLine.slice(0, 20), 180, y)
+          y += 32
+        }
+
         // 身份信息（个人/组织 + 身份标签/行业/单位）
-        let y = 200
         const idLine = identity || '猫平方用户'
         ctx.setFillStyle('#3A362F')
         ctx.setFontSize(22)
         ctx.fillText(idLine.slice(0, 18), 180, y)
-        y += 36
+        y += 34
 
         // 手机号（有才画）
         if (phone) {
@@ -90,7 +101,7 @@ export function useShareCover(canvasId: string, info: ShareCoverInfo): string {
     return () => {
       alive = false
     }
-  }, [avatarURL, canvasId, name, identity, phone])
+  }, [avatarURL, canvasId, name, identity, phone, badges])
 
   return cover
 }

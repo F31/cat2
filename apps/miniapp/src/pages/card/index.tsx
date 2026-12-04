@@ -30,6 +30,8 @@ export default function CardShow() {
   const [followBusy, setFollowBusy] = useState(false)
   const [messageBusy, setMessageBusy] = useState(false)
   const [works, setWorks] = useState<Array<{ id: string; kind: string; title: string }>>([])
+  // 认证标识（已实名/企业认证…），分享封面优先展示
+  const [badges, setBadges] = useState<string[]>([])
   const avatarURL = useMediaURL(card?.avatar_file_id || '')
   // 分享封面：姓名 + 身份信息（+ 已揭示时的手机号）
   const shareIdentity = [
@@ -42,6 +44,7 @@ export default function CardShow() {
   const shareCover = useShareCover('cardShowShareCover', {
     avatarURL,
     name: card?.name || '猫平方名片',
+    badges,
     identity: shareIdentity,
     // 只有已揭示时（会员）或本人名片才把号码放进封面，避免把他人联系方式画进可转发的图里
     phone: revealed || myPhone,
@@ -94,6 +97,7 @@ export default function CardShow() {
       setCard(c)
       setFollowing(Boolean(d.following))
       setWorks((d.works ?? []).map((w) => ({ id: w.id, kind: w.kind, title: w.title })))
+      setBadges((d.badges ?? []).map((b) => b.label))
       setError(false)
       void resolveNames('region', c.region_code ? [c.region_code] : [])
       void resolveNames('industry', c.industry_codes)

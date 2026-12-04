@@ -2,9 +2,10 @@ import { fontClass } from '../../services/font'
 import { useEffect, useRef, useState } from 'react'
 import Taro, { useDidShow, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button, Input, Canvas } from '@tarojs/components'
-import type { Card, Completion, Member, Me } from '@catcube/api-client'
+import type { Card, Cert, Completion, Member, Me } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
+import { certLabels } from '../../services/certBadges'
 import { consumeAuthBack } from '../../utils/authBack'
 import { getToken } from '../../utils/token'
 import StateView from '../../components/StateView'
@@ -21,6 +22,8 @@ const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员',
 export default function Mine() {
   const authed = useAuthGate()
   const [card, setCard] = useState<Card | null>(null)
+  // 认证标识（已实名/企业认证…）：分享封面优先展示
+  const [badges, setBadges] = useState<string[]>([])
   const [member, setMember] = useState<{ member: Member; active: boolean } | null>(null)
   const [completion, setCompletion] = useState<Completion | null>(null)
   const [userId, setUserId] = useState('')
@@ -47,6 +50,7 @@ export default function Mine() {
   const shareCover = useShareCover('mineShareCover', {
     avatarURL,
     name: displayName || '猫平方名片',
+    badges,
     // 身份信息：至少显示"个人/企业"，再拼接身份标签、单位职务、地区（有则加）
     identity: [
       card?.identity_type === 2 ? '企业' : '个人',
@@ -64,18 +68,21 @@ export default function Mine() {
     setLoading(true)
     try {
       await ensureLogin()
-      const [c, m, comp, info, phone] = await Promise.all([
+      const [c, m, comp, info, phone, certs] = await Promise.all([
         api.getMyCard(),
         api.myMembership(),
         api.getCompletion(),
         api.me(),
         api.myContact().then((r) => r.phone || '').catch(() => ''),
+        api.myCerts().catch(() => ({ items: [] as Cert[] })),
       ])
       setCard(c)
       setMember(m)
       setCompletion(comp)
       setMe(info)
       setContactPhone(phone)
+      // 认证标识（只在已通过时展示），分享封面优先用它们表达身份
+      setBadges(certLabels(certs.items ?? []))
       setUserId(info.id)
       setError(false)
     } catch {
