@@ -158,7 +158,8 @@ func (s *Service) Create(ctx context.Context, userID int64, in contract.CreateIn
 		}
 		return contract.CubeBrief{}, err
 	}
-	tier := s.planTier(ctx, 1) // 新建立方默认基础档（后台可配置基础档数量上限）
+	// 档位按会员等级扩展：企业版=3、SVIP=2、其余=基础档（后台可配置各档上限）
+	tier := s.memberTier(ctx, userID)
 	if err := s.checkCreateLimit(ctx, userID, tier); err != nil {
 		return contract.CubeBrief{}, err
 	}

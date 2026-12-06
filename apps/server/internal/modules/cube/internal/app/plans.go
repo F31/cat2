@@ -68,6 +68,21 @@ func (s *Service) Plans(ctx context.Context) []contract.Plan {
 	return out
 }
 
+// memberTier 按会员等级取立方档位：企业版=3、SVIP=2、VIP/非会员=基础档 1。
+// 设计口径：VIP 在猫立方是"升级扩展"，不是无条件全开。
+func (s *Service) memberTier(ctx context.Context, userID int64) domain.PlanTier {
+	if s.policy != nil {
+		actor := s.policy.NewActor(userID, 1)
+		if ok, _ := s.policy.Has(ctx, actor, "member.enterprise"); ok {
+			return s.planTier(ctx, 3)
+		}
+		if ok, _ := s.policy.Has(ctx, actor, "member.svip"); ok {
+			return s.planTier(ctx, 2)
+		}
+	}
+	return s.planTier(ctx, 1)
+}
+
 // planTier levels settings 覆盖后的档位。
 func (s *Service) planTier(ctx context.Context, level int16) domain.PlanTier {
 	t := domain.Tier(level)

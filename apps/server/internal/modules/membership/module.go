@@ -104,6 +104,10 @@ func (p capProvider) Has(ctx context.Context, userID int64, capability string) (
 	case "member.enterprise":
 		level, active, err := p.m.svc.LevelOf(ctx, userID)
 		return active && level == memcontract.LevelEnterprise, err
+	case "member.svip":
+		// 2 级及以上（SVIP/企业版）：猫立方等权益按等级扩展
+		level, active, err := p.m.svc.LevelOf(ctx, userID)
+		return active && level >= memcontract.LevelSVIP, err
 	default:
 		return false, nil
 	}
