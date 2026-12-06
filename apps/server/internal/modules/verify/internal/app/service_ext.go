@@ -88,6 +88,10 @@ func (s *Service) certify(ctx context.Context, userID int64, in contract.Certify
 		if err := s.requireOrgReady(ctx, in.TargetOrgID); err != nil {
 			return contract.Cert{}, err
 		}
+		// 审核组织必须是入驻用户（个人组织身份认证与组织关系认证同一口径）
+		if !s.onboarded(ctx, in.TargetOrgID) {
+			return contract.Cert{}, ErrOrgNotReady
+		}
 		reviewerType = contract.ReviewerOrg
 	}
 	var extra []byte
