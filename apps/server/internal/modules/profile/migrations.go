@@ -78,4 +78,35 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_prf_card_share_token ON prf_card_share(toke
 CREATE INDEX IF NOT EXISTS idx_prf_card_share_user ON prf_card_share(user_id, expire_at);
 -- 撤销位：用户重置分享链接后，旧令牌立即失效（不必等过期）
 ALTER TABLE prf_card_share ADD COLUMN IF NOT EXISTS revoked_at timestamptz;
+
+-- 入驻审核：个人只校验"姓名+头像"是否真实；组织必须核验营业执照/资质。
+-- 通过后才有"入驻"权益（关注/收藏、加入圈子、查看完整名片）；驳回退回注册用户权限。
+CREATE TABLE IF NOT EXISTS prf_onboarding (
+	id bigint PRIMARY KEY,
+	user_id bigint NOT NULL,
+	identity_type smallint NOT NULL,            -- 1 个人 / 2 组织
+	name varchar(64) NOT NULL DEFAULT '',
+	avatar_file_id bigint,
+	org_name varchar(128) NOT NULL DEFAULT '',
+	license_file_ids jsonb,
+	status smallint NOT NULL DEFAULT 0,          -- 0待审/1通过/2驳回
+	reject_reason varchar(200) NOT NULL DEFAULT '',
+	reviewer_id bigint,
+	reviewed_at timestamptz,
+	created_at timestamptz NOT NULL DEFAULT now(),
+	updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_prf_onboarding_status ON prf_onboarding(status, created_at);
+-- 同一用户只保留一条待审；已通过的记录用于判权
+CREATE UNIQUE INDEX IF NOT EXISTS uq_prf_onboarding_pending ON prf_onboarding(user_id) WHERE status=0;
+CREATE INDEX IF NOT EXISTS idx_prf_onboarding_user ON prf_onboarding(user_id, status);
+
+-- 存量用户视为已入驻：他们早已完成身份选择（并大多已实名/认证），
+-- 不应因为新上线"入驻审核"而突然失去关注/收藏/入圈权益。新用户才需要申请。
+INSERT INTO prf_onboarding (id, user_id, identity_type, name, avatar_file_id, license_file_ids, status, reviewed_at)
+SELECT (extract(epoch from clock_timestamp()) * 1000000)::bigint + row_number() OVER (),
+       c.user_id, c.identity_type, c.name, c.avatar_file_id, '[]'::jsonb, 1, now()
+  FROM prf_card c
+ WHERE c.name <> ''
+   AND NOT EXISTS (SELECT 1 FROM prf_onboarding o WHERE o.user_id = c.user_id AND o.status = 1);
 `

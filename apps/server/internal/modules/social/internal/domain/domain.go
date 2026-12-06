@@ -12,6 +12,8 @@ import (
 var (
 	ErrInvalidTarget = errors.New("social: 目标引用非法")
 	ErrKindRequired  = errors.New("social: 不支持的收藏分类")
+	// ErrNeedOnboard 关注/收藏需要先完成入驻（身份真实性审核）。
+	ErrNeedOnboard = errors.New("social: 请先完成入驻后再关注或收藏")
 )
 
 // Ref EntityRef 投影。

@@ -597,8 +597,9 @@ func (s *Service) JoinByInvite(ctx context.Context, userID int64, code string) (
 	if err != nil {
 		return contract.CircleBrief{}, domain.ErrInviteInvalid
 	}
-	if err := s.requireRealname(ctx, userID); err != nil {
-		return contract.CircleBrief{}, err
+	// 入圈门槛：入驻即可（设计要求），建圈/发布仍要求实名
+	if !s.hasCap(ctx, userID, "profile.onboarded") {
+		return contract.CircleBrief{}, domain.ErrNotOnboard
 	}
 	c, err := s.repo.GetCircle(ctx, circleID)
 	if err != nil {

@@ -85,6 +85,8 @@ var (
 	ErrOwnerCannotLeave = errors.New("circle: 圈主不能退出圈子，请解散圈子或先转让")
 	// ErrNotMember 非该圈成员。
 	ErrNotMember = errors.New("circle: 不是该圈成员")
+	// ErrNotOnboard 未完成入驻（入圈要求入驻；建圈/发布要求实名）。
+	ErrNotOnboard = errors.New("circle: 请先完成入驻审核后再加入圈子")
 )
 
 const (

@@ -100,6 +100,11 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cards/me/completion", Handler: m.auth(m.handleCompletion)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/cards/me/share", Handler: m.auth(m.handleShare)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/cards/me/share/revoke", Handler: m.auth(m.handleRevokeShare)},
+		// 入驻（身份真实性）审核：个人核姓名+头像，组织核营业执照/资质
+		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/onboarding", Handler: m.auth(m.handleSubmitOnboarding)},
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/onboarding/me", Handler: m.auth(m.handleMyOnboarding)},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/onboardings", Handler: m.handleAdminOnboardings, Admin: true, Perm: "governance:user:restrict"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/onboardings/{id}/decide", Handler: m.handleAdminDecideOnboarding, Admin: true, Perm: "governance:user:restrict"},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cards/{ref}", Handler: m.handlePublicCard},
 		// 后台：画像字段模板（字段池 + 各主体类型渲染结果；p4 §8.1）
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/profile-templates", Handler: m.handleAdminTemplates, Admin: true, Perm: "content:moderation:decide"},
@@ -126,6 +131,8 @@ func (m *Module) Register(r *module.Registry) error {
 	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
 		Topic: "identity.IdentityTypeChanged.v1", Handler: m.handleIdentityTypeChanged,
 	})
+	// 入驻能力：policy 的 `profile.onboarded`（关注/收藏、入圈、完整名片的前置条件）
+	r.CapProviders = append(r.CapProviders, capProvider{m})
 	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
 		Topic: idcontract.EventUserDeactivated, Handler: m.handleUserDeactivated,
 	})
@@ -158,6 +165,21 @@ func (m *Module) CardOf(ctx context.Context, userID int64) (contract.Card, error
 // ShareTokenValid 校验名片分享令牌（BFF 判定游客能否看完整公开资料）。
 func (m *Module) ShareTokenValid(ctx context.Context, userID int64, token string) (bool, error) {
 	return m.svc.ShareTokenValid(ctx, userID, token)
+}
+
+// SubmitOnboarding 提交入驻申请。
+func (m *Module) SubmitOnboarding(ctx context.Context, userID int64, in contract.OnboardingInput) (contract.Onboarding, error) {
+	return m.svc.SubmitOnboarding(ctx, userID, in)
+}
+
+// MyOnboarding 最近一次入驻申请。
+func (m *Module) MyOnboarding(ctx context.Context, userID int64) (contract.Onboarding, error) {
+	return m.svc.MyOnboarding(ctx, userID)
+}
+
+// IsOnboarded 是否已通过入驻审核（policy `profile.onboarded` 的数据源）。
+func (m *Module) IsOnboarded(ctx context.Context, userID int64) (bool, error) {
+	return m.svc.IsOnboarded(ctx, userID)
 }
 
 // CardsOfMany 批量取对外名片（BFF 列表补全作者信息）。
@@ -336,6 +358,65 @@ func (m *Module) handleAdminPutCard(w http.ResponseWriter, req *http.Request) {
 		})
 	}
 	writeData(w, card)
+}
+
+// handleSubmitOnboarding 提交入驻申请（个人：姓名/头像；组织：全称 + 营业执照/资质）。
+func (m *Module) handleSubmitOnboarding(w http.ResponseWriter, req *http.Request) {
+	var in contract.OnboardingInput
+	if err := json.NewDecoder(req.Body).Decode(&in); err != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	out, err := m.svc.SubmitOnboarding(req.Context(), userIDFrom(req.Context()), in)
+	if err != nil {
+		writeCardErr(w, err)
+		return
+	}
+	writeData(w, out)
+}
+
+// handleMyOnboarding 我的入驻状态（无记录时 status 为 0 且 id 为空）。
+func (m *Module) handleMyOnboarding(w http.ResponseWriter, req *http.Request) {
+	out, err := m.svc.MyOnboarding(req.Context(), userIDFrom(req.Context()))
+	if err != nil {
+		writeErr(w, codeInternal, "服务错误")
+		return
+	}
+	writeData(w, out)
+}
+
+// handleAdminOnboardings 后台入驻审核列表（status<0 全部）。
+func (m *Module) handleAdminOnboardings(w http.ResponseWriter, req *http.Request) {
+	status := int16(0)
+	if v := req.URL.Query().Get("status"); v != "" {
+		n, _ := strconv.Atoi(v)
+		status = int16(n)
+	}
+	limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
+	items, err := m.svc.ListOnboardings(req.Context(), status, limit)
+	if err != nil {
+		writeErr(w, codeInternal, "服务错误")
+		return
+	}
+	writeData(w, map[string]any{"items": items})
+}
+
+// handleAdminDecideOnboarding 审核入驻（通过/驳回，驳回必须写原因）。
+func (m *Module) handleAdminDecideOnboarding(w http.ResponseWriter, req *http.Request) {
+	id, _ := strconv.ParseInt(req.PathValue("id"), 10, 64)
+	var body struct {
+		Pass   bool   `json:"pass"`
+		Reason string `json:"reason"`
+	}
+	if id == 0 || json.NewDecoder(req.Body).Decode(&body) != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	if err := m.svc.DecideOnboarding(req.Context(), id, userIDFrom(req.Context()), body.Pass, body.Reason); err != nil {
+		writeCardErr(w, err)
+		return
+	}
+	writeData(w, map[string]any{"reviewed": true})
 }
 
 func (m *Module) handleAdminIdentityChanges(w http.ResponseWriter, req *http.Request) {
@@ -567,3 +648,15 @@ var (
 	_ entityref.Resolver = (*Module)(nil)
 	_ module.Module      = (*Module)(nil)
 )
+
+// capProvider 提供 `profile.onboarded`（是否已通过入驻审核）。
+type capProvider struct{ m *Module }
+
+func (capProvider) Name() string { return "profile" }
+
+func (p capProvider) Has(ctx context.Context, userID int64, capability string) (bool, error) {
+	if capability != "profile.onboarded" {
+		return false, nil
+	}
+	return p.m.svc.IsOnboarded(ctx, userID)
+}

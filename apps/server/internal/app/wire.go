@@ -341,7 +341,7 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		Audit: auditRec,
 	})
 	socialMod := social.New(social.Deps{
-		Pool: pool, Bus: bus, Identity: identityMod.Facade(), Resolver: entityReg,
+		Pool: pool, Bus: bus, Identity: identityMod.Facade(), Resolver: entityReg, Policy: policyEngine,
 	})
 	msgMod := msg.New(msg.Deps{
 		Pool: pool, Bus: bus, Identity: identityMod.Facade(), Policy: policyEngine,

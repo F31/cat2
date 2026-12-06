@@ -71,6 +71,7 @@ func defaultAdminMenus() []menu.Item {
 		system("identity.users", "system.authority", "用户管理", "/users", "identity", 1),
 		system("ops.rbac", "system.authority", "角色管理", "/roles", "ops", 2),
 		system("profile.identity_changes", "system.authority", "身份变更审核", "/identity-changes", "profile", 3),
+		system("profile.onboardings", "system.authority", "入驻审核", "/onboardings", "profile", 4),
 		system("system.config", "", "系统配置", "/m/system/config", "ops", 2),
 		system("ops.system_settings", "system.config", "系统设置", "/system-settings", "ops", 1),
 		system("ops.sms_settings", "system.config", "短信网关", "/sms-settings", "ops", 2),
@@ -106,6 +107,8 @@ func defaultAdminMenus() []menu.Item {
 		case "operation.orgs":
 			items[i].RequiredPerm = "governance:org:manage"
 		case "profile.identity_changes":
+			items[i].RequiredPerm = "governance:user:restrict"
+		case "profile.onboardings":
 			items[i].RequiredPerm = "governance:user:restrict"
 		case "operation.affiliations":
 			items[i].RequiredPerm = "governance:org:manage"

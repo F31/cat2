@@ -12,6 +12,7 @@ import (
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/module"
+	"catcube/internal/kernel/policy"
 	idcontract "catcube/internal/modules/identity/contract"
 	"catcube/internal/modules/social/contract"
 	"catcube/internal/modules/social/internal/app"
@@ -26,6 +27,8 @@ type Deps struct {
 	Bus      *eventbus.Bus
 	Identity idcontract.Facade
 	Resolver *entityref.Registry
+	// Policy 关注/收藏要求 `profile.onboarded`
+	Policy *policy.Engine
 }
 
 // Module social 模块。
@@ -41,7 +44,7 @@ func (m *Module) Rank() module.Rank   { return module.RankR1 }
 func (m *Module) DependsOn() []string { return []string{"identity"} }
 
 func (m *Module) Register(r *module.Registry) error {
-	m.svc = app.New(app.Options{Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus, Resolver: m.deps.Resolver, Identity: m.deps.Identity})
+	m.svc = app.New(app.Options{Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus, Resolver: m.deps.Resolver, Identity: m.deps.Identity, Policy: m.deps.Policy})
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/follows", Handler: m.auth(m.handleFollow)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/follows", Handler: m.auth(m.handleFollowing)},
@@ -105,6 +108,7 @@ const (
 	codeInternal     = 9     // 000009
 	codeBadTarget    = 90001 // 090001 目标引用非法
 	codeBadKind      = 90002 // 090002 不支持的收藏分类
+	codeNeedOnboard  = 90003 // 090003 关注/收藏需先完成入驻
 )
 
 type targetBody struct {
@@ -240,6 +244,8 @@ func writeSocialErr(w http.ResponseWriter, err error) {
 		writeErr(w, codeBadTarget, "目标引用非法")
 	case errors.Is(err, domain.ErrKindRequired):
 		writeErr(w, codeBadKind, "不支持的收藏分类")
+	case errors.Is(err, domain.ErrNeedOnboard):
+		writeErr(w, codeNeedOnboard, "请先完成入驻后再关注或收藏")
 	default:
 		writeErr(w, codeInternal, "服务错误")
 	}

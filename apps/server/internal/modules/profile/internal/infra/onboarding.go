@@ -1,0 +1,116 @@
+package infra
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"catcube/internal/kernel/db"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Onboarding 入驻审核记录。
+type Onboarding struct {
+	ID             int64
+	UserID         int64
+	IdentityType   int16
+	Name           string
+	AvatarFileID   int64
+	OrgName        string
+	LicenseFileIDs []int64
+	Status         int16 // 0待审/1通过/2驳回
+	RejectReason   string
+	CreatedAt      time.Time
+	ReviewedAt     *time.Time
+}
+
+const onboardingCols = `id, user_id, identity_type, name, COALESCE(avatar_file_id,0), org_name,
+	COALESCE(license_file_ids,'[]'::jsonb), status, reject_reason, created_at`
+
+func scanOnboarding(row pgx.Row) (Onboarding, error) {
+	var o Onboarding
+	var raw []byte
+	err := row.Scan(&o.ID, &o.UserID, &o.IdentityType, &o.Name, &o.AvatarFileID, &o.OrgName,
+		&raw, &o.Status, &o.RejectReason, &o.CreatedAt)
+	if err != nil {
+		return o, err
+	}
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &o.LicenseFileIDs)
+	}
+	return o, nil
+}
+
+// SubmitOnboarding 提交入驻申请（覆盖同一用户旧的待审记录）。
+func (s *Store) SubmitOnboarding(ctx context.Context, o Onboarding) error {
+	lic, _ := json.Marshal(o.LicenseFileIDs)
+	var avatar any
+	if o.AvatarFileID > 0 {
+		avatar = o.AvatarFileID
+	}
+	return s.pool.InTx(ctx, func(tx db.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM prf_onboarding WHERE user_id=$1 AND status=0`, o.UserID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			INSERT INTO prf_onboarding (id, user_id, identity_type, name, avatar_file_id, org_name, license_file_ids, status)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,0)`,
+			o.ID, o.UserID, o.IdentityType, o.Name, avatar, o.OrgName, lic)
+		return err
+	})
+}
+
+// LatestOnboarding 该用户最近一次入驻申请（无则 ErrNotFound）。
+func (s *Store) LatestOnboarding(ctx context.Context, userID int64) (Onboarding, error) {
+	o, err := scanOnboarding(s.pool.QueryRow(ctx, `
+		SELECT `+onboardingCols+` FROM prf_onboarding
+		 WHERE user_id=$1 ORDER BY created_at DESC LIMIT 1`, userID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return o, ErrNotFound
+	}
+	return o, err
+}
+
+// IsOnboarded 是否已通过入驻审核。
+func (s *Store) IsOnboarded(ctx context.Context, userID int64) (bool, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `
+		SELECT count(1) FROM prf_onboarding WHERE user_id=$1 AND status=1`, userID).Scan(&n)
+	return n > 0, err
+}
+
+// ListOnboardings 后台列表（status<0 全部）。
+func (s *Store) ListOnboardings(ctx context.Context, status int16, limit int) ([]Onboarding, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+onboardingCols+` FROM prf_onboarding
+		 WHERE ($1 < 0 OR status=$1) ORDER BY status, created_at DESC LIMIT $2`, status, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Onboarding
+	for rows.Next() {
+		o, err := scanOnboarding(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
+// DecideOnboarding 审核入驻（仅待审可处理）。
+func (s *Store) DecideOnboarding(ctx context.Context, id, reviewerID int64, status int16, reason string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE prf_onboarding SET status=$2, reject_reason=$3, reviewer_id=$4, reviewed_at=now(), updated_at=now()
+		 WHERE id=$1 AND status=0`, id, status, reason, reviewerID)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}

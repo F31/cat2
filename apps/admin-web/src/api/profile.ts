@@ -14,11 +14,31 @@ export interface AdminIdentityChange {
   created_at?: string
 }
 
+export interface AdminOnboarding {
+  id: string
+  user_id: string
+  identity_type: number
+  name?: string
+  avatar_file_id?: string
+  org_name?: string
+  license_file_ids?: string[]
+  status: number
+  reject_reason?: string
+  created_at?: string
+}
+
 export const profileApi = {
   identityChanges(status = 0) {
     return call<{ items: AdminIdentityChange[] }>('GET', `/admin/v1/profile/identity-changes?status=${status}&limit=100`)
   },
   reviewIdentityChange(id: string, pass: boolean, reason = '') {
     return call<{ reviewed: boolean }>('POST', `/admin/v1/profile/identity-changes/${id}/review`, { pass, reason })
+  },
+  /** 入驻审核：个人核姓名+头像；组织核营业执照/资质 */
+  onboardings(status = 0) {
+    return call<{ items: AdminOnboarding[] }>('GET', `/admin/v1/onboardings?status=${status}&limit=100`)
+  },
+  reviewOnboarding(id: string, pass: boolean, reason = '') {
+    return call<{ reviewed: boolean }>('POST', `/admin/v1/onboardings/${id}/decide`, { pass, reason })
   },
 }

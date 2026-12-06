@@ -15,6 +15,8 @@ var (
 	ErrStrengthTooLong = errors.New("profile: 核心优势超长")
 	ErrFieldLocked     = errors.New("profile: 字段已被认证锁定，不可修改")
 	ErrInvalidTag      = errors.New("profile: 非法标签")
+	// ErrInvalidInput 入驻申请等入参不合法（身份类型/组织资质缺失）。
+	ErrInvalidInput = errors.New("profile: 参数错误")
 )
 
 // 第二层匹配画像五项：任一为空即未完成（与是否实名无关）。

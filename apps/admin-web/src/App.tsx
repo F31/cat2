@@ -33,6 +33,7 @@ const Circles = lazy(() => import('./pages/Circles'))
 const VerifyCerts = lazy(() => import('./pages/VerifyCerts'))
 const Affiliations = lazy(() => import('./pages/Affiliations'))
 const IdentityChanges = lazy(() => import('./pages/IdentityChanges'))
+const Onboardings = lazy(() => import('./pages/Onboardings'))
 const Storage = lazy(() => import('./pages/Storage'))
 const Feedback = lazy(() => import('./pages/Feedback'))
 const DictPage = lazy(() => import('./pages/DictPage'))
@@ -117,6 +118,7 @@ export default function App() {
           <Route path="verify-enterprise" element={<VerifyCerts fixedType={4} />} />
           <Route path="affiliations" element={<Affiliations />} />
           <Route path="identity-changes" element={<IdentityChanges />} />
+          <Route path="onboardings" element={<Onboardings />} />
           <Route path="identity-review" element={<IdentityChanges />} />
           <Route path="storage" element={<Storage />} />
           <Route path="feedback" element={<Feedback />} />

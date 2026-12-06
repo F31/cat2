@@ -266,6 +266,10 @@ export default function Mine() {
 
         <Text className="menu-section__title">账号与认证</Text>
         <View className="menu">
+          <View className="menu__item" onClick={() => Taro.navigateTo({ url: '/pages/onboarding/index' })}>
+            <Text>入驻认证</Text>
+            <Text className="menu__hint">关注/收藏、入圈、看完整名片的前置</Text>
+          </View>
           <View className="menu__item" onClick={() => Taro.navigateTo({ url: '/pages/verify/index' })}>
             <Text>猫²认证</Text>
           </View>

@@ -365,6 +365,21 @@ export interface Target {
   id: string
 }
 
+/** 入驻申请（个人：姓名+头像；组织：全称+营业执照/资质）。status: 0待审/1通过/2驳回 */
+export interface Onboarding {
+  id?: string
+  user_id?: string
+  identity_type: number
+  name?: string
+  avatar_file_id?: string
+  org_name?: string
+  license_file_ids?: string[]
+  status: number
+  reject_reason?: string
+  created_at?: string
+  reviewed_at?: string | null
+}
+
 export interface FollowItem {
   follower_id: string
   target: Target
@@ -868,6 +883,24 @@ export function createClient(opts: ClientOptions) {
         'POST',
         '/cards/me/share',
       )
+    },
+    /** 撤销全部分享令牌（旧链接立即失效） */
+    revokeMyShareLinks() {
+      return call<{ revoked: number }>('POST', '/cards/me/share/revoke', {})
+    },
+    /** 提交入驻申请（个人：姓名+头像；组织：全称+营业执照/资质） */
+    submitOnboarding(body: {
+      identity_type: number
+      name: string
+      avatar_file_id?: string
+      org_name?: string
+      license_file_ids?: string[]
+    }) {
+      return call<Onboarding>('POST', '/onboarding', body)
+    },
+    /** 我的入驻申请状态（无记录时 id 为空、status=0） */
+    myOnboarding() {
+      return call<Onboarding>('GET', '/onboarding/me')
     },
     getObjectDetail(ref: string) {
       return call<ObjectDetailData>('GET', `/objects/detail${qs({ ref })}`)

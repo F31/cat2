@@ -8,6 +8,7 @@ import (
 
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
+	"catcube/internal/kernel/policy"
 	idcontract "catcube/internal/modules/identity/contract"
 	"catcube/internal/modules/social/contract"
 	"catcube/internal/modules/social/internal/domain"
@@ -41,6 +42,8 @@ type Options struct {
 	Resolver *entityref.Registry
 	// Identity 取昵称与脱敏手机号（关注/粉丝列表展示"姓名+手机号"）
 	Identity idcontract.Facade
+	// Policy 能力判定（关注/收藏要求 `profile.onboarded`）
+	Policy *policy.Engine
 }
 
 // Service social 应用服务。
@@ -50,10 +53,26 @@ type Service struct {
 	bus      *eventbus.Bus
 	resolver *entityref.Registry
 	identity idcontract.Facade
+	policy   *policy.Engine
 }
 
 func New(o Options) *Service {
-	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, resolver: o.Resolver, identity: o.Identity}
+	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, resolver: o.Resolver, identity: o.Identity, policy: o.Policy}
+}
+
+// requireOnboarded 关注/收藏要求已入驻（设计：注册用户无此权益，入驻用户才有）。
+func (s *Service) requireOnboarded(ctx context.Context, userID int64) error {
+	if s.policy == nil {
+		return nil
+	}
+	ok, err := s.policy.Has(ctx, s.policy.NewActor(userID, 1), "profile.onboarded")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return domain.ErrNeedOnboard
+	}
+	return nil
 }
 
 // personLabel 关注/粉丝列表的展示信息：姓名（名片名优先，回落昵称）+ 脱敏手机号。
@@ -71,8 +90,11 @@ func (s *Service) personLabel(ctx context.Context, title string, userID int64) (
 	return name, phone
 }
 
-// Follow 关注（幂等）。
+// Follow 关注（幂等）。设计要求：关注权益从"入驻用户"起，注册用户没有。
 func (s *Service) Follow(ctx context.Context, followerID int64, target string) error {
+	if err := s.requireOnboarded(ctx, followerID); err != nil {
+		return err
+	}
 	ref, err := domain.ParseRef(target)
 	if err != nil {
 		return err
@@ -197,6 +219,10 @@ func (s *Service) Followers(ctx context.Context, userID int64) ([]contract.Follo
 
 // Favorite 收藏（kind 由目标类型推导）。
 func (s *Service) Favorite(ctx context.Context, userID int64, target string) error {
+	// 收藏同样从"入驻用户"起（设计要求注册用户为 X）
+	if err := s.requireOnboarded(ctx, userID); err != nil {
+		return err
+	}
 	ref, err := domain.ParseRef(target)
 	if err != nil {
 		return err

@@ -813,6 +813,12 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 				} else {
 					card = cardPreview(card)
 				}
+			} else if uid != id {
+				// 登录但未入驻（且不是看自己）：按设计只给名称+简介；
+				// 已入驻用户看完整公开资料。
+				if on, _ := a.deps.Profile.IsOnboarded(req.Context(), uid); !on {
+					card = cardPreview(card)
+				}
 			}
 			out.Card = &card
 		}

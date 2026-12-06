@@ -58,6 +58,31 @@ type IdentityChange struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// Onboarding 入驻申请/审核结果。
+// 个人：name 必填、avatar 建议但不强制；组织：org_name + 营业执照/资质文件必填。
+type Onboarding struct {
+	ID             int64      `json:"id,string"`
+	UserID         int64      `json:"user_id,string"`
+	IdentityType   int16      `json:"identity_type"`
+	Name           string     `json:"name,omitempty"`
+	AvatarFileID   int64      `json:"avatar_file_id,string,omitempty"`
+	OrgName        string     `json:"org_name,omitempty"`
+	LicenseFileIDs []int64    `json:"license_file_ids,omitempty"`
+	Status         int16      `json:"status"` // 0待审/1通过/2驳回
+	RejectReason   string     `json:"reject_reason,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+	ReviewedAt     *time.Time `json:"reviewed_at,omitempty"`
+}
+
+// OnboardingInput 入驻申请入参。
+type OnboardingInput struct {
+	IdentityType   int16   `json:"identity_type"`
+	Name           string  `json:"name"`
+	AvatarFileID   int64   `json:"avatar_file_id"`
+	OrgName        string  `json:"org_name"`
+	LicenseFileIDs []int64 `json:"license_file_ids"`
+}
+
 // AdminOrgInput 后台维护组织名片字段（不触碰联系方式/资质材料，避免误清空）。
 type AdminOrgInput struct {
 	OrgTypeCode   string   `json:"org_type_code"`
@@ -97,6 +122,10 @@ type Facade interface {
 	CardOf(ctx context.Context, userID int64) (Card, error)
 	// ShareTokenValid 校验名片分享令牌：仅令牌有效时，游客才可看完整公开资料。
 	ShareTokenValid(ctx context.Context, userID int64, token string) (bool, error)
+	// SubmitOnboarding 提交入驻申请；MyOnboarding 查看最近一次申请；IsOnboarded 是否已通过。
+	SubmitOnboarding(ctx context.Context, userID int64, in OnboardingInput) (Onboarding, error)
+	MyOnboarding(ctx context.Context, userID int64) (Onboarding, error)
+	IsOnboarded(ctx context.Context, userID int64) (bool, error)
 	// CardsOfMany 批量取名片（对外只读视图），列表聚合用，避免逐条 CardOf。
 	// 不存在的用户不会出现在结果中。
 	CardsOfMany(ctx context.Context, userIDs []int64) (map[int64]Card, error)

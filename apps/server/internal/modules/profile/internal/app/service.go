@@ -42,6 +42,12 @@ type Repo interface {
 	ShareTokenValid(ctx context.Context, userID int64, token string) (bool, error)
 	// RevokeShareTokens 撤销该用户全部有效令牌（返回受影响条数）。
 	RevokeShareTokens(ctx context.Context, userID int64) (int64, error)
+	// 入驻审核。
+	SubmitOnboarding(ctx context.Context, o infra.Onboarding) error
+	LatestOnboarding(ctx context.Context, userID int64) (infra.Onboarding, error)
+	IsOnboarded(ctx context.Context, userID int64) (bool, error)
+	ListOnboardings(ctx context.Context, status int16, limit int) ([]infra.Onboarding, error)
+	DecideOnboarding(ctx context.Context, id, reviewerID int64, status int16, reason string) (bool, error)
 	ListIdentityChanges(ctx context.Context, status int16, limit int) ([]infra.IdentityChange, error)
 	ReviewIdentityChange(ctx context.Context, tx db.Tx, id, reviewerID int64, status int16, reason string) (bool, error)
 	GetIdentityChange(ctx context.Context, id int64) (infra.IdentityChange, error)

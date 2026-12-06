@@ -1178,6 +1178,8 @@ func writeCircleErr(w http.ResponseWriter, err error) {
 		apperr.Write(w, apperr.BadRequest(codeNotMember, "不是该圈成员"))
 	case errors.Is(err, domain.ErrOwnerCannotLeave):
 		apperr.Write(w, apperr.Forbidden(codeOwnerCannotLeave, "圈主不能退出圈子，请解散圈子或先转让"))
+	case errors.Is(err, domain.ErrNotOnboard):
+		apperr.Write(w, apperr.Forbidden(codeNoPermission, "请先完成入驻审核后再加入圈子"))
 	default:
 		apperr.Write(w, apperr.Internal(err))
 	}
