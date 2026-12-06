@@ -181,7 +181,6 @@ func (s *Store) BadgesOf(ctx context.Context, subjectType string, subjectID int6
 		SELECT COALESCE(extra->>'relation_label','')
 		  FROM vfy_certification
 		 WHERE cert_type=6 AND status=1
-		 WHERE cert_type=6 AND status=1
 		   AND (extra->>'anchor_org_id')=$1
 		   AND (COALESCE(extra->>'valid_until','')=''
 		        OR (extra->>'valid_until')::date >= CURRENT_DATE)`,
