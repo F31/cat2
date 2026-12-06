@@ -36,6 +36,8 @@ type Repo interface {
 	PendingIdentityChange(ctx context.Context, userID int64) (infra.IdentityChange, error)
 	// UpsertOrgNameChange 认证企业改名（待审）；PendingOrgNameChange 读取待审改名。
 	UpsertOrgNameChange(ctx context.Context, tx db.Tx, id, userID int64, toName string) error
+	// UpsertAvatarChange 已认证主体换 logo（待审）
+	UpsertAvatarChange(ctx context.Context, tx db.Tx, id, userID, fileID int64) error
 	PendingOrgNameChange(ctx context.Context, userID int64) (infra.IdentityChange, error)
 	// 名片分享令牌：CreateShareToken 写入，ShareTokenValid 校验。
 	CreateShareToken(ctx context.Context, id, userID int64, token string, expire time.Time) error
@@ -309,6 +311,50 @@ func (s *Service) ResolveIdentityChange(ctx context.Context, id, reviewerID int6
 		})
 	}
 
+	// 已认证主体换 logo：审核通过才替换头像；驳回只更新申请状态。
+	if ch.Kind == "avatar" {
+		if !pass {
+			return s.pool.InTx(ctx, func(tx db.Tx) error {
+				ok, err := s.repo.ReviewIdentityChange(ctx, tx, id, reviewerID, 2, reason)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return domain.ErrFieldLocked
+				}
+				return nil
+			})
+		}
+		fileID, _ := strconv.ParseInt(strings.TrimSpace(ch.ToName), 10, 64)
+		if fileID == 0 {
+			return domain.ErrFieldLocked
+		}
+		card, err := s.repo.GetByUserID(ctx, ch.UserID)
+		if err != nil {
+			return err
+		}
+		card.AvatarFileID = fileID
+		card.SearchDocVersion++
+		return s.pool.InTx(ctx, func(tx db.Tx) error {
+			if err := s.repo.Save(ctx, tx, card); err != nil {
+				return err
+			}
+			if s.bus != nil {
+				if err := s.bus.Publish(ctx, tx, buildEvent(card)); err != nil {
+					return err
+				}
+			}
+			ok, err := s.repo.ReviewIdentityChange(ctx, tx, id, reviewerID, 1, "")
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return domain.ErrFieldLocked
+			}
+			return nil
+		})
+	}
+
 	// 认证企业改名：审核通过才写入新名称；驳回只更新申请状态。
 	if ch.Kind == "org_name" {
 		if !pass {
@@ -402,6 +448,17 @@ func (s *Service) SetAvatar(ctx context.Context, userID, fileID int64) (prfcontr
 	}
 	if err != nil {
 		return prfcontract.Card{}, err
+	}
+	// 已认证主体（企业/机构）更换 logo 走后台审核：审核通过前继续用旧头像。
+	if s.orgCertified != nil && cur.AvatarFileID != fileID {
+		if ok, cerr := s.orgCertified.IsOrgCertified(ctx, userID); cerr == nil && ok {
+			if err := s.pool.InTx(ctx, func(tx db.Tx) error {
+				return s.repo.UpsertAvatarChange(ctx, tx, int64(ids.New()), userID, fileID)
+			}); err != nil {
+				return prfcontract.Card{}, err
+			}
+			return toContract(cur), nil
+		}
 	}
 	cur.AvatarFileID = fileID
 	cur.SearchDocVersion++

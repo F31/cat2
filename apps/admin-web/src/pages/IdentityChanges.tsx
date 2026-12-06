@@ -64,7 +64,12 @@ export default function IdentityChanges() {
     {
       title: '变更类型',
       render: (_, r) =>
-        r.kind === 'org_name' ? (
+        r.kind === 'avatar' ? (
+          <Space>
+            <Tag color="blue">Logo 变更</Tag>
+            <span>更换企业/机构头像（审核通过后生效）</span>
+          </Space>
+        ) : r.kind === 'org_name' ? (
           <Space>
             <Tag color="gold">企业改名</Tag>
             <span>

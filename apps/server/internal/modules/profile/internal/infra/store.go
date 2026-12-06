@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -207,6 +208,17 @@ func (s *Store) UpsertIdentityChange(ctx context.Context, tx db.Tx, id, userID i
 }
 
 // UpsertOrgNameChange 认证企业改名：写入待审记录，名称审核通过前不生效。
+// UpsertAvatarChange 已认证主体换 logo：写入待审记录（kind='avatar'，to_name 存文件 ID）。
+func (s *Store) UpsertAvatarChange(ctx context.Context, tx db.Tx, id, userID, fileID int64) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM prf_identity_change WHERE user_id=$1 AND status=0 AND kind='avatar'`, userID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO prf_identity_change (id, user_id, from_type, to_type, status, kind, to_name)
+		VALUES ($1,$2,0,0,0,'avatar',$3)`, id, userID, strconv.FormatInt(fileID, 10))
+	return err
+}
+
 func (s *Store) UpsertOrgNameChange(ctx context.Context, tx db.Tx, id, userID int64, toName string) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM prf_identity_change WHERE user_id=$1 AND status=0 AND kind='org_name'`, userID); err != nil {
 		return err
