@@ -11,6 +11,13 @@ import { useShareCover } from '../../hooks/useShareCover'
 import { useLoginState } from '../../hooks/useLoginState'
 
 const IDENTITY: Record<number, string> = { 1: '个人', 2: '企业/机构' }
+// 组织主体类型（详情页"组织信息"差异化展示用）
+const ORG_KIND: Record<string, string> = {
+  company: '企业',
+  institution: '机构',
+  association: '商协会',
+  alumni: '校友会',
+}
 const KIND_LABEL: Record<string, string> = { project: '项目', product: '产品', meeting: '会议', event: '活动' }
 const DEFAULT_AVATAR = require('../../assets/default-avatar.png')
 
@@ -239,6 +246,9 @@ export default function CardShow() {
       : revealed || card?.contact_phone || ''
     : ''
 
+  // 详情页差异：组织主体（企业/机构）与个人展示不同区块
+  const isOrg = card?.identity_type === 2
+
   return (
     <View className={`page ${fontClass()}`}>
       <Canvas canvasId="cardShowShareCover" style={{ position: 'fixed', left: '-2000px', top: 0, width: '500px', height: '400px' }} />
@@ -275,11 +285,18 @@ export default function CardShow() {
               ) : null}
             </View>
 
-            {card.company || card.job_title || card.association || card.identity_tag ? (
+            {card.company || card.job_title || card.association || card.identity_tag || isOrg ? (
               <View className="detail-block">
-                <Text className="detail-block__title">身份信息</Text>
+                <Text className="detail-block__title">{isOrg ? '组织信息' : '身份信息'}</Text>
+                {isOrg ? (
+                  <Text className="detail-block__body">
+                    主体类型：{ORG_KIND[card.org_type_code ?? ''] ?? '企业/机构'}
+                    {card.region_code && regionName ? `　地区：${regionName}` : ''}
+                  </Text>
+                ) : null}
                 {card.company || card.job_title ? (
                   <Text className="detail-block__body">
+                    {isOrg ? '联系人：' : ''}
                     {[card.company, card.job_title].filter(Boolean).join(' · ')}
                   </Text>
                 ) : null}
@@ -304,7 +321,8 @@ export default function CardShow() {
               </View>
             ) : null}
 
-            {card.org_delivery || card.org_honor ? (
+            {/* 组织能力 / 目标客户与渠道：仅组织主体展示；个人展示优势领域与合作需求 */}
+            {isOrg && (card.org_delivery || card.org_honor) ? (
               <View className="detail-block">
                 <Text className="detail-block__title">组织能力</Text>
                 {card.org_delivery ? <Text className="detail-block__body">主要交付：{card.org_delivery}</Text> : null}
@@ -312,9 +330,9 @@ export default function CardShow() {
               </View>
             ) : null}
 
-            {card.target_customers || card.target_channels || card.advantage_field ? (
+            {(isOrg ? card.target_customers || card.target_channels || card.advantage_field : card.advantage_field) ? (
               <View className="detail-block">
-                <Text className="detail-block__title">合作信息</Text>
+                <Text className="detail-block__title">{isOrg ? '合作信息' : '专长与合作'}</Text>
                 {card.advantage_field ? (
                   <Text className="detail-block__body">优势领域：{card.advantage_field}</Text>
                 ) : null}
