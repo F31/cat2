@@ -12,6 +12,7 @@ import (
 
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
+	"catcube/internal/kernel/policy"
 	"catcube/internal/kernel/sensitive"
 	"catcube/internal/kernel/statemachine"
 	idcontract "catcube/internal/modules/identity/contract"
@@ -84,6 +85,8 @@ type Options struct {
 	OCR          ports.OCR
 	OCRReject    bool
 	Entities     *entityref.Registry
+	// Policy 能力判定（组织关系认证要求"审核组织是入驻用户"）
+	Policy *policy.Engine
 	// MaxMaterials 每类认证/核验材料上限（0=用默认 3，可由 CATCUBE_VERIFY_MAX_MATERIALS 配置）
 	MaxMaterials int
 }
@@ -102,6 +105,7 @@ type Service struct {
 	ocr          ports.OCR
 	ocrReject    bool
 	entities     *entityref.Registry
+	policy       *policy.Engine
 	// maxMaterialsVal 每类认证/核验材料上限（0=默认），来自配置。
 	maxMaterialsVal int
 }
@@ -110,7 +114,7 @@ func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, verify: o.Verify,
 		identity: o.Identity, enc: o.Encrypt, engine: statemachine.NewEngine(nil),
 		manualReview: o.ManualReview, media: o.Media, ocr: o.OCR, ocrReject: o.OCRReject,
-		entities: o.Entities, maxMaterialsVal: o.MaxMaterials}
+		entities: o.Entities, policy: o.Policy, maxMaterialsVal: o.MaxMaterials}
 }
 
 // fillAffNames 给归属记录补用户/组织名称（entityref：user / org），不再跨模块查画像表。

@@ -47,6 +47,9 @@ const (
 	CertPersonEnterprise int16 = 3 // 个人企业身份（选已入驻企业 + 职务 + 任职证明，企业审）
 	CertEnterprise       int16 = 4 // 企业（营业执照 + 法人身份证，平台审）
 	CertInstitution      int16 = 5 // 机构（证件/批文 + 负责人证明 + 授权书，平台审）
+	// CertOrgRelation 组织↔组织关系认证（理事单位/授权合作方/二级分会…）：
+	// 主体组织申请人须为其管理员，关联组织必须是入驻组织并由其管理员确认；有效期可选（不填=长期）。
+	CertOrgRelation int16 = 6
 )
 
 // 核对者类型。

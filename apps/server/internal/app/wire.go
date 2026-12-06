@@ -327,7 +327,7 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		Identity: identityMod.Facade(), Encryptor: encryptor, Audit: auditRec,
 		ManualReview: cfg.RealnameManualReview,
 		Media:        mediaMod.Facade(), OCR: ocrClient, OCRReject: cfg.OCRMismatchReject, Entities: entityReg,
-		MaxMaterials: cfg.VerifyMaxMaterials,
+		MaxMaterials: cfg.VerifyMaxMaterials, Policy: policyEngine,
 	})
 	profileMod := profile.New(profile.Deps{
 		Pool: pool, Bus: bus, Media: mediaMod.Facade(), Dict: dictMod.Facade(),

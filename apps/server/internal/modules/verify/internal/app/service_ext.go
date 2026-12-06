@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/obs"
@@ -29,9 +31,11 @@ var (
 	ErrOrgIDRequired     = errors.New("verify: 缺少目标组织")
 	ErrRealnameRequired  = errors.New("verify: 请先完成实名认证")
 	ErrOrgNotReady       = errors.New("verify: 组织不存在、已停用或尚未通过认证")
-	ErrAffAlreadyExists  = errors.New("verify: 该用户已是组织成员")
-	ErrCertPending       = errors.New("verify: 实名认证审核中，请勿重复提交")
-	ErrIDCardMaterials   = errors.New("verify: 请上传身份证正反面两张图片")
+	// ErrRelationInvalid 组织关系认证入参不合法（主体组织/关联组织/关系描述/有效期）。
+	ErrRelationInvalid  = errors.New("verify: 请选择主体组织与关联组织，并填写关系名称（有效期格式为 YYYY-MM-DD）")
+	ErrAffAlreadyExists = errors.New("verify: 该用户已是组织成员")
+	ErrCertPending      = errors.New("verify: 实名认证审核中，请勿重复提交")
+	ErrIDCardMaterials  = errors.New("verify: 请上传身份证正反面两张图片")
 )
 
 // maxMaterialsDefault 每类认证/核验最多材料数（PRD 8.4）默认值；
@@ -59,6 +63,8 @@ func (s *Service) CertifyForAdmin(ctx context.Context, userID int64, in contract
 func (s *Service) certify(ctx context.Context, userID int64, in contract.CertifyInput, requireRealname bool) (contract.Cert, error) {
 	switch in.CertType {
 	case contract.CertPersonal, contract.CertPersonEnterprise, contract.CertEnterprise, contract.CertInstitution:
+	case contract.CertOrgRelation:
+		return s.certifyOrgRelation(ctx, userID, in, requireRealname)
 	default:
 		return contract.Cert{}, domain.ErrUnsupportedCertType
 	}
@@ -121,6 +127,89 @@ func (s *Service) certify(ctx context.Context, userID int64, in contract.Certify
 	}
 	if s.media != nil {
 		for _, id := range in.MaterialFileIDs {
+			_ = s.media.Own(ctx, id, fmt.Sprintf("user:%d", userID))
+		}
+	}
+	return toContract(rec), nil
+}
+
+// onboarded 是否已通过入驻审核（组织关系认证要求"审核组织必须是入驻用户"）。
+func (s *Service) onboarded(ctx context.Context, userID int64) bool {
+	if s.policy == nil {
+		return true // 测试/未装配时不阻断
+	}
+	ok, err := s.policy.Has(ctx, s.policy.NewActor(userID, 1), "profile.onboarded")
+	return err == nil && ok
+}
+
+// certifyOrgRelation 组织↔组织关系认证（理事单位/授权合作方/二级分会…）。
+// 规则：申请人必须是主体组织的管理员；主体组织与关联组织都必须是入驻用户；
+// 审核人 = 关联组织管理员（对方确认）；有效期可选（不填=长期）。
+func (s *Service) certifyOrgRelation(ctx context.Context, userID int64, in contract.CertifyInput, requireRealname bool) (contract.Cert, error) {
+	if !in.Agreed {
+		return contract.Cert{}, domain.ErrAgreementRequired
+	}
+	if len(in.MaterialFileIDs) == 0 || len(in.MaterialFileIDs) > s.maxMaterials() {
+		return contract.Cert{}, ErrMaterialsRequired
+	}
+	anchorID, _ := strconv.ParseInt(strings.TrimSpace(in.Extra["anchor_org_id"]), 10, 64)
+	label := strings.TrimSpace(in.Extra["relation_label"])
+	validUntil := strings.TrimSpace(in.Extra["valid_until"])
+	if anchorID == 0 || in.TargetOrgID == 0 || anchorID == in.TargetOrgID || label == "" || len([]rune(label)) > 40 {
+		return contract.Cert{}, ErrRelationInvalid
+	}
+	if validUntil != "" {
+		if _, err := time.Parse("2006-01-02", validUntil); err != nil {
+			return contract.Cert{}, ErrRelationInvalid
+		}
+	}
+	if requireRealname {
+		if ok, err := s.IsRealname(ctx, userID); err != nil || !ok {
+			return contract.Cert{}, ErrRealnameRequired
+		}
+	}
+	// 申请人须为主体组织管理员
+	if ok, err := s.repo.ActiveOrgAdmin(ctx, anchorID, userID); err != nil || !ok {
+		return contract.Cert{}, ErrNoPermission
+	}
+	// 两个组织都必须是入驻用户（关联组织即审核方）
+	if !s.onboarded(ctx, anchorID) || !s.onboarded(ctx, in.TargetOrgID) {
+		return contract.Cert{}, ErrOrgNotReady
+	}
+	// 同类型已有待审则不允许重复提交
+	if latest, err := s.repo.LatestOfType(ctx, userID, contract.CertOrgRelation); err == nil && latest.Status == contract.CertPending {
+		return contract.Cert{}, ErrCertPending
+	}
+	extra := map[string]string{
+		"anchor_org_id":  strconv.FormatInt(anchorID, 10),
+		"relation_label": label,
+	}
+	if validUntil != "" {
+		extra["valid_until"] = validUntil
+	}
+	raw, _ := jsonMarshal(extra)
+	rec := infra.Cert{
+		ID: int64(ids.New()), UserID: userID, CertType: contract.CertOrgRelation,
+		TargetOrgID: in.TargetOrgID, MaterialIDs: in.MaterialFileIDs, Status: contract.CertPending,
+	}
+	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
+		if err := s.repo.InsertPending(ctx, tx, rec, contract.ReviewerOrg, raw); err != nil {
+			return err
+		}
+		if s.bus == nil {
+			return nil
+		}
+		// 提交即通知审核方（关联组织管理员）
+		return s.bus.Publish(ctx, tx, contract.NewCertificationSubmitted(ids.New().String(),
+			contract.CertificationPayload{
+				UserID: userID, CertType: contract.CertOrgRelation, OrgID: in.TargetOrgID,
+				ReviewerType: contract.ReviewerOrg,
+			}))
+	}); err != nil {
+		return contract.Cert{}, err
+	}
+	for _, id := range in.MaterialFileIDs {
+		if s.media != nil {
 			_ = s.media.Own(ctx, id, fmt.Sprintf("user:%d", userID))
 		}
 	}

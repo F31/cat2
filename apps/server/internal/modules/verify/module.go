@@ -14,6 +14,7 @@ import (
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/module"
+	"catcube/internal/kernel/policy"
 	"catcube/internal/kernel/rbac"
 	"catcube/internal/kernel/sensitive"
 	idcontract "catcube/internal/modules/identity/contract"
@@ -42,6 +43,8 @@ type Deps struct {
 	Entities *entityref.Registry
 	// MaxMaterials 每类认证/核验材料上限（0=默认 3，由 CATCUBE_VERIFY_MAX_MATERIALS 配置）
 	MaxMaterials int
+	// Policy 能力判定（组织关系认证要求"审核组织是入驻用户"）
+	Policy *policy.Engine
 }
 
 // Module verify 模块。
@@ -64,7 +67,7 @@ func (m *Module) Register(r *module.Registry) error {
 		Repo: m.store, Pool: m.deps.Pool, Bus: m.deps.Bus, Verify: m.deps.Verify,
 		Identity: m.deps.Identity, Encrypt: m.deps.Encryptor, ManualReview: m.deps.ManualReview,
 		Media: m.deps.Media, OCR: m.deps.OCR, OCRReject: m.deps.OCRReject, Entities: m.deps.Entities,
-		MaxMaterials: m.deps.MaxMaterials,
+		MaxMaterials: m.deps.MaxMaterials, Policy: m.deps.Policy,
 	})
 	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
 		Topic: "identity.UserDeactivated.v1", Handler: m.handleUserDeactivated,
@@ -391,6 +394,8 @@ func writeVerifyErr(w http.ResponseWriter, err error) {
 		writeErr(w, codeRealnameNeeded, err.Error())
 	case errors.Is(err, app.ErrOrgNotReady):
 		writeErr(w, codeOrgNotReady, err.Error())
+	case errors.Is(err, app.ErrRelationInvalid):
+		writeErr(w, codeCertInvalid, err.Error())
 	case errors.Is(err, domain.ErrAlreadyVerified):
 		writeErr(w, codeAlreadyRealname, err.Error())
 	case errors.Is(err, domain.ErrUnsupportedCertType):

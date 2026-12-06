@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -171,7 +172,33 @@ func (s *Store) BadgesOf(ctx context.Context, subjectType string, subjectID int6
 		}
 		out = append(out, b)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// 组织↔组织关系认证（type 6）：在主体组织名片上展示"关联组织 关系"徽标。
+	// 有效期可选，过期自动不再展示（不填=长期）。
+	relRows, err := s.pool.Query(ctx, `
+		SELECT COALESCE(extra->>'relation_label','')
+		  FROM vfy_cert
+		 WHERE cert_type=6 AND status=1
+		   AND (extra->>'anchor_org_id')=$1
+		   AND (COALESCE(extra->>'valid_until','')=''
+		        OR (extra->>'valid_until')::date >= CURRENT_DATE)`,
+		strconv.FormatInt(subjectID, 10))
+	if err != nil {
+		return nil, err
+	}
+	defer relRows.Close()
+	for relRows.Next() {
+		var label string
+		if err := relRows.Scan(&label); err != nil {
+			return nil, err
+		}
+		if label != "" {
+			out = append(out, contract.Badge{Code: "org_relation", Label: label, Level: 2})
+		}
+	}
+	return out, relRows.Err()
 }
 
 // BadgesOfMany 批量取标识，避免列表页逐条查询。
