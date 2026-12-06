@@ -29,6 +29,8 @@ export default function MyPersonCard() {
   const [sharePath, setSharePath] = useState('')
   // 认证标识（已实名/企业认证…），分享封面优先展示
   const [badges, setBadges] = useState<string[]>([])
+  // 企业/机构认证主体换 logo 需后台审核（后端保持旧头像，这里给提示）
+  const [orgCertified, setOrgCertified] = useState(false)
   const [avatar, setAvatar] = useState('')
   const [avatarBusy, setAvatarBusy] = useState(false)
   const avatarURL = useMediaURL(avatar)
@@ -79,6 +81,9 @@ export default function MyPersonCard() {
       // 认证标识：分享封面优先展示（已实名/企业认证…）
       const certs = await api.myCerts().catch(() => ({ items: [] }))
       setBadges(certLabels(certs.items ?? []))
+      setOrgCertified(
+        (certs.items ?? []).some((c) => (c.cert_type === 4 || c.cert_type === 5) && c.status === 1),
+      )
       // 预签分享令牌（失败不阻塞页面）
       void api
         .myShareLink()
@@ -132,6 +137,11 @@ export default function MyPersonCard() {
     try {
       const fileID = await uploadMedia(url)
       await api.setMyAvatar(fileID)
+      if (orgCertified) {
+        // 已认证主体：后台审核通过后才替换 logo
+        Taro.showToast({ title: '已提交审核，通过后生效', icon: 'none' })
+        return
+      }
       setAvatar(fileID)
       Taro.showToast({ title: '微信头像已保存', icon: 'success' })
     } catch {

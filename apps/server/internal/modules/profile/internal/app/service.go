@@ -563,6 +563,14 @@ func (s *Service) UpdateCard(ctx context.Context, userID int64, in UpdateInput) 
 	}
 	next.Name = strings.TrimSpace(in.Name)
 	next.AvatarFileID = int64(in.AvatarFileID)
+	// 已认证主体换 logo 走审核：保持旧头像，另记待审文件
+	avatarPending := int64(0)
+	if next.AvatarFileID != 0 && next.AvatarFileID != cur.AvatarFileID && s.orgCertified != nil {
+		if ok, cerr := s.orgCertified.IsOrgCertified(ctx, userID); cerr == nil && ok {
+			avatarPending = next.AvatarFileID
+			next.AvatarFileID = cur.AvatarFileID
+		}
+	}
 	next.RegionCode = in.RegionCode
 	next.IndustryCodes = in.IndustryCodes
 	next.NeedCodes = in.NeedCodes
@@ -681,6 +689,11 @@ func (s *Service) UpdateCard(ctx context.Context, userID int64, in UpdateInput) 
 		}
 		if orgNamePending != "" {
 			if err := s.repo.UpsertOrgNameChange(ctx, tx, int64(ids.New()), userID, orgNamePending); err != nil {
+				return err
+			}
+		}
+		if avatarPending != 0 {
+			if err := s.repo.UpsertAvatarChange(ctx, tx, int64(ids.New()), userID, avatarPending); err != nil {
 				return err
 			}
 		}
