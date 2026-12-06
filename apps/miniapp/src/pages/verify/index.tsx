@@ -679,14 +679,25 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
         {/* 企业管理员：待审的「个人组织认证」（cert_type=3，reviewer_type=2） */}
         {pendingCerts.length > 0 ? (
           <View className="detail-block">
-            <Text className="detail-block__title">待我审核的个人组织认证（{pendingCerts.length}）</Text>
+            <Text className="detail-block__title">待我审核的认证（{pendingCerts.length}）</Text>
             {pendingCerts.map((c) => (
               <View key={`pc-${String(c.id)}`} className="detail-block">
                 <Text className="detail-block__body">
-                  认证 #{String(c.id)} · 提交于{' '}
+                  {CERT_LABELS[c.cert_type] ?? '认证'} · 认证 #{String(c.id)} · 提交于{' '}
                   {c.submitted_at ? c.submitted_at.slice(0, 16).replace('T', ' ') : ''} · 材料{' '}
                   {c.material_file_ids?.length ?? 0} 份
                 </Text>
+                {c.cert_type === 6 ? (
+                  <>
+                    <Text className="detail-block__body">
+                      关系：{c.extra?.relation_label || '—'}
+                    </Text>
+                    <Text className="detail-block__body">
+                      主体组织账号：{c.extra?.anchor_org_id || '—'}　有效期：
+                      {c.extra?.valid_until || '长期'}
+                    </Text>
+                  </>
+                ) : null}
                 {(c.material_file_ids?.length ?? 0) > 0 ? (
                   <Text
                     className="detail-block__body"

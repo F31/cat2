@@ -179,7 +179,8 @@ func (s *Store) BadgesOf(ctx context.Context, subjectType string, subjectID int6
 	// 有效期可选，过期自动不再展示（不填=长期）。
 	relRows, err := s.pool.Query(ctx, `
 		SELECT COALESCE(extra->>'relation_label','')
-		  FROM vfy_cert
+		  FROM vfy_certification
+		 WHERE cert_type=6 AND status=1
 		 WHERE cert_type=6 AND status=1
 		   AND (extra->>'anchor_org_id')=$1
 		   AND (COALESCE(extra->>'valid_until','')=''
