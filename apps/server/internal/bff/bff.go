@@ -424,15 +424,17 @@ type UnreadData struct {
 
 // DetailData 详情页聚合。
 type DetailData struct {
-	Ref       string                     `json:"ref"`
-	Type      string                     `json:"type"`
-	Card      *profilecontract.Card      `json:"card,omitempty"`
-	Content   *contentcontract.Item      `json:"content,omitempty"`
-	Owner     *profilecontract.Card      `json:"owner,omitempty"`
-	Works     []contentcontract.Item     `json:"works,omitempty"`
-	Badges    []verifycontract.Badge     `json:"badges,omitempty"`
-	Member    *membershipcontract.Member `json:"member,omitempty"`
-	Following bool                       `json:"following"`
+	Ref     string                     `json:"ref"`
+	Type    string                     `json:"type"`
+	Card    *profilecontract.Card      `json:"card,omitempty"`
+	Content *contentcontract.Item      `json:"content,omitempty"`
+	Owner   *profilecontract.Card      `json:"owner,omitempty"`
+	Works   []contentcontract.Item     `json:"works,omitempty"`
+	Badges  []verifycontract.Badge     `json:"badges,omitempty"`
+	Member  *membershipcontract.Member `json:"member,omitempty"`
+	// VipLevel 名片主体的会员等级（公开展示：VIP 标识；0=非会员）
+	VipLevel  int16 `json:"vip_level,omitempty"`
+	Following bool  `json:"following"`
 	// 圈子分享落地页（PRD §5.12.6/§11.4）：来源圈 + 非成员摘要态。
 	FromCircle  *FromCircle `json:"from_circle,omitempty"`
 	PreviewOnly bool        `json:"preview_only,omitempty"`
@@ -821,6 +823,10 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 				}
 			}
 			out.Card = &card
+			// VIP 标识公开展示（名片页 + 广场卡片都要）
+			if lv, active, err := a.deps.Membership.LevelOf(req.Context(), id); err == nil && active {
+				out.VipLevel = lv
+			}
 		}
 		// 认证标识是公开信任信息，游客也应看到（不必登录）
 		if badges, err := a.deps.Verify.BadgesOf(req.Context(), entityref.Ref{Type: typ, ID: id}); err == nil {

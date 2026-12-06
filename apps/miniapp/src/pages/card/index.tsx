@@ -36,6 +36,8 @@ export default function CardShow() {
   const [works, setWorks] = useState<Array<{ id: string; kind: string; title: string }>>([])
   // 认证标识（已实名/企业认证…），分享封面优先展示
   const [badges, setBadges] = useState<string[]>([])
+  // VIP 等级（公开展示；0=非会员）
+  const [vipLevel, setVipLevel] = useState(0)
   const avatarURL = useMediaURL(card?.avatar_file_id || '')
   // 分享封面：姓名 + 认证标识 + 身份信息（不再前置"个人/企业"）
   const shareIdentity = [
@@ -101,6 +103,7 @@ export default function CardShow() {
       setFollowing(Boolean(d.following))
       setWorks((d.works ?? []).map((w) => ({ id: w.id, kind: w.kind, title: w.title })))
       setBadges((d.badges ?? []).map((b) => b.label))
+      setVipLevel(Number(d.vip_level) || 0)
       setError(false)
       void resolveNames('region', c.region_code ? [c.region_code] : [])
       void resolveNames('industry', c.industry_codes)
@@ -253,6 +256,8 @@ export default function CardShow() {
               </View>
               <View className="card-hero__title">
                 <Text className="card-hero__name">{name}</Text>
+                {/* VIP 展示：名片页公开展示会员标识 */}
+                {vipLevel > 0 ? <Text className="card-hero__vip">VIP</Text> : null}
                 {heroPhone ? <Text className="card-hero__phone">{heroPhone}</Text> : null}
               </View>
               <Text className="card-hero__sub">

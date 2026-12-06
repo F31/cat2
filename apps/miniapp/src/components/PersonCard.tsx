@@ -36,10 +36,11 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
             <Text className="person-card__company">{company || (isOrg ? card.owner_sub : '')}</Text>
             {jobTitle ? <Text className="person-card__job">{jobTitle}</Text> : null}
           </View>
-          {card.owner_association || (isOrg && level > 0) ? (
+          {card.owner_association || level > 0 ? (
             <View className="person-card__meta-row">
               {card.owner_association ? <Text className="person-card__assoc">{card.owner_association}</Text> : null}
-              {isOrg && level > 0 ? <Text className="person-card__member">会员企业</Text> : null}
+              {/* VIP 展示：广场卡片对会员统一展示标识（个人 VIP / 会员企业） */}
+              {level > 0 ? <Text className="person-card__member">{isOrg ? '会员企业' : 'VIP'}</Text> : null}
             </View>
           ) : null}
           <Text className="person-card__region">{card.region ? regionName || card.region : '—'}</Text>

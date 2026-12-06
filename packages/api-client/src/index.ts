@@ -307,6 +307,8 @@ export interface DetailData {
   works?: ContentItem[]
   badges?: { code: string; label: string; level: number }[]
   member?: Member
+  /** 名片主体会员等级（VIP 展示；0/缺省=非会员） */
+  vip_level?: number
   following: boolean
   from_circle?: { id: string; name: string; status: number; joined: boolean; can_join: boolean }
   preview_only?: boolean
