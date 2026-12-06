@@ -23,12 +23,14 @@ const CERT_LABELS: Record<number, string> = {
   3: '个人组织认证',
   4: '企业认证',
   5: '机构认证',
+  6: '组织关系认证',
 }
 const CERT_HINT: Record<number, string> = {
   2: '上传专业资质/证书图片（≤3），并填写个人身份信息，平台审核 1-3 个工作日',
   3: '目标组织须已入驻猫平方并通过企业/机构认证；上传任职证明（≤3），由该组织管理员审核',
   4: '填写企业信息并上传营业执照、法人身份证（≤3），平台审核',
   5: '填写机构信息并上传证件/批文、负责人身份证明、授权书（≤3），平台审核',
+  6: '主体组织须由你管理，关联组织须为入驻用户；上传关系证明（≤3），由关联组织管理员确认。有效期可留空（长期）',
 }
 
 // 各认证类型保留的原有字段（提交时写入 cert.extra，后台审核可见）。
@@ -54,6 +56,12 @@ const EXTRA_FIELDS: Record<number, Array<{ key: string; label: string; required?
     { key: 'reg_no', label: '登记证号 / 批文号', required: true, placeholder: '登记证书或批准文件编号' },
     { key: 'legal_person', label: '负责人', required: true, placeholder: '机构负责人姓名' },
     { key: 'contact', label: '联系人', placeholder: '选填，姓名 / 电话' },
+  ],
+  // 组织↔组织关系认证：主体组织（你担任管理员）+ 关联组织（审核方，从下方"目标组织"选）
+  6: [
+    { key: 'anchor_org_id', label: '主体组织账号 ID', required: true, placeholder: '你担任管理员的组织账号 ID' },
+    { key: 'relation_label', label: '关系名称', required: true, placeholder: '如：××协会 理事单位' },
+    { key: 'valid_until', label: '有效期（选填）', placeholder: 'YYYY-MM-DD，留空为长期' },
   ],
 }
 const STATUS_TEXT: Record<number, string> = { 0: '待审核', 1: '已通过', 2: '已驳回', 3: '已撤销' }
@@ -220,6 +228,14 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
       Taro.showToast({ title: '目标组织数据异常，请重新选择', icon: 'none' })
       return
     }
+    if (kind === 6 && (!normalizeOrgID(targetOrg) || !isOrgID(targetOrg))) {
+      Taro.showToast({ title: '请选择关联组织（审核方）', icon: 'none' })
+      return
+    }
+    if (kind === 6 && String(details.anchor_org_id ?? '').trim() === String(normalizeOrgID(targetOrg))) {
+      Taro.showToast({ title: '主体组织与关联组织不能相同', icon: 'none' })
+      return
+    }
     const missing = (EXTRA_FIELDS[kind] ?? []).find((f) => f.required && !(details[f.key] ?? '').trim())
     if (missing) {
       Taro.showToast({ title: `请填写${missing.label}`, icon: 'none' })
@@ -232,7 +248,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
         cert_type: kind,
         agreed: true,
         material_file_ids: materials,
-        target_org_id: kind === 3 ? normalizeOrgID(targetOrg) : undefined,
+        target_org_id: kind === 3 || kind === 6 ? normalizeOrgID(targetOrg) : undefined,
         extra: { ...details, ...((kind === 2 || kind === 3) && name ? { real_name: name } : {}), ...(extra ? { note: extra } : {}) },
       })
       Taro.showToast({ title: '已提交，等待审核', icon: 'success' })
@@ -566,11 +582,11 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
             {kind === 2 || kind === 3 ? (
               <FormField label="姓名" value={name} readOnly onChange={() => undefined} />
             ) : null}
-            {kind === 3 ? (
+            {kind === 3 || kind === 6 ? (
               <>
                 <EntityPicker
                   kind="org"
-                  label="目标组织"
+                  label={kind === 6 ? '关联组织（审核方）' : '目标组织'}
                   required
                   value={targetOrg}
                   valueName={targetOrgName}
@@ -580,7 +596,9 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
                   }}
                 />
                 <Text className="form-field__hint">
-                  按组织名称搜索并选择；目标组织须已入驻平台并通过企业/机构认证。
+                  {kind === 6
+                    ? '按组织名称搜索并选择；关联组织须为入驻用户，由它的管理员确认这条关系。'
+                    : '按组织名称搜索并选择；目标组织须已入驻平台并通过企业/机构认证。'}
                 </Text>
               </>
             ) : null}
