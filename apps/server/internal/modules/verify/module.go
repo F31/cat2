@@ -444,6 +444,22 @@ func (p capProvider) Has(ctx context.Context, userID int64, capability string) (
 	switch capability {
 	case "realname":
 		return p.m.svc.IsRealname(ctx, userID)
+	case "realname.org":
+		// 组织实名 = 该组织存在"在任且已实名"的管理员（设计口径：组织实名由管理员身份证完成）
+		admins, err := p.m.svc.OrgAdminsOf(ctx, userID)
+		if err != nil {
+			return false, err
+		}
+		for _, a := range admins {
+			active, err := p.m.IsOrgAdmin(ctx, userID, a.UserID)
+			if err != nil || !active {
+				continue
+			}
+			if ok, err := p.m.svc.IsRealname(ctx, a.UserID); err == nil && ok {
+				return true, nil
+			}
+		}
+		return false, nil
 	case "verified":
 		// 企业/机构认证通过的账号（徽标打在 org 主体；一期 org 主体 id 即申请人 userID，故两主体都查）
 		for _, ref := range []entityref.Ref{

@@ -1411,9 +1411,12 @@ func (s *Service) ensurePublishEligible(ctx context.Context, userID int64) error
 		return err
 	}
 	if !okReal {
-		// 企业/机构认证账号（无个人实名）同样允许发布：认证主体视为已核验
+		// 企业/机构认证账号：设计要求"组织实名 = 管理员实名"，
+		// 因此除认证主体外，还要求该组织存在已实名的管理员。
 		if okVerified, verr := s.hasCap(ctx, userID, "verified"); verr == nil && okVerified {
-			okReal = true
+			if okOrg, e := s.hasCap(ctx, userID, "realname.org"); e == nil && okOrg {
+				okReal = true
+			}
 		}
 	}
 	if !okReal {
