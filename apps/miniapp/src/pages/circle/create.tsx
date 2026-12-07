@@ -126,7 +126,9 @@ export default function CircleCreate() {
         </View>
       ) : null}
       <Text className="form-field__hint">
-        {vip ? 'VIP 会员可创建常设圈、90/180 天临时圈，并拥有更多建圈额度。' : '普通用户仅支持 30 天内临时圈；开通 VIP 可创建常设圈和更长周期圈子。'}
+        {vip
+          ? '会员可创建常设圈、90/180 天临时圈；建圈额度按等级提升（VIP 3/日·5 个，SVIP 5/日·10 个，企业版 10/日·20 个）。'
+          : '普通用户仅支持 30 天内临时圈（1/日、最多 3 个）；开通 VIP 可创建常设圈和更长周期圈子。'}
       </Text>
       <FormField label="圈名" required value={name} onChange={setName} />
       <FormField label="简介" value={intro} onChange={setIntro} />
