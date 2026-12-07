@@ -187,6 +187,12 @@ func (s *Service) UnreadTotal(ctx context.Context, userID int64) (int, error) {
 
 // Sessions 我的会话列表。
 func (s *Service) Sessions(ctx context.Context, userID int64) ([]contract.Session, error) {
+	// 未入驻用户：消息列表留空，只保留系统通知（设计图：注册用户"消息：空"）
+	if s.policy != nil {
+		if ok, err := s.policy.Has(ctx, s.policy.NewActor(userID, 1), "profile.onboarded"); err == nil && !ok {
+			return []contract.Session{}, nil
+		}
+	}
 	rows, err := s.repo.ListSessions(ctx, userID)
 	if err != nil {
 		return nil, err
