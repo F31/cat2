@@ -62,6 +62,25 @@ func (s *Store) SubmitOnboarding(ctx context.Context, o Onboarding) error {
 	})
 }
 
+// SubmitApprovedOnboarding 已通过企业/机构认证的组织：直接视为入驻（不再重复交执照）。
+func (s *Store) SubmitApprovedOnboarding(ctx context.Context, o Onboarding) error {
+	lic, _ := json.Marshal(o.LicenseFileIDs)
+	var avatar any
+	if o.AvatarFileID > 0 {
+		avatar = o.AvatarFileID
+	}
+	return s.pool.InTx(ctx, func(tx db.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM prf_onboarding WHERE user_id=$1 AND status=0`, o.UserID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			INSERT INTO prf_onboarding (id, user_id, identity_type, name, avatar_file_id, org_name, license_file_ids, status, reviewed_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,1,now())`,
+			o.ID, o.UserID, o.IdentityType, o.Name, avatar, o.OrgName, lic)
+		return err
+	})
+}
+
 // LatestOnboarding 该用户最近一次入驻申请（无则 ErrNotFound）。
 func (s *Store) LatestOnboarding(ctx context.Context, userID int64) (Onboarding, error) {
 	o, err := scanOnboarding(s.pool.QueryRow(ctx, `

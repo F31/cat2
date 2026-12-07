@@ -46,6 +46,8 @@ type Repo interface {
 	RevokeShareTokens(ctx context.Context, userID int64) (int64, error)
 	// 入驻审核。
 	SubmitOnboarding(ctx context.Context, o infra.Onboarding) error
+	// SubmitApprovedOnboarding 已认证组织直接入驻（状态=1）
+	SubmitApprovedOnboarding(ctx context.Context, o infra.Onboarding) error
 	LatestOnboarding(ctx context.Context, userID int64) (infra.Onboarding, error)
 	IsOnboarded(ctx context.Context, userID int64) (bool, error)
 	ListOnboardings(ctx context.Context, status int16, limit int) ([]infra.Onboarding, error)

@@ -21,6 +21,8 @@ export default function OnboardingPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  // 企业/机构认证通过的组织：入驻免执照（复用认证结果）
+  const [orgCertified, setOrgCertified] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -28,6 +30,11 @@ export default function OnboardingPage() {
       await ensureLogin()
       const res = await api.myOnboarding()
       setCurrent(res && res.id ? res : null)
+      // 已通过企业/机构认证的组织：入驻直接通过，不再重复上传执照
+      const certs = await api.myCerts().catch(() => ({ items: [] }))
+      setOrgCertified(
+        (certs.items ?? []).some((c) => (c.cert_type === 4 || c.cert_type === 5) && c.status === 1),
+      )
       setError(false)
     } catch {
       setError(true)
@@ -60,7 +67,7 @@ export default function OnboardingPage() {
         Taro.showToast({ title: '请填写企业/机构全称', icon: 'none' })
         return
       }
-      if (licenses.length === 0) {
+      if (!orgCertified && licenses.length === 0) {
         Taro.showToast({ title: '请上传营业执照或相关资质', icon: 'none' })
         return
       }
@@ -140,14 +147,20 @@ export default function OnboardingPage() {
 
         {identityType === 2 ? (
           <>
-            <FormField label="企业 / 机构全称" required value={orgName} onChange={setOrgName} placeholder="与营业执照一致" />
-            <Uploader
-              label="营业执照 / 资质文件（必传）"
-              required
-              max={3}
-              value={licenses}
-              onChange={setLicenses}
-            />
+            <FormField label="企业 / 机构全称" required={!orgCertified} value={orgName} onChange={setOrgName} placeholder="与营业执照一致" />
+            {orgCertified ? (
+              <Text className="form-field__hint">
+                已通过企业/机构认证：入驻将直接通过，无需重复上传营业执照。
+              </Text>
+            ) : (
+              <Uploader
+                label="营业执照 / 资质文件（必传）"
+                required
+                max={3}
+                value={licenses}
+                onChange={setLicenses}
+              />
+            )}
           </>
         ) : null}
 

@@ -551,9 +551,18 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
         {/* 2. 其他认证类型 */}
         {focusedKind === 0 ? (
           <>
+        {/* 入驻核验 = 身份阶梯第一级（门槛类）；下面才是认证（标识类） */}
+        <View className="detail-block" onClick={() => void Taro.navigateTo({ url: '/pages/onboarding/index' })}>
+          <Text className="detail-block__title">入驻核验 ›</Text>
+          <Text className="detail-block__body">
+            门槛类：确认"你以什么身份使用平台"（个人核姓名与头像，组织核营业执照）。通过后才能关注/收藏、加入圈子、查看完整名片。
+          </Text>
+        </View>
         <View className="detail-block">
-          <Text className="detail-block__title">更多认证</Text>
-          <Text className="detail-block__body">个人 / 个人企业身份 / 企业 / 机构，材料每类最多 3 项。</Text>
+          <Text className="detail-block__title">更多认证（标识类）</Text>
+          <Text className="detail-block__body">
+            个人资质 / 个人组织身份 / 企业 / 机构 / 组织关系；材料每类最多 3 项，通过后只增加名片与广场上的认证标识。
+          </Text>
         </View>
         {certs
           .filter((c) => c.cert_type !== 1)
@@ -564,7 +573,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
             </View>
           ))}
         <View className="tabs">
-          {[2, 3, 4, 5].map((k) => (
+          {[2, 3, 4, 5, 6].map((k) => (
             <Text
               key={k}
               className={kind === k ? 'tabs__item tabs__item--active' : 'tabs__item'}

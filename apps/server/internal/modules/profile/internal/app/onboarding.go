@@ -26,7 +26,14 @@ func (s *Service) SubmitOnboarding(ctx context.Context, userID int64, in prfcont
 	}
 	orgName := strings.TrimSpace(in.OrgName)
 	lic := in.LicenseFileIDs
-	if in.IdentityType == 2 {
+	// 组织入驻复用企业/机构认证结果：已认证主体直接视为入驻，不再重复上传执照。
+	certified := false
+	if in.IdentityType == 2 && s.orgCertified != nil {
+		if ok, err := s.orgCertified.IsOrgCertified(ctx, userID); err == nil && ok {
+			certified = true
+		}
+	}
+	if in.IdentityType == 2 && !certified {
 		if orgName == "" || len(lic) == 0 {
 			return prfcontract.Onboarding{}, domain.ErrInvalidInput
 		}
@@ -34,11 +41,19 @@ func (s *Service) SubmitOnboarding(ctx context.Context, userID int64, in prfcont
 			lic = lic[:3]
 		}
 	}
+	if certified && orgName == "" {
+		orgName = name
+	}
 	rec := infra.Onboarding{
 		ID: int64(ids.New()), UserID: userID, IdentityType: in.IdentityType,
 		Name: name, AvatarFileID: in.AvatarFileID, OrgName: orgName, LicenseFileIDs: lic,
 	}
-	if err := s.repo.SubmitOnboarding(ctx, rec); err != nil {
+	if certified {
+		if err := s.repo.SubmitApprovedOnboarding(ctx, rec); err != nil {
+			return prfcontract.Onboarding{}, err
+		}
+		rec.Status = 1
+	} else if err := s.repo.SubmitOnboarding(ctx, rec); err != nil {
 		return prfcontract.Onboarding{}, err
 	}
 	rec.CreatedAt = time.Now().UTC()
