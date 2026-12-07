@@ -112,6 +112,9 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
   const [idFiles, setIdFiles] = useState<string[]>([])
   const [agreed, setAgreed] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  // 入驻状态（门槛类，展示在认证卡片顶部）
+  const [onboardingText, setOnboardingText] = useState('去核验')
+  const [onboardingTone, setOnboardingTone] = useState('')
 
   // 其他认证表单（当前选中类型）
   const [kind, setKind] = useState<number>(initialKind > 1 ? initialKind : 0)
@@ -140,6 +143,24 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
       await ensureLogin()
       const res = await api.myCerts()
       setCerts(res.items ?? [])
+      // 入驻状态：0 待审 / 1 已入驻 / 2 已驳回 / 无记录=去核验
+      try {
+        const ob = await api.myOnboarding()
+        if (ob && ob.id) {
+          if (ob.status === 1) {
+            setOnboardingText('已入驻')
+            setOnboardingTone('ok')
+          } else if (ob.status === 0) {
+            setOnboardingText('审核中')
+            setOnboardingTone('pending')
+          } else {
+            setOnboardingText('未通过')
+            setOnboardingTone('bad')
+          }
+        }
+      } catch {
+        /* 忽略：不影响认证列表 */
+      }
       try {
         const [meRes, cardRes] = await Promise.all([api.me(), api.getMyCard()])
         setRealnameStatus(meRes.realname_status ?? 0)
@@ -409,13 +430,27 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
       { type: 3, title: '个人组织认证', desc: '认证你在该组织的职务身份，需所认证组织审核（5.7.3）', icon: '企', path: '/pages/verify/person-enterprise' },
       { type: 5, title: '机构认证', desc: '商协会 / 校友会 / 高校科研 / 服务机构（5.7）', icon: '机', path: '/pages/verify/institution' },
       { type: 4, title: '企业认证', desc: '营业执照与统一社会信用代码核验（5.7）', icon: '企', path: '/pages/verify/enterprise' },
+      { type: 6, title: '组织关系认证', desc: '理事单位 / 授权合作方 / 二级分会，需对方组织确认（5.7）', icon: '关', path: '' },
     ]
     return (
       <View className={`verify-page ${fontClass()}`}>
         <StateView loading={loading} error={error} onRetry={() => void load()}>
+          <Text className="verify-section">身份入驻（门槛）</Text>
+          <View className="verify-card" onClick={() => Taro.navigateTo({ url: '/pages/onboarding/index' })}>
+            <View className="verify-card__icon">驻</View>
+            <View className="verify-card__body">
+              <View className="verify-card__head">
+                <Text className="verify-card__title">入驻核验</Text>
+                <Text className={`verify-card__status verify-card__status--${onboardingTone}`}>{onboardingText}</Text>
+              </View>
+              <Text className="verify-card__desc">确认身份真实性：个人核姓名头像，组织核营业执照；通过后可关注/收藏、看完整名片</Text>
+            </View>
+            <Text className="verify-card__arrow">›</Text>
+          </View>
+
           <Text className="verify-section">个人认证</Text>
           {rows.slice(0, 3).map((r) => (
-            <View key={r.type} className="verify-card" onClick={() => openCert(r.path, r.type)}>
+            <View key={r.type} className="verify-card" onClick={() => (r.path ? openCert(r.path, r.type) : setKind(r.type))}>
               <View className="verify-card__icon">{r.icon}</View>
               <View className="verify-card__body">
                 <View className="verify-card__head">
@@ -430,7 +465,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
 
           <Text className="verify-section">组织认证</Text>
           {rows.slice(3).map((r) => (
-            <View key={r.type} className="verify-card" onClick={() => openCert(r.path, r.type)}>
+            <View key={r.type} className="verify-card" onClick={() => (r.path ? openCert(r.path, r.type) : setKind(r.type))}>
               <View className="verify-card__icon">{r.icon}</View>
               <View className="verify-card__body">
                 <View className="verify-card__head">
