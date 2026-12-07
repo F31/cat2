@@ -469,6 +469,11 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
         {focusedKind === 0 ? (
           <View className="detail-block">
             <Text className="detail-block__title">认证中心</Text>
+            {/* 入驻核验放在最前：它是门槛类，且不应被下方实名表单挤出首屏 */}
+            <View className="menu__row" style={{ padding: '10px 0' }} onClick={() => Taro.navigateTo({ url: '/pages/onboarding/index' })}>
+              <Text>入驻核验</Text>
+              <Text className="row-tag">身份真实性</Text>
+            </View>
             <View className="menu__row" style={{ padding: '10px 0' }} onClick={() => Taro.navigateTo({ url: '/pages/verify/person' })}>
               <Text>实名认证</Text>
               <Text className="row-tag">{passed ? '已通过' : realnamePending ? '审核中' : '去认证'}</Text>
