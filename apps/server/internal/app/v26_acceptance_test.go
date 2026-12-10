@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"catcube/pkg/ids"
 )
@@ -175,6 +176,88 @@ func TestV26Acceptance(t *testing.T) {
 		status, env := h.do(http.MethodPost, "/api/mp/v1/circles", tokB, map[string]any{"name": "小猫圈二", "type": 1})
 		if status != http.StatusTooManyRequests || env.Code != 140005 {
 			t.Fatalf("第二个小猫圈应 140005: %d %+v", status, env)
+		}
+	})
+
+	t.Run("A9_会员到期后立方只读", func(t *testing.T) {
+		uC, tokC := loginUser(t, h)
+		seedRealname(uA)
+		onboardAndApprove(uC, tokC)
+		seedRealname(uC)
+		// 直接落会员（VIP），避免依赖支付回调
+		if _, err := h.app.Pool.Exec(ctx, `
+			INSERT INTO mbr_member (user_id, level, status, expires_at)
+			VALUES ($1,1,1, now() + interval '1 year')
+			ON CONFLICT (user_id) DO UPDATE SET level=1, status=1, expires_at=now() + interval '1 year'`, uC); err != nil {
+			t.Fatalf("写入会员失败: %v", err)
+		}
+
+		status, env := h.do(http.MethodPost, "/api/mp/v1/cubes", tokC, map[string]any{
+			"name": "到期只读测试方", "honey_user_id": fmt.Sprintf("%d", uA),
+			"region_code": "310000", "industry_codes": []string{"A01"},
+		})
+		if status != http.StatusOK || env.Code != 0 {
+			t.Fatalf("建立方失败: %d %+v", status, env)
+		}
+		var cube struct {
+			ID int64 `json:"id,string"`
+		}
+		_ = json.Unmarshal(env.Data, &cube)
+		if cube.ID == 0 {
+			t.Fatalf("未返回立方 id: %+v", env)
+		}
+		// 会员有效期内可建项目
+		if status, env := h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/cubes/%d/projects", cube.ID), tokC,
+			map[string]any{"type": 1, "name": "有效期项目"}); status != http.StatusOK || env.Code != 0 {
+			t.Fatalf("有效期内建项目失败: %d %+v", status, env)
+		}
+		// 会员到期
+		if _, err := h.app.Pool.Exec(ctx, `UPDATE mbr_member SET expires_at = now() - interval '1 day' WHERE user_id=$1`, uC); err != nil {
+			t.Fatalf("过期会员失败: %v", err)
+		}
+		status, env = h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/cubes/%d/projects", cube.ID), tokC,
+			map[string]any{"type": 1, "name": "到期后项目"})
+		if status != http.StatusForbidden {
+			t.Fatalf("到期后写入应 403: %d %+v", status, env)
+		}
+	})
+
+	t.Run("A10_报名取消释放名额", func(t *testing.T) {
+		start := time.Now().Add(48 * time.Hour).Format(time.RFC3339)
+		end := time.Now().Add(50 * time.Hour).Format(time.RFC3339)
+		status, env := h.do(http.MethodPost, "/api/mp/v1/contents", tokB, map[string]any{
+			"kind": "meeting", "title": "V2.6 名额测试会",
+			"fields": map[string]any{
+				"theme": "名额测试", "host": "测试主办", "start_at": start, "end_at": end,
+				"location": "线上", "signup_method": "站内报名", "participant_limit": 1,
+			},
+		})
+		if status != http.StatusOK || env.Code != 0 {
+			t.Fatalf("发布会议失败: %d %+v", status, env)
+		}
+		var item struct {
+			ID int64 `json:"id,string"`
+		}
+		_ = json.Unmarshal(env.Data, &item)
+		if item.ID == 0 {
+			t.Fatalf("无会议 id: %+v", env)
+		}
+		url := fmt.Sprintf("/api/mp/v1/contents/%d/signup", item.ID)
+		if status, env := h.do(http.MethodPost, url, tokB, nil); status != http.StatusOK || env.Code != 0 {
+			t.Fatalf("报名失败: %d %+v", status, env)
+		}
+		// 名额已满
+		uD, tokD := loginUser(t, h)
+		_ = uD
+		if status, env := h.do(http.MethodPost, url, tokD, nil); status == http.StatusOK && env.Code == 0 {
+			t.Fatalf("满员后仍可报名: %+v", env)
+		}
+		// 取消释放
+		if status, env := h.do(http.MethodDelete, url, tokB, nil); status != http.StatusOK || env.Code != 0 {
+			t.Fatalf("取消报名失败: %d %+v", status, env)
+		}
+		if status, env := h.do(http.MethodPost, url, tokD, nil); status != http.StatusOK || env.Code != 0 {
+			t.Fatalf("释放名额后报名失败: %d %+v", status, env)
 		}
 	})
 }
