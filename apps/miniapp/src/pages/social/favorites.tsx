@@ -1,7 +1,7 @@
 import { fontClass } from '../../services/font'
 import { useCallback, useEffect, useState } from 'react'
 import Taro from '@tarojs/taro'
-import { View, Text } from '@tarojs/components'
+import { View, Text, Button } from '@tarojs/components'
 import type { FavoriteItem } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
@@ -56,7 +56,15 @@ export default function Favorites() {
       Taro.showToast({ title: '操作失败', icon: 'none' })
     }
   }
-
+  const cleanInvalid = async () => {
+    try {
+      const res = await api.cleanInvalidFavorites()
+      Taro.showToast({ title: `已清理 ${res.removed} 条失效收藏`, icon: 'success' })
+      void load(kind)
+    } catch {
+      Taro.showToast({ title: '清理失败', icon: 'none' })
+    }
+  }
   return (
     <View className={`page ${fontClass()}`}>
       <View className="tabs">
@@ -69,6 +77,12 @@ export default function Favorites() {
             {t.label}
           </Text>
         ))}
+      </View>
+
+      <View className="detail-actions">
+        <Button className="btn-secondary" size="mini" onClick={() => void cleanInvalid()}>
+          清理失效收藏
+        </Button>
       </View>
 
       <StateView

@@ -1099,6 +1099,9 @@ export function createClient(opts: ClientOptions) {
     unfavorite(ref: string) {
       return call<{ favorited: boolean }>('DELETE', `/favorites/${encodeURIComponent(ref)}`)
     },
+    cleanInvalidFavorites() {
+      return call<{ removed: number }>('POST', '/favorites/clean-invalid')
+    },
     favorites(type = '') {
       return call<{ items: FavoriteItem[] }>('GET', `/favorites${qs({ type })}`)
     },

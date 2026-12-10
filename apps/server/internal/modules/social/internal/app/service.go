@@ -238,6 +238,28 @@ func (s *Service) Favorite(ctx context.Context, userID int64, target string) err
 	})
 }
 
+// CleanInvalidFavorites 清理已失效（目标删除/下架）的收藏，返回清理数量。
+func (s *Service) CleanInvalidFavorites(ctx context.Context, userID int64) (int, error) {
+	rows, err := s.repo.Favorites(ctx, userID, "")
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, f := range rows {
+		if title, _ := s.backfill(ctx, f.Ref); title != "" {
+			continue
+		}
+		ok, err := s.repo.DeleteFavorite(ctx, userID, f.Ref)
+		if err != nil {
+			return n, err
+		}
+		if ok {
+			n++
+		}
+	}
+	return n, nil
+}
+
 // Unfavorite 取消收藏。
 func (s *Service) Unfavorite(ctx context.Context, userID int64, target string) error {
 	ref, err := domain.ParseRef(target)

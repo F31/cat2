@@ -53,6 +53,7 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/favorites", Handler: m.auth(m.handleFavorite)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/favorites", Handler: m.auth(m.handleFavorites)},
 		module.Route{Method: http.MethodDelete, Path: "/api/mp/v1/favorites/{ref}", Handler: m.auth(m.handleUnfavorite)},
+		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/favorites/clean-invalid", Handler: m.auth(m.handleCleanInvalidFavorites)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/follow-unread", Handler: m.auth(m.handleUnread)},
 	)
 	// 关注=订阅：订阅内容发布（topic 按契约，social R1 不 import content R2）
@@ -185,6 +186,15 @@ func (m *Module) handleFavorites(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	writeData(w, map[string]any{"items": items})
+}
+
+func (m *Module) handleCleanInvalidFavorites(w http.ResponseWriter, req *http.Request) {
+	n, err := m.svc.CleanInvalidFavorites(req.Context(), userIDFrom(req.Context()))
+	if err != nil {
+		writeSocialErr(w, err)
+		return
+	}
+	writeData(w, map[string]any{"removed": n})
 }
 
 func (m *Module) handleUnread(w http.ResponseWriter, req *http.Request) {
