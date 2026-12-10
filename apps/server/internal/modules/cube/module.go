@@ -155,8 +155,7 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/cubes/{id}/link-requests/{reqID}/decide", Handler: m.auth(m.handleDecideLink)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/cubes/{id}/projects/{pid}/publish", Handler: m.auth(m.handlePublishToPlatform)},
 		// 订阅与分摊（§3）
-		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cubes/plans", Handler: m.handlePlans},
-		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/cubes/{id}/plan", Handler: m.auth(m.handleChangePlan)},
+
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/cubes/{id}/apportion", Handler: m.auth(m.handleInitiateApportion)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/cubes/{id}/apportion/pledge", Handler: m.auth(m.handlePledgeApportion)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/cubes/{id}/apportion/exit", Handler: m.auth(m.handleExitApportion)},
@@ -199,7 +198,7 @@ func (m *Module) Register(r *module.Registry) error {
 		audit.Point{Action: "cube:plan:change", Path: "/api/mp/v1/cubes/{id}/plan", Required: true, LogFailed: false, Module: "cube"},
 	)
 	r.CapProviders = append(r.CapProviders, capProvider{m})
-	r.Jobs = append(r.Jobs, module.JobDef{Name: "cube.plan_expire", Interval: 30 * time.Minute, Run: m.svc.ExpireDue})
+	// V2.6：立方不再单独订阅，无到期回落任务
 	if m.deps.Entities != nil {
 		m.deps.Entities.Register("cube", m)
 	}

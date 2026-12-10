@@ -90,7 +90,7 @@ export default function CubeCreate() {
       if (code === 130007) {
         const r = await Taro.showModal({
           title: '猫立方数量已达上限',
-          content: '当前档位可创建的猫立方数量已达上限。可回到已有猫立方升级档位后继续创建。',
+          content: '当前会员等级可创建的猫立方数量已达上限（免费 1 个 / VIP 5 个 / SVIP 10 个）。',
           confirmText: '去看看',
           cancelText: '知道了',
         })

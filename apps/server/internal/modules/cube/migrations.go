@@ -28,6 +28,11 @@ CREATE TABLE IF NOT EXISTS cub_cube (
 CREATE INDEX IF NOT EXISTS idx_cub_cube_leader ON cub_cube(leader_id);
 CREATE INDEX IF NOT EXISTS idx_cub_cube_plan_expire ON cub_cube(plan_level, plan_expire_at);
 
+-- V2.6：取消猫立方订阅（数据重置）。小猫=1，大猫=2（SVIP 同属大猫，人数上限更高由会员等级决定）
+UPDATE cub_cube SET plan_level = CASE WHEN plan_level >= 2 THEN 2 ELSE 1 END;
+UPDATE cub_cube SET plan_expire_at = NULL;
+DELETE FROM cub_plan;
+
 CREATE TABLE IF NOT EXISTS cub_member (
 	id bigint PRIMARY KEY,
 	cube_id bigint NOT NULL,

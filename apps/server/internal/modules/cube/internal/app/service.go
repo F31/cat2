@@ -168,7 +168,7 @@ func (s *Service) Create(ctx context.Context, userID int64, in contract.CreateIn
 		ID: cubeID, Name: in.Name, OrgID: in.OrgID, LeaderID: userID, HoneyID: in.HoneyUserID,
 		RegionCode: in.RegionCode, Industry: in.IndustryCodes, ChainStage: in.ChainStage,
 		Direction: in.Direction, Resources: in.Resources, Strength: in.Strength, Cooperation: in.Cooperation,
-		PlanLevel: domain.DefaultTiers[0].Level,
+		PlanLevel: tier.Level,
 	}
 	err := s.pool.InTx(ctx, func(tx db.Tx) error {
 		if err := s.repo.CreateCube(ctx, tx, c); err != nil {

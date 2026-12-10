@@ -180,7 +180,7 @@ export default function CubeTab() {
                       <View className="cube-card__body">
                         <Text className="cube-card__name">{c.name}</Text>
                         <Text className="cube-card__meta">
-                          {c.member_count} 人 · {PLAN[c.plan_level] ?? '基础档'}
+                          {c.member_count} 人 · {PLAN[c.plan_level] ?? '小猫立方'}
                           {c.my_role === 1 ? ' · 猫王' : c.my_role === 2 ? ' · 猫蜜' : ''}
                         </Text>
                       </View>

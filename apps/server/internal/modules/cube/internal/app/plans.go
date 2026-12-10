@@ -73,10 +73,10 @@ func (s *Service) Plans(ctx context.Context) []contract.Plan {
 func (s *Service) memberTier(ctx context.Context, userID int64) domain.PlanTier {
 	if s.policy != nil {
 		actor := s.policy.NewActor(userID, 1)
-		if ok, _ := s.policy.Has(ctx, actor, "member.enterprise"); ok {
+		if ok, _ := s.policy.Has(ctx, actor, "member.svip"); ok {
 			return s.planTier(ctx, 3)
 		}
-		if ok, _ := s.policy.Has(ctx, actor, "member.svip"); ok {
+		if ok, _ := s.policy.Has(ctx, actor, "member.active"); ok {
 			return s.planTier(ctx, 2)
 		}
 	}

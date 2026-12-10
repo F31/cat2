@@ -155,9 +155,10 @@ type PlanTier struct {
 
 // DefaultTiers 三档默认（基础 1 创建/1 加入/≤10；进阶 3/3/≤50；高阶不限）。
 var DefaultTiers = []PlanTier{
-	{Level: 1, Name: "基础", CreateLimit: 1, JoinLimit: 1, CubeLimit: 1, MemberLimit: 10, PriceFen: 0},
-	{Level: 2, Name: "进阶", CreateLimit: 3, JoinLimit: 3, CubeLimit: 3, MemberLimit: 50, PriceFen: 99900},
-	{Level: 3, Name: "高阶", CreateLimit: 0, JoinLimit: 0, CubeLimit: 0, MemberLimit: 0, PriceFen: 299900},
+	// V2.6：不再单独订阅，额度随会员等级。1=小猫立方（免费）/ 2=大猫（VIP）/ 3=大猫（SVIP）
+	{Level: 1, Name: "小猫立方", CreateLimit: 1, JoinLimit: 1, CubeLimit: 1, MemberLimit: 10, PriceFen: 0},
+	{Level: 2, Name: "大猫立方", CreateLimit: 5, JoinLimit: 5, CubeLimit: 5, MemberLimit: 50, PriceFen: 0},
+	{Level: 3, Name: "大猫立方", CreateLimit: 10, JoinLimit: 10, CubeLimit: 10, MemberLimit: 200, PriceFen: 0},
 }
 
 // Tier 取档位定义（不存在返回基础档）。

@@ -176,7 +176,7 @@ export default function CubeDetail() {
             <Text className="cube-hero__name">{cube.name}</Text>
             <Text className="cube-hero__meta">
               {cube.member_count} 人 · {regionName || cube.region_code || '未设区域'} ·{' '}
-              {cube.plan_level === 1 ? '基础档' : cube.plan_level === 2 ? '进阶档' : '高阶档'} · {ROLE[my] ?? '访客'}
+              {cube.plan_level === 1 ? '小猫立方' : '大猫立方'} · {ROLE[my] ?? '访客'}
             </Text>
             <Text className="cube-hero__intro">{cube.direction || cube.intro || '多方协作、项目承接与任务跟进'}</Text>
           </View>
@@ -251,13 +251,13 @@ export default function CubeDetail() {
       </View>
 
       <View className="detail-actions">
-        <Button className="btn-secondary" onClick={() => void invite()}>
+        <Button className="btn-primary" onClick={() => void invite()}>
           邀请成员
         </Button>
-        <Button className="btn-primary" onClick={() => Taro.navigateTo({ url: `/pages/cube/plan?id=${id}` })}>
-          订阅 / 分摊
-        </Button>
       </View>
+      <Text className="form-field__hint">
+        V2.6 起猫立方不再单独订阅：额度与人数随会员等级（免费小猫 1 个 / VIP 大猫 5 个 / SVIP 10 个）。
+      </Text>
       {my === 1 ? (
         <Button className="btn-danger" onClick={() => setConfirmDissolve(true)}>
           解散猫立方
