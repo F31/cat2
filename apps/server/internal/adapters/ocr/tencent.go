@@ -87,13 +87,17 @@ type idCardResponse struct {
 
 // Recognize 实现 ports.OCR；仅支持身份证正面（CardSide=FRONT）。
 func (t *Tencent) Recognize(ctx context.Context, req ports.OCRRequest) (ports.OCRResult, error) {
+	// V2.6：Purpose=license 支持 ImageUrl 或 Base64，需在身份证校验之前分发
+	if strings.EqualFold(strings.TrimSpace(req.Purpose), "license") {
+		if strings.TrimSpace(req.ImageBase64) == "" && strings.TrimSpace(req.ImageURL) == "" {
+			return ports.OCRResult{}, fmt.Errorf("ocr tencent: 缺少图片内容")
+		}
+		return t.recognizeLicense(ctx, req)
+	}
 	if strings.TrimSpace(req.ImageBase64) == "" {
 		return ports.OCRResult{}, fmt.Errorf("ocr tencent: 缺少图片内容")
 	}
-	// V2.6：Purpose=license 走营业执照识别；其余按身份证识别
-	if strings.EqualFold(strings.TrimSpace(req.Purpose), "license") {
-		return t.recognizeLicense(ctx, req)
-	}
+
 	side := strings.ToUpper(strings.TrimSpace(req.CardSide))
 	if side == "" {
 		side = "FRONT"

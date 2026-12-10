@@ -29,11 +29,11 @@ const (
 
 // Def 限额定义（PRD 11.5 每项数字规则 = 一条 QuotaDef）。数值来自 settings。
 type Def struct {
-	Key       string // 如 circle.post.daily
-	Window    Window
-	Scope     Scope
-	LimitKey  string // settings 键，取限额数值
-	Reason    string // 超限 Reason，驱动前端提示
+	Key      string // 如 circle.post.daily
+	Window   Window
+	Scope    Scope
+	LimitKey string // settings 键，取限额数值
+	Reason   string // 超限 Reason，驱动前端提示
 }
 
 // Counter 计数存储（sys_quota_counter）。
