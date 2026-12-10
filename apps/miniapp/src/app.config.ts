@@ -30,7 +30,7 @@ export default defineAppConfig({
     { root: 'pages/social', pages: ['favorites', 'follows'] },
     { root: 'pages/auth', pages: ['enter', 'phone', 'identity'] },
   { root: 'pages/join', pages: ['person', 'org'] },
-    { root: 'pages/verify', pages: ['index', 'person', 'qualification', 'person-enterprise', 'enterprise', 'institution', 'progress'] },
+    { root: 'pages/verify', pages: ['index', 'person', 'qualification', 'person-enterprise', 'org-relation', 'enterprise', 'institution', 'progress'] },
     // 入驻审核（个人/组织的身份真实性核验）
     { root: 'pages/onboarding', pages: ['index'] },
     { root: 'pages/cube', pages: ['create', 'detail', 'edit', 'project', 'project-detail', 'task', 'report'] },

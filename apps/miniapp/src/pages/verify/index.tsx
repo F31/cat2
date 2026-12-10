@@ -384,6 +384,12 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
     }
   }
 
+  const mergedStatus = (types: number[]) => {
+    const list = types.map((x) => statusOf(x))
+    if (list.some((s) => s.text === '已通过')) return list.find((s) => s.text === '已通过')!
+    if (list.some((s) => s.text === '审核中')) return list.find((s) => s.text === '审核中')!
+    return list[0]
+  }
   const statusOf = (type: number) => {    if (type === 1) {
       const c = certs.find((x) => x.cert_type === 1)
       if (c?.status === 1 || passed) return { text: '已通过', tone: 'ok' }
@@ -424,13 +430,17 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
   }
 
   if (focusedKind === 0) {
-    const rows: Array<{ type: number; title: string; desc: string; icon: string; path: string }> = [
+    const rows: Array<{ type: number; title: string; desc: string; icon: string; path: string; types?: number[] }> = [
       { type: 1, title: '实名认证', desc: '姓名 + 身份证号', icon: '证', path: '/pages/verify/person' },
       { type: 2, title: '个人认证', desc: '个人身份与标签（5.7）', icon: '人', path: '/pages/verify/qualification' },
-      { type: 3, title: '个人组织认证', desc: '认证你在该组织的职务身份，需所认证组织审核（5.7.3）', icon: '企', path: '/pages/verify/person-enterprise' },
-      { type: 5, title: '机构认证', desc: '商协会 / 校友会 / 高校科研 / 服务机构（5.7）', icon: '机', path: '/pages/verify/institution' },
-      { type: 4, title: '企业认证', desc: '营业执照与统一社会信用代码核验（5.7）', icon: '企', path: '/pages/verify/enterprise' },
-      { type: 6, title: '组织关系认证', desc: '理事单位 / 授权合作方 / 二级分会，需对方组织确认（5.7）', icon: '关', path: '' },
+      {
+        type: 4, types: [4, 5], title: '企业&机构认证',
+        desc: '企业营业执照 / 机构证件，详情页可切换两类（5.7）', icon: '企', path: '/pages/verify/enterprise',
+      },
+      {
+        type: 3, types: [3, 6], title: '组织关系认证',
+        desc: '你在组织中的职务 / 组织间关系，详情页可切换两类（5.7）', icon: '关', path: '/pages/verify/person-enterprise',
+      },
     ]
     return (
       <View className={`verify-page ${fontClass()}`}>
@@ -449,7 +459,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
           </View>
 
           <Text className="verify-section">个人认证</Text>
-          {rows.slice(0, 3).map((r) => (
+          {rows.slice(0, 2).map((r) => (
             <View key={r.type} className="verify-card" onClick={() => (r.path ? openCert(r.path, r.type) : setKind(r.type))}>
               <View className="verify-card__icon">{r.icon}</View>
               <View className="verify-card__body">
@@ -464,7 +474,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
           ))}
 
           <Text className="verify-section">组织认证</Text>
-          {rows.slice(3).map((r) => (
+          {rows.slice(2).map((r) => (
             <View key={r.type} className="verify-card" onClick={() => (r.path ? openCert(r.path, r.type) : setKind(r.type))}>
               <View className="verify-card__icon">{r.icon}</View>
               <View className="verify-card__body">
@@ -499,6 +509,38 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
           <View className="detail-head">
             <Text className="detail-head__title">{CERT_LABELS[focusedKind] ?? '认证'}</Text>
             <Text className="detail-head__type">{CERT_HINT[focusedKind] ?? ''}</Text>
+          </View>
+        ) : null}
+        {focusedKind === 4 || focusedKind === 5 ? (
+          <View className="tabs">
+            <Text
+              className={focusedKind === 4 ? 'tabs__item tabs__item--active' : 'tabs__item'}
+              onClick={() => { if (focusedKind !== 4) void Taro.redirectTo({ url: '/pages/verify/enterprise' }) }}
+            >
+              企业认证
+            </Text>
+            <Text
+              className={focusedKind === 5 ? 'tabs__item tabs__item--active' : 'tabs__item'}
+              onClick={() => { if (focusedKind !== 5) void Taro.redirectTo({ url: '/pages/verify/institution' }) }}
+            >
+              机构认证
+            </Text>
+          </View>
+        ) : null}
+        {focusedKind === 3 || focusedKind === 6 ? (
+          <View className="tabs">
+            <Text
+              className={focusedKind === 3 ? 'tabs__item tabs__item--active' : 'tabs__item'}
+              onClick={() => { if (focusedKind !== 3) void Taro.redirectTo({ url: '/pages/verify/person-enterprise' }) }}
+            >
+              个人组织认证
+            </Text>
+            <Text
+              className={focusedKind === 6 ? 'tabs__item tabs__item--active' : 'tabs__item'}
+              onClick={() => { if (focusedKind !== 6) void Taro.redirectTo({ url: '/pages/verify/org-relation' }) }}
+            >
+              组织关系认证
+            </Text>
           </View>
         ) : null}
         {focusedKind === 0 ? (
