@@ -24,7 +24,7 @@ export default defineAppConfig({
     { root: 'pages/content', pages: ['detail', 'publish', 'mine', 'signups'] },
     { root: 'pages/member', pages: ['open'] },
     { root: 'pages/search', pages: ['index'] },
-    { root: 'pages/card', pages: ['index', 'edit', 'mine', 'org'] },
+    { root: 'pages/card', pages: ['index', 'edit', 'mine', 'org', 'preview'] },
     { root: 'pages/msg', pages: ['chat', 'notices'] },
     { root: 'pages/social', pages: ['favorites', 'follows'] },
     { root: 'pages/auth', pages: ['enter', 'phone', 'identity'] },

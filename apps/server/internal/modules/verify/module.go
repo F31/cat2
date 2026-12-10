@@ -276,6 +276,7 @@ const (
 	codeAlreadyRealname = 100004 // 100004 已完成实名
 	codeCertUnsupported = 100005 // 100005 暂不支持的认证类型
 	codeNotFoundVerify  = 100006 // 100006 记录不存在或已处理
+	codeOnboardRequired = 100014 // 010014 需先入驻
 	codeNoPermVerify    = 100007 // 100007 无审核权限
 	codeRealnameNeeded  = 100008 // 100008 需先实名
 	codeOrgNotReady     = 100009 // 100009 组织未就绪/未认证
@@ -394,6 +395,8 @@ func writeVerifyErr(w http.ResponseWriter, err error) {
 		writeErr(w, codeRealnameNeeded, err.Error())
 	case errors.Is(err, app.ErrOrgNotReady):
 		writeErr(w, codeOrgNotReady, err.Error())
+	case errors.Is(err, app.ErrOnboardRequired):
+		writeErr(w, codeOnboardRequired, err.Error())
 	case errors.Is(err, app.ErrRelationInvalid):
 		writeErr(w, codeCertInvalid, err.Error())
 	case errors.Is(err, domain.ErrAlreadyVerified):

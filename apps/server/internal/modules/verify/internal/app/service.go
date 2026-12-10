@@ -145,6 +145,12 @@ func (s *Service) fillAffNames(ctx context.Context, list []infra.Affiliation) {
 
 // Certify 提交认证（一期仅实名）：状态机校验 → 二要素实时核验 → 落库/授标/发事件 → 回写 identity。
 func (s *Service) Certify(ctx context.Context, userID int64, in contract.CertifyInput) (contract.Cert, error) {
+	// 身份核验（入驻）是实名认证的前置环节
+	if s.policy != nil && in.CertType == contract.CertRealname {
+		if ok, err := s.policy.Has(ctx, s.policy.NewActor(userID, 1), "profile.onboarded"); err == nil && !ok {
+			return contract.Cert{}, ErrOnboardRequired
+		}
+	}
 	if s.manualReview && in.CertType == contract.CertRealname {
 		return s.certifyManual(ctx, userID, in)
 	}

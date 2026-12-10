@@ -1,6 +1,7 @@
 import { fontClass } from '../../services/font'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Taro, { useRouter, useShareAppMessage } from '@tarojs/taro'
+import { requireOnboarded } from '../../services/onboardGate'
 import { View, Text, Button } from '@tarojs/components'
 import { ApiError, type ContentKindSchema, type DetailData, type SignupState, type CircleMount } from '@catcube/api-client'
 import { api } from '../../services/request'
@@ -147,6 +148,7 @@ export default function ContentDetail() {
   const { logged: loggedIn, settling: authSettling } = useLoginState()
 
   const load = async () => {
+    if (getToken() && !(await requireOnboarded())) return
     setLoading(true)
     setError(false)
     try {

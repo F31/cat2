@@ -4,6 +4,7 @@ import Taro, { useDidShow, usePullDownRefresh, useReachBottom, useShareAppMessag
 import { View, Text } from '@tarojs/components'
 import type { HomeFeedData } from '@catcube/api-client'
 import { api } from '../../services/request'
+import { requirePublishReady } from '../../services/onboardGate'
 import ContentCard from '../../components/ContentCard'
 import ProfilePromptBar from '../../components/ProfilePromptBar'
 import StateView from '../../components/StateView'
@@ -118,7 +119,10 @@ export default function Square() {
                 void Taro.navigateTo({ url: '/pages/auth/enter' })
                 return
               }
-              void Taro.navigateTo({ url: '/pages/content/publish' })
+              void (async () => {
+                if (!(await requirePublishReady())) return
+                void Taro.navigateTo({ url: '/pages/content/publish' })
+              })()
             }}
           >
             <Text>发布</Text>

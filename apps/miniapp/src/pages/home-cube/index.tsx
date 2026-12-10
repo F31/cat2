@@ -1,6 +1,7 @@
 import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
+import { requireOnboarded } from '../../services/onboardGate'
 import { View, Text, Button, Input, Image } from '@tarojs/components'
 import type { Cube, CubeQuota } from '@catcube/api-client'
 import { api } from '../../services/request'
@@ -57,6 +58,7 @@ export default function CubeTab() {
   }
 
   const load = async () => {
+    if (getToken() && !(await requireOnboarded())) return
     setLoading(true)
     setError(false)
     try {

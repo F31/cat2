@@ -1,6 +1,7 @@
 import { fontClass } from '../../services/font'
 import { useCallback, useEffect, useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
+import { requireOnboarded } from '../../services/onboardGate'
 import { View, Text } from '@tarojs/components'
 import type { Session } from '@catcube/api-client'
 import { api } from '../../services/request'
@@ -66,6 +67,7 @@ export default function Messages() {
 
   useDidShow(() => {
     consumeAuthBack()
+    void requireOnboarded()
     if (!getToken()) return
     setRefreshKey((k) => k + 1)
     void ensureLogin()

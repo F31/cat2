@@ -235,7 +235,7 @@ export default function Mine() {
           <View className="profile-head__actions">
             <Text
               className="profile-head__card-link"
-              onClick={() => Taro.navigateTo({ url: '/pages/card/mine' })}
+              onClick={() => Taro.navigateTo({ url: '/pages/card/preview' })}
             >
               我的名片 ›
             </Text>

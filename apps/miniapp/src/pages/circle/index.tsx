@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import Taro, { useRouter } from '@tarojs/taro'
+import { requireOnboarded } from '../../services/onboardGate'
 import { View } from '@tarojs/components'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'

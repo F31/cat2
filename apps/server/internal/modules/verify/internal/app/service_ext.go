@@ -31,6 +31,8 @@ var (
 	ErrOrgIDRequired     = errors.New("verify: 缺少目标组织")
 	ErrRealnameRequired  = errors.New("verify: 请先完成实名认证")
 	ErrOrgNotReady       = errors.New("verify: 组织不存在、已停用或尚未通过认证")
+	// ErrOnboardRequired 实名认证的前置：先完成身份核验（入驻）。
+	ErrOnboardRequired = errors.New("verify: 请先完成身份核验（入驻）后再实名认证")
 	// ErrRelationInvalid 组织关系认证入参不合法（主体组织/关联组织/关系描述/有效期）。
 	ErrRelationInvalid  = errors.New("verify: 请选择主体组织与关联组织，并填写关系名称（有效期格式为 YYYY-MM-DD）")
 	ErrAffAlreadyExists = errors.New("verify: 该用户已是组织成员")
