@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -80,6 +81,10 @@ type idCardResponse struct {
 func (t *Tencent) Recognize(ctx context.Context, req ports.OCRRequest) (ports.OCRResult, error) {
 	if strings.TrimSpace(req.ImageBase64) == "" {
 		return ports.OCRResult{}, fmt.Errorf("ocr tencent: 缺少图片内容")
+	}
+	// V2.6：Purpose=license 走营业执照识别；其余按身份证识别
+	if strings.EqualFold(strings.TrimSpace(req.Purpose), "license") {
+		return t.recognizeLicense(ctx, req)
 	}
 	side := strings.ToUpper(strings.TrimSpace(req.CardSide))
 	if side == "" {
@@ -201,4 +206,72 @@ func hmacSHA256(key []byte, msg string) []byte {
 	h := hmac.New(sha256.New, key)
 	h.Write([]byte(msg))
 	return h.Sum(nil)
+}
+
+// bizLicenseRequest 腾讯云营业执照识别请求。
+type bizLicenseRequest struct {
+	ImageBase64 string `json:"ImageBase64"`
+}
+
+type bizLicenseResponse struct {
+	Response struct {
+		RegNum      string `json:"RegNum"`
+		Name        string `json:"Name"`
+		LegalPerson string `json:"LegalPerson"`
+		Address     string `json:"Address"`
+		Business    string `json:"Business"`
+		ValidPeriod string `json:"ValidPeriod"`
+		Type        string `json:"Type"`
+		RequestID   string `json:"RequestId"`
+		Error       *struct {
+			Code    string `json:"Code"`
+			Message string `json:"Message"`
+		} `json:"Error"`
+	} `json:"Response"`
+}
+
+// recognizeLicense 营业执照识别（BizLicenseOCR）。
+func (t *Tencent) recognizeLicense(ctx context.Context, req ports.OCRRequest) (ports.OCRResult, error) {
+	payload, err := json.Marshal(bizLicenseRequest{ImageBase64: req.ImageBase64})
+	if err != nil {
+		return ports.OCRResult{}, err
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, t.cfg.Endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return ports.OCRResult{}, err
+	}
+	httpReq.Header.Set("Content-Type", "application/json; charset=utf-8")
+	httpReq.Header.Set("X-TC-Action", "BizLicenseOCR")
+	httpReq.Header.Set("X-TC-Version", "2018-11-19")
+	httpReq.Header.Set("X-TC-Region", t.cfg.Region)
+	ts := t.now().Unix()
+	httpReq.Header.Set("Authorization", t.authorization(payload, ts, httpReq.URL.Host))
+	httpReq.Header.Set("X-TC-Timestamp", strconv.FormatInt(ts, 10))
+	resp, err := t.http.Do(httpReq)
+	if err != nil {
+		return ports.OCRResult{}, fmt.Errorf("ocr tencent: 请求失败: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	var out bizLicenseResponse
+	if err := json.Unmarshal(body, &out); err != nil {
+		return ports.OCRResult{}, fmt.Errorf("ocr tencent: 响应解析失败")
+	}
+	if out.Response.Error != nil && out.Response.Error.Code != "" {
+		return ports.OCRResult{}, fmt.Errorf("ocr tencent: %s", out.Response.Error.Message)
+	}
+	fields := map[string]string{
+		"org_name":     strings.TrimSpace(out.Response.Name),
+		"credit_code":  strings.ToUpper(strings.TrimSpace(out.Response.RegNum)),
+		"legal_person": strings.TrimSpace(out.Response.LegalPerson),
+	}
+	for k, v := range map[string]string{
+		"address": out.Response.Address, "business": out.Response.Business,
+		"valid_period": out.Response.ValidPeriod, "org_type": out.Response.Type,
+	} {
+		if strings.TrimSpace(v) != "" {
+			fields[k] = strings.TrimSpace(v)
+		}
+	}
+	return ports.OCRResult{Text: strings.TrimSpace(out.Response.Name), Fields: fields}, nil
 }

@@ -10,6 +10,7 @@ var Schemas = []settings.Schema{
 	{Key: "ocr.account", Type: settings.TypeString, Default: "", Description: "腾讯云子账号（仅展示）"},
 	{Key: "ocr.secret_id", Type: settings.TypeString, Default: "", Description: "腾讯云 SecretId", Sensitive: true},
 	{Key: "ocr.secret_key", Type: settings.TypeString, Default: "", Description: "腾讯云 SecretKey", Sensitive: true},
+	{Key: "ocr.biz_license_enabled", Type: settings.TypeBool, Default: "false", Description: "启用营业执照 OCR 识别（入驻审核辅助，不自动通过）"},
 	{Key: "ocr.region", Type: settings.TypeString, Default: "ap-beijing", Description: "OCR 地域（ap-beijing/ap-guangzhou/ap-shanghai）"},
 	{Key: "ocr.endpoint", Type: settings.TypeString, Default: "https://ocr.tencentcloudapi.com", Description: "OCR API Endpoint"},
 }
