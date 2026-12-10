@@ -24,6 +24,8 @@ export default function CircleDetail() {
   const [regionName, setRegionName] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
+  // 圈子已被清理/删除：给出明确提示，而不是笼统的“加载失败”
+  const [gone, setGone] = useState(false)
   const [tab, setTab] = useState<'about' | 'feed' | 'mount' | 'members' | 'events'>('about')
 
   const load = async () => {
@@ -74,8 +76,13 @@ export default function CircleDetail() {
           console.warn('[circle] 成员数据加载失败', e)
         }
       }
-    } catch {
-      setError(true)
+    } catch (e) {
+      const code = e && typeof e === 'object' && 'code' in e ? (e as { code: number }).code : 0
+      if (code === 140001) {
+        setGone(true)
+      } else {
+        setError(true)
+      }
     } finally {
       setLoading(false)
     }
@@ -267,6 +274,22 @@ export default function CircleDetail() {
     } catch {
       Taro.showToast({ title: '操作失败', icon: 'none' })
     }
+  }
+
+  if (gone) {
+    return (
+      <View className={`page ${fontClass()}`}>
+        <View className="detail-block">
+          <Text className="detail-block__title">该圈子已不存在</Text>
+          <Text className="detail-block__body">
+            这个圈子可能已被清理或解散，相关通知先保留但内容已不可访问。你可以返回消息列表，或去「圈子广场」看看其他圈子。
+          </Text>
+          <Button className="btn-primary" onClick={() => void Taro.navigateBack()}>
+            返回
+          </Button>
+        </View>
+      </View>
+    )
   }
 
   if (!circle && (loading || error)) {
