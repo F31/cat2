@@ -173,24 +173,35 @@ export default function CubeTab() {
 
             <StateView loading={loading} error={error} onRetry={() => void load()}>
               <View className="cube-list">
-                {visible.map((c) => (
-                  <View key={c.id} className="cube-card" onClick={() => Taro.navigateTo({ url: `/pages/cube/detail?id=${c.id}` })}>
-                    <View className="cube-card__head">
-                      <View className="cube-card__avatar"><Text>猫</Text></View>
-                      <View className="cube-card__body">
-                        <Text className="cube-card__name">{c.name}</Text>
-                        <Text className="cube-card__meta">
-                          {c.member_count} 人 · {PLAN[c.plan_level] ?? '小猫立方'}
-                          {c.my_role === 1 ? ' · 猫王' : c.my_role === 2 ? ' · 猫蜜' : ''}
-                        </Text>
-                      </View>
-                      <Text className="cube-card__arrow">›</Text>
+                {(['小猫立方', '大猫立方'] as const).map((group) => {
+                  const items = visible.filter((c) => (group === '小猫立方' ? c.plan_level <= 1 : c.plan_level >= 2))
+                  if (items.length === 0) return null
+                  return (
+                    <View key={group}>
+                      <Text className="section-title">
+                        {group}（{items.length}）
+                      </Text>
+                      {items.map((c) => (
+                        <View key={c.id} className="cube-card" onClick={() => Taro.navigateTo({ url: `/pages/cube/detail?id=${c.id}` })}>
+                          <View className="cube-card__head">
+                            <View className="cube-card__avatar"><Text>猫</Text></View>
+                            <View className="cube-card__body">
+                              <Text className="cube-card__name">{c.name}</Text>
+                              <Text className="cube-card__meta">
+                                {c.member_count} 人 · {PLAN[c.plan_level] ?? '小猫立方'}
+                                {c.my_role === 1 ? ' · 猫王' : c.my_role === 2 ? ' · 猫蜜' : ''}
+                              </Text>
+                            </View>
+                            <Text className="cube-card__arrow">›</Text>
+                          </View>
+                          <Text className="cube-card__intro">
+                            {c.direction || c.resources || c.strength || '多方协作、项目承接与任务跟进'}
+                          </Text>
+                        </View>
+                      ))}
                     </View>
-                    <Text className="cube-card__intro">
-                      {c.direction || c.resources || c.strength || '多方协作、项目承接与任务跟进'}
-                    </Text>
-                  </View>
-                ))}
+                  )
+                })}
                 {visible.length === 0 ? (
                   <Text className="cube-empty-text">{tab === 'created' ? '还没有创建猫立方' : '还没有加入猫立方'}</Text>
                 ) : null}
