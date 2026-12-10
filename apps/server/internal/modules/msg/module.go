@@ -70,7 +70,7 @@ func (m *Module) Register(r *module.Registry) error {
 	m.svc = app.New(app.Options{
 		Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus,
 		Policy: m.deps.Policy, Resolver: m.deps.Resolver, Storage: m.deps.Storage,
-		MemberResolver: m.deps.MemberResolver, Identity: m.deps.Identity,
+		MemberResolver: m.deps.MemberResolver, Settings: m.deps.Settings, Identity: m.deps.Identity,
 		RetentionDays: func(ctx context.Context) int {
 			if m.deps.Settings == nil {
 				return 180
@@ -181,15 +181,16 @@ func (p reviewProvider) ApplyVerdict(context.Context, int64, bool, string) error
 
 // msg 错误码（contracts/errors/README.md 07 段）。
 const (
-	codeParamInvalid    = 1     // 000001
-	codeUnauthorized    = 2     // 000002
-	codeInternal        = 9     // 000009
-	codeBadTarget       = 70001 // 070001 目标引用非法
-	codeNotParticipant  = 70002 // 070002 非会话成员
-	codeSessionNotFound = 70003 // 070003 会话不存在
-	codeMemberRequired  = 70004 // 070004 发起单聊需要会员权益
-	codeBadContent      = 70005 // 070005 消息内容非法
-	codeSelfSession     = 70006 // 070006 不能与自己发起会话
+	codeParamInvalid    = 1      // 000001
+	codeUnauthorized    = 2      // 000002
+	codeInternal        = 9      // 000009
+	codeChatQuota       = 110009 // 110009 今日单聊发起超限
+	codeBadTarget       = 70001  // 070001 目标引用非法
+	codeNotParticipant  = 70002  // 070002 非会话成员
+	codeSessionNotFound = 70003  // 070003 会话不存在
+	codeMemberRequired  = 70004  // 070004 发起单聊需要会员权益
+	codeBadContent      = 70005  // 070005 消息内容非法
+	codeSelfSession     = 70006  // 070006 不能与自己发起会话
 )
 
 func (m *Module) handleEnsure(w http.ResponseWriter, req *http.Request) {
@@ -342,6 +343,8 @@ func writeMsgErr(w http.ResponseWriter, err error) {
 		writeErr(w, codeBadTarget, err.Error())
 	case errors.Is(err, domain.ErrSelfSession):
 		writeErr(w, codeSelfSession, err.Error())
+	case errors.Is(err, domain.ErrChatDailyLimit):
+		writeErr(w, codeChatQuota, err.Error())
 	case errors.Is(err, domain.ErrMemberRequired):
 		writeErr(w, codeMemberRequired, err.Error())
 	case errors.Is(err, domain.ErrSessionNotFound):

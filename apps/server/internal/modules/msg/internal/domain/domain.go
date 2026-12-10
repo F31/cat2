@@ -9,8 +9,10 @@ import (
 
 // 领域错误（映射到错误码 07xxxx）。
 var (
-	ErrInvalidTarget   = errors.New("msg: 目标引用非法（仅支持 user:<id>）")
-	ErrSelfSession     = errors.New("msg: 不能与自己发起会话")
+	ErrInvalidTarget = errors.New("msg: 目标引用非法（仅支持 user:<id>）")
+	ErrSelfSession   = errors.New("msg: 不能与自己发起会话")
+	// ErrChatDailyLimit 单聊新建会话超过日配额（V2.6）
+	ErrChatDailyLimit  = errors.New("今日发起单聊已达上限，可明天再试或升级 SVIP")
 	ErrMemberRequired  = errors.New("msg: 发起单聊需要会员权益")
 	ErrSessionNotFound = errors.New("msg: 会话不存在")
 	ErrNotParticipant  = errors.New("msg: 非会话成员")

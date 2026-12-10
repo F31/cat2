@@ -13,6 +13,7 @@ import (
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/policy"
+	"catcube/internal/kernel/quota"
 	"catcube/internal/kernel/sensitive"
 	"catcube/internal/kernel/settings"
 	"catcube/internal/modules/circle/contract"
@@ -988,7 +989,12 @@ func (s *Service) PublishDemand(ctx context.Context, circleID, userID int64, in 
 	if err != nil {
 		return contract.Demand{}, err
 	}
-	if n >= s.settingInt(ctx, "circle.post_daily_limit", postDailyLimit) {
+	tier := quota.Tier(ctx, s.policy, userID)
+	limit := quota.Limit(ctx, s.settings, "quota.circle_post.daily", tier, 3)
+	if n >= int(limit) {
+		return contract.Demand{}, domain.ErrPostQuota
+	}
+	if ok, _ := quota.Take(ctx, s.pool, "quota.circle_post.daily", tier, userID, limit); !ok {
 		return contract.Demand{}, domain.ErrPostQuota
 	}
 	scope := in.Scope
@@ -1099,8 +1105,15 @@ func (s *Service) PublishFeed(ctx context.Context, circleID, userID int64, text 
 		if err != nil {
 			return 0, err
 		}
-		if n >= s.settingInt(ctx, "circle.post_daily_limit", postDailyLimit) {
-			return 0, domain.ErrPostQuota
+		{
+			tier := quota.Tier(ctx, s.policy, userID)
+			limit := quota.Limit(ctx, s.settings, "quota.circle_post.daily", tier, 3)
+			if n >= int(limit) {
+				return 0, domain.ErrPostQuota
+			}
+			if ok, _ := quota.Take(ctx, s.pool, "quota.circle_post.daily", tier, userID, limit); !ok {
+				return 0, domain.ErrPostQuota
+			}
 		}
 	}
 	imgs, _ := json.Marshal(imageFileIDs)

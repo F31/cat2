@@ -14,7 +14,9 @@ import (
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/policy"
+	"catcube/internal/kernel/quota"
 	"catcube/internal/kernel/sensitive"
+	"catcube/internal/kernel/settings"
 	"catcube/internal/kernel/statemachine"
 	contentcontract "catcube/internal/modules/content/contract"
 	"catcube/internal/modules/content/internal/domain"
@@ -70,6 +72,8 @@ type Options struct {
 	Policy   *policy.Engine
 	Encrypt  *sensitive.Encryptor
 	Identity idcontract.Facade
+	// Settings 配额配置（V2.6 平台发布日配额）
+	Settings *settings.Registry
 }
 
 // Service 内容应用服务。
@@ -84,11 +88,12 @@ type Service struct {
 	policy   *policy.Engine
 	enc      *sensitive.Encryptor
 	identity idcontract.Facade
+	settings *settings.Registry
 }
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, kinds: o.Kinds, dict: o.Dict,
-		trust: o.Trust, media: o.Media, policy: o.Policy, enc: o.Encrypt, identity: o.Identity}
+		trust: o.Trust, media: o.Media, policy: o.Policy, enc: o.Encrypt, identity: o.Identity, settings: o.Settings}
 }
 
 // Publish 创建内容（草稿=审核中）：校验 Kind 字段 + TagSet；联系方式加密后入库；发 ContentSubmitted。
@@ -99,6 +104,12 @@ func (s *Service) Publish(ctx context.Context, userID int64, in contentcontract.
 	}
 	if err := s.ensurePublishEligible(ctx, userID); err != nil {
 		return contentcontract.Item{}, err
+	}
+	// V2.6：平台发布按会员等级计日配额（免费 5 / VIP 20 / SVIP 100，后台可配）
+	tier := quota.Tier(ctx, s.policy, userID)
+	limit := quota.Limit(ctx, s.settings, "quota.publish.daily", tier, 5)
+	if ok, _ := quota.Take(ctx, s.pool, "quota.publish.daily", tier, userID, limit); !ok {
+		return contentcontract.Item{}, domain.ErrPublishQuota
 	}
 	if err := domain.ValidTitle(in.Title); err != nil {
 		return contentcontract.Item{}, err
@@ -306,6 +317,12 @@ func (s *Service) Submit(ctx context.Context, userID, itemID int64) (contentcont
 	// 发布门槛：已实名或已通过企业/机构认证 + 非限制期
 	if err := s.ensurePublishEligible(ctx, userID); err != nil {
 		return contentcontract.Item{}, err
+	}
+	// V2.6：平台发布按会员等级计日配额（免费 5 / VIP 20 / SVIP 100，后台可配）
+	tier := quota.Tier(ctx, s.policy, userID)
+	limit := quota.Limit(ctx, s.settings, "quota.publish.daily", tier, 5)
+	if ok, _ := quota.Take(ctx, s.pool, "quota.publish.daily", tier, userID, limit); !ok {
+		return contentcontract.Item{}, domain.ErrPublishQuota
 	}
 	if ok, err := s.hasCap(ctx, userID, "publish.allowed"); err == nil && !ok {
 		return contentcontract.Item{}, domain.ErrRestricted

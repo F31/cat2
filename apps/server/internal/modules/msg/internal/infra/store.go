@@ -58,6 +58,12 @@ type Store struct{ pool *db.Pool }
 func NewStore(pool *db.Pool) *Store { return &Store{pool: pool} }
 
 // EnsureSession 幂等创建单聊会话，返回 (id, 是否新建)。
+func (s *Store) DMExists(ctx context.Context, min, max int64) (bool, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(1) FROM msg_session WHERE kind=1 AND min_uid=$1 AND max_uid=$2`, min, max).Scan(&n)
+	return n > 0, err
+}
+
 func (s *Store) EnsureSession(ctx context.Context, tx pgx.Tx, id, min, max int64) (int64, bool, error) {
 	var sid int64
 	err := tx.QueryRow(ctx, `

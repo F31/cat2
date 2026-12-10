@@ -21,6 +21,7 @@ import (
 	"catcube/internal/kernel/module"
 	"catcube/internal/kernel/policy"
 	"catcube/internal/kernel/sensitive"
+	"catcube/internal/kernel/settings"
 	contentcontract "catcube/internal/modules/content/contract"
 	"catcube/internal/modules/content/internal/app"
 	"catcube/internal/modules/content/internal/domain"
@@ -45,6 +46,8 @@ type Deps struct {
 	Encryptor      *sensitive.Encryptor
 	EntityRegistry *entityref.Registry
 	Audit          *audit.Recorder
+	// Settings 配额配置（V2.6 平台发布日配额）
+	Settings *settings.Registry
 }
 
 // Module content 模块。
@@ -64,7 +67,7 @@ func (m *Module) DependsOn() []string { return []string{"dict", "trust", "media"
 func (m *Module) Register(r *module.Registry) error {
 	m.svc = app.New(app.Options{
 		Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus, Kinds: m.kinds,
-		Dict: m.deps.Dict, Trust: m.deps.Trust, Media: m.deps.Media, Policy: m.deps.Policy,
+		Dict: m.deps.Dict, Trust: m.deps.Trust, Media: m.deps.Media, Policy: m.deps.Policy, Settings: m.deps.Settings,
 		Encrypt: m.deps.Encryptor, Identity: m.deps.Identity,
 	})
 	r.Routes = append(r.Routes,
@@ -239,6 +242,7 @@ const (
 	codeForbidden         = 3      // 000003
 	codeNotFound          = 4      // 000004
 	codeInternal          = 9      // 000009
+	codeQuotaLimited      = 50009  // 050009 今日发布超限
 	codeItemNotFound      = 110001 // 110001 内容不存在
 	codeNoPermission      = 110002 // 110002 无权操作
 	codeFieldInvalid      = 110003 // 110003 字段校验失败
@@ -810,6 +814,8 @@ func writeContentErr(w http.ResponseWriter, err error) {
 		writeErr(w, codeItemNotFound, "内容不存在")
 	case errors.Is(err, domain.ErrForbidden):
 		writeErr(w, codeNoPermission, "无权操作该内容")
+	case errors.Is(err, domain.ErrPublishQuota):
+		writeErr(w, codeQuotaLimited, err.Error())
 	case errors.Is(err, domain.ErrNotRealname):
 		writeErr(w, codeRealnameNeeded, "发布需先完成实名认证")
 	case errors.Is(err, domain.ErrTitleRequired), errors.Is(err, domain.ErrTitleTooLong),

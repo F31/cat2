@@ -11,6 +11,8 @@ import (
 
 // 领域错误（映射到错误码 11xxxx）。
 var (
+	// ErrPublishQuota 今日平台发布已达上限（V2.6 配额）
+	ErrPublishQuota  = errors.New("今日发布已达上限，可明天再试或升级会员")
 	ErrNotFound      = errors.New("content: 内容不存在")
 	ErrForbidden     = errors.New("content: 无权操作该内容")
 	ErrInvalidState  = errors.New("content: 当前状态不可操作")

@@ -16,6 +16,8 @@ import (
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
 	"catcube/internal/kernel/policy"
+	"catcube/internal/kernel/quota"
+	"catcube/internal/kernel/settings"
 	idcontract "catcube/internal/modules/identity/contract"
 	"catcube/internal/modules/msg/contract"
 	"catcube/internal/modules/msg/internal/domain"
@@ -27,6 +29,8 @@ import (
 // Repo 应用层仓储能力。
 type Repo interface {
 	EnsureSession(ctx context.Context, tx db.Tx, id, min, max int64) (int64, bool, error)
+	// DMExists 是否已存在该单聊会话（V2.6：仅新建会话计配额）
+	DMExists(ctx context.Context, min, max int64) (bool, error)
 	AddMember(ctx context.Context, q infra.Querier, sessionID, userID int64, role int16) error
 	IsMember(ctx context.Context, q infra.Querier, sessionID, userID int64) (bool, error)
 	ListSessions(ctx context.Context, userID int64) ([]infra.SessionRow, error)
@@ -76,6 +80,8 @@ type Options struct {
 	Identity       idcontract.Facade
 	// RetentionDays 聊天留存天数（默认 180=6 个月，超管经 SettingsSchema 可配，p0 #2/D8）。
 	RetentionDays func(ctx context.Context) int
+	// Settings 配额配置（V2.6 单聊日配额）
+	Settings *settings.Registry
 }
 
 // Service msg 应用服务。
@@ -89,11 +95,12 @@ type Service struct {
 	memberResolver contract.SessionMemberResolver
 	identity       idcontract.Facade
 	retentionDays  func(ctx context.Context) int
+	settings       *settings.Registry
 }
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, policy: o.Policy,
-		memberResolver: o.MemberResolver, storage: o.Storage, retentionDays: o.RetentionDays,
+		memberResolver: o.MemberResolver, storage: o.Storage, retentionDays: o.RetentionDays, settings: o.Settings,
 		identity: o.Identity}
 }
 
@@ -153,6 +160,15 @@ func (s *Service) EnsureSession(ctx context.Context, userID int64, targetRef str
 		}
 	}
 	min, max := domain.DMKey(userID, peerID)
+	// V2.6：单聊按「新建会话」计日配额（续聊不计）；免费不可发起
+	if existed, _ := s.repo.DMExists(ctx, min, max); !existed {
+		tier := quota.Tier(ctx, s.policy, userID)
+		limit := quota.Limit(ctx, s.settings, "quota.chat.daily", tier, 0)
+		if ok, lim := quota.Take(ctx, s.pool, "quota.chat.daily", tier, userID, limit); !ok {
+			_ = lim
+			return contract.EnsureResult{}, domain.ErrChatDailyLimit
+		}
+	}
 	var sid int64
 	var created bool
 	err = s.pool.InTx(ctx, func(tx db.Tx) error {
