@@ -129,7 +129,7 @@ export default function MyContents() {
                     : `已下架：${it.reject_reason || '如有异议可提交申诉'}`
                   : it.status === 0
                     ? '已下架，修改后可重新发布'
-                    : '展示中，修改后需重新审核'}
+                    : '展示中，修改后立即生效'}
               </Text>
               <View className="mine-card__actions">
                 {it.status === 2 ? (

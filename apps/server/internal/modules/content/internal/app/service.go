@@ -255,10 +255,10 @@ func (s *Service) Update(ctx context.Context, userID, itemID int64, in contentco
 	next.RegionCode = in.RegionCode
 	next.TagSet = in.TagSet
 	if revise {
-		next.Status = contentcontract.StatusReviewing
-		next.PublishedAt = nil
+		// V2.6 两态：修改后仍保持展示，随后在同一请求内重新机审；
+		// 机审不通过才转已下架（不再进入“审核中”）
 		next.RejectReason = ""
-		next.PendingAction = "revision"
+		next.PendingAction = ""
 		snap, _ := json.Marshal(map[string]any{
 			"title": cur.Title, "summary": cur.Summary, "search_meta": cur.SearchMeta, "cover_file_id": cur.CoverFileID,
 			"region_code": cur.RegionCode, "tagset": cur.TagSet, "fields": oldFields,
@@ -276,15 +276,18 @@ func (s *Service) Update(ctx context.Context, userID, itemID int64, in contentco
 		if err := s.repo.SaveSub(ctx, tx, in.Kind, itemID, fields); err != nil {
 			return err
 		}
-		if !revise {
-			return nil
-		}
-		if err := s.repo.UpdateStatus(ctx, tx, itemID, contentcontract.StatusReviewing, "", nil); err != nil {
-			return err
-		}
-		return s.publish(ctx, tx, next, "修改待审核", contentcontract.EventContentRevisionPending)
+		return nil
 	}); err != nil {
 		return contentcontract.Item{}, err
+	}
+	if revise {
+		if err := s.reviewInline(ctx, itemID); err != nil {
+			return contentcontract.Item{}, err
+		}
+		updated, err := s.repo.GetItem(ctx, itemID)
+		if err == nil {
+			next = updated
+		}
 	}
 	return s.toItem(ctx, next, true), nil
 }
@@ -384,17 +387,17 @@ func (s *Service) Close(ctx context.Context, userID, itemID int64) (contentcontr
 	if it.Status != contentcontract.StatusPublished {
 		return contentcontract.Item{}, domain.ErrInvalidState
 	}
-	it.Status = contentcontract.StatusReviewing
-	it.PendingAction = "delete"
-	it.RejectReason = "删除待审核"
+	// V2.6：本人删除立即下架（审核中态已移除）
+	it.Status = contentcontract.StatusTakenDown
+	it.RejectReason = "本人删除"
 	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
-		if err := s.repo.UpdateStatus(ctx, tx, itemID, contentcontract.StatusReviewing, "删除待审核", nil); err != nil {
+		if err := s.repo.UpdateStatus(ctx, tx, itemID, contentcontract.StatusTakenDown, "本人删除", nil); err != nil {
 			return err
 		}
 		if err := s.repo.UpdateItem(ctx, tx, it); err != nil {
 			return err
 		}
-		return s.publish(ctx, tx, it, "删除待审核", contentcontract.EventContentTakenDown)
+		return s.publish(ctx, tx, it, "本人删除", contentcontract.EventContentTakenDown)
 	}); err != nil {
 		return contentcontract.Item{}, err
 	}
@@ -1537,4 +1540,39 @@ func statusState(status int16) string {
 func memberFields(kindName string) []string {
 	// 联系方式单独走会员揭示接口；其余详情登录后可见。
 	return []string{"contact_phone"}
+}
+
+// reviewInline 对已展示内容重跑机审；不通过则直接下架（V2.6 两态，无审核中）。
+func (s *Service) reviewInline(ctx context.Context, itemID int64) error {
+	it, err := s.repo.GetItem(ctx, itemID)
+	if err != nil {
+		return err
+	}
+	k, ok := s.kinds.Get(it.Kind)
+	if !ok {
+		return nil
+	}
+	fields, _ := s.repo.GetSub(ctx, it.Kind, itemID)
+	outcome := trustcontract.OutcomePassed
+	if s.trust != nil {
+		outcome, err = s.trust.Review(ctx, "content."+it.Kind, itemID, k.ReviewText(it.Title, fields), k.ReviewImages(it.CoverFileID, fields))
+		if err != nil {
+			return err
+		}
+	}
+	if outcome == trustcontract.OutcomePassed || outcome == trustcontract.OutcomePending {
+		return nil
+	}
+	reason := "修改后未通过自动检测"
+	it.Status = contentcontract.StatusTakenDown
+	it.RejectReason = reason
+	return s.pool.InTx(ctx, func(tx db.Tx) error {
+		if err := s.repo.UpdateStatus(ctx, tx, itemID, contentcontract.StatusTakenDown, reason, nil); err != nil {
+			return err
+		}
+		if err := s.repo.UpdateItem(ctx, tx, it); err != nil {
+			return err
+		}
+		return s.publish(ctx, tx, it, reason, contentcontract.EventContentTakenDown)
+	})
 }

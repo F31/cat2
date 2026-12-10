@@ -260,4 +260,60 @@ func TestV26Acceptance(t *testing.T) {
 			t.Fatalf("释放名额后报名失败: %d %+v", status, env)
 		}
 	})
+
+	t.Run("A11_编辑与删除不回到审核中", func(t *testing.T) {
+		// 用独立用户，避免与前面的发布用例共用当日配额
+		uE, tokE := loginUser(t, h)
+		onboardAndApprove(uE, tokE)
+		seedRealname(uE)
+		start := time.Now().Add(72 * time.Hour).Format(time.RFC3339)
+		end := time.Now().Add(74 * time.Hour).Format(time.RFC3339)
+		status, env := h.do(http.MethodPost, "/api/mp/v1/contents", tokE, map[string]any{
+			"kind": "meeting", "title": "编辑删除两态验证",
+			"fields": map[string]any{
+				"theme": "两态验证", "host": "测试主办", "start_at": start, "end_at": end,
+				"location": "线上", "signup_method": "站内报名",
+			},
+		})
+		if status != http.StatusOK || env.Code != 0 {
+			t.Fatalf("发布失败: %d %+v", status, env)
+		}
+		var created struct {
+			ID int64 `json:"id,string"`
+		}
+		_ = json.Unmarshal(env.Data, &created)
+		if created.ID == 0 {
+			t.Fatalf("无 id: %+v", env)
+		}
+		// 编辑已展示内容：必须仍为展示中
+		if status, env := h.do(http.MethodPut, fmt.Sprintf("/api/mp/v1/contents/%d", created.ID), tokE, map[string]any{
+			"kind": "meeting", "title": "编辑删除两态验证（改）",
+			"fields": map[string]any{
+				"theme": "两态验证", "host": "测试主办", "start_at": start, "end_at": end,
+				"location": "线上", "signup_method": "站内报名",
+			},
+		}); status != http.StatusOK || env.Code != 0 {
+			t.Fatalf("编辑失败: %d %+v", status, env)
+		}
+		_, env = h.do(http.MethodGet, fmt.Sprintf("/api/mp/v1/contents/%d", created.ID), tokE, nil)
+		var afterEdit struct {
+			Status int16 `json:"status"`
+		}
+		_ = json.Unmarshal(env.Data, &afterEdit)
+		if afterEdit.Status != 1 {
+			t.Fatalf("编辑后应仍为展示中(1): %+v", afterEdit)
+		}
+		// 本人删除：立即下架
+		if status, env := h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/contents/%d/close", created.ID), tokE, nil); status != http.StatusOK || env.Code != 0 {
+			t.Fatalf("删除失败: %d %+v", status, env)
+		}
+		_, env = h.do(http.MethodGet, fmt.Sprintf("/api/mp/v1/contents/%d", created.ID), tokE, nil)
+		var afterDelete struct {
+			Status int16 `json:"status"`
+		}
+		_ = json.Unmarshal(env.Data, &afterDelete)
+		if afterDelete.Status != 2 {
+			t.Fatalf("删除后应为已下架(2): %+v", afterDelete)
+		}
+	})
 }
