@@ -184,23 +184,36 @@ export default function CubeDetail() {
         </View>
       </View>
 
+      {cube.read_only ? (
+        <View className="detail-block">
+          <Text className="detail-block__title">已转只读</Text>
+          <Text className="detail-block__body">
+            猫王会员已到期或降级，当前立方仅可查看、不能新建项目/任务或修改资料；续费后可继续协作（数据不会丢失）。
+          </Text>
+        </View>
+      ) : null}
+
       <View className="section-title">核心模块</View>
       <View className="cube-grid">
-        <View className="cube-grid__item" onClick={() => Taro.navigateTo({ url: `/pages/cube/project?id=${id}&type=1` })}>
-          <Text className="cube-grid__glyph">研</Text>
-          <Text className="cube-grid__title">重点合作闭环研究</Text>
-          <Text className="cube-grid__sub">行业与机会研究</Text>
-        </View>
-        <View className="cube-grid__item" onClick={() => Taro.navigateTo({ url: `/pages/cube/project?id=${id}&type=2` })}>
-          <Text className="cube-grid__glyph">项</Text>
-          <Text className="cube-grid__title">重点项目合作承接</Text>
-          <Text className="cube-grid__sub">项目列表与进度</Text>
-        </View>
-        <View className="cube-grid__item" onClick={() => Taro.navigateTo({ url: `/pages/cube/task?id=${id}` })}>
-          <Text className="cube-grid__glyph">任</Text>
-          <Text className="cube-grid__title">内部工作安排</Text>
-          <Text className="cube-grid__sub">任务分配与跟进</Text>
-        </View>
+        {cube.plan_level === 1 ? null : (
+          <>
+            <View className="cube-grid__item" onClick={() => Taro.navigateTo({ url: `/pages/cube/project?id=${id}&type=1` })}>
+              <Text className="cube-grid__glyph">研</Text>
+              <Text className="cube-grid__title">重点合作闭环研究</Text>
+              <Text className="cube-grid__sub">行业与机会研究</Text>
+            </View>
+            <View className="cube-grid__item" onClick={() => Taro.navigateTo({ url: `/pages/cube/project?id=${id}&type=2` })}>
+              <Text className="cube-grid__glyph">项</Text>
+              <Text className="cube-grid__title">重点项目合作承接</Text>
+              <Text className="cube-grid__sub">项目列表与进度</Text>
+            </View>
+            <View className="cube-grid__item" onClick={() => Taro.navigateTo({ url: `/pages/cube/task?id=${id}` })}>
+              <Text className="cube-grid__glyph">任</Text>
+              <Text className="cube-grid__title">内部工作安排</Text>
+              <Text className="cube-grid__sub">任务分配与跟进</Text>
+            </View>
+          </>
+        )}
         <View className="cube-grid__item" onClick={() => void openChat('cube')}>
           <Text className="cube-grid__glyph">群</Text>
           <Text className="cube-grid__title">立方工作群</Text>
@@ -208,6 +221,15 @@ export default function CubeDetail() {
         </View>
       </View>
 
+      {cube.plan_level === 1 ? (
+        <View className="detail-block">
+          <Text className="detail-block__body">
+            小猫立方仅支持「群聊 + 关于我们」；升级为大猫立方后可开放项目、任务与客户报备。
+          </Text>
+        </View>
+      ) : null}
+
+      {cube.plan_level === 1 ? null : (
       <View className="detail-block">
         <Text className="detail-block__title">项目承接与客户报备</Text>
         <Text className="detail-block__body">
@@ -222,6 +244,7 @@ export default function CubeDetail() {
           </Button>
         </View>
       </View>
+      )}
 
       <View className="detail-block">
         <View className="menu__row">

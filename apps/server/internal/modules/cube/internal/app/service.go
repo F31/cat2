@@ -569,6 +569,7 @@ func (s *Service) Detail(ctx context.Context, viewerID, cubeID int64) (contract.
 		CubeBrief: s.brief(c, n), OrgID: c.OrgID, IndustryCodes: c.Industry,
 		ChainStage: c.ChainStage, Direction: c.Direction, Resources: c.Resources,
 		Strength: c.Strength, Cooperation: c.Cooperation, MyRole: role,
+		ReadOnly: c.PlanLevel > s.cubeTierOf(ctx, c.LeaderID),
 	}, nil
 }
 

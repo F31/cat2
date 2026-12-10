@@ -63,6 +63,8 @@ type CubeDetail struct {
 	Strength      string   `json:"strength"`
 	Cooperation   string   `json:"cooperation"`
 	MyRole        int16    `json:"my_role"`
+	// ReadOnly 会员到期/降级后立方转只读（前端隐藏写操作）
+	ReadOnly bool `json:"read_only"`
 }
 
 // Member 成员。

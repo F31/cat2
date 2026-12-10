@@ -496,6 +496,8 @@ export interface Cube {
   member_count: number
   region_code?: string
   my_role?: number
+  /** 会员到期/降级后只读 */
+  read_only?: boolean
   intro?: string
   industry_codes?: string[]
   chain_stage?: string
