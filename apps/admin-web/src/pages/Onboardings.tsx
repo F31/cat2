@@ -186,6 +186,20 @@ export default function Onboardings() {
                 </>
               )}
               <div>简介：{r.intro || '-'}</div>
+              {r.identity_type === 2 ? (
+                <div>
+                  OCR 识别（辅助，不自动通过）：
+                  {r.ocr && Object.keys(r.ocr).length > 0 ? (
+                    <>
+                      名称 {r.ocr.org_name || '-'}；信用代码 {r.ocr.credit_code || '-'}；法人{' '}
+                      {r.ocr.legal_person || '-'}；期限 {r.ocr.period || '-'}
+                      {r.ocr.quality === 'warn' ? '（告警：复印件/翻拍，请重点核对）' : ''}
+                    </>
+                  ) : (
+                    '未识别（转人工）'
+                  )}
+                </div>
+              ) : null}
               <LicensePreview ids={r.license_file_ids} label="资质材料" />
             </div>
           ),

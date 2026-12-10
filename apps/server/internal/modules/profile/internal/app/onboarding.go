@@ -9,6 +9,7 @@ import (
 	prfcontract "catcube/internal/modules/profile/contract"
 	"catcube/internal/modules/profile/internal/domain"
 	"catcube/internal/modules/profile/internal/infra"
+	"catcube/internal/ports"
 	"catcube/pkg/ids"
 )
 
@@ -80,7 +81,24 @@ func (s *Service) SubmitOnboarding(ctx context.Context, userID int64, in prfcont
 		return prfcontract.Onboarding{}, err
 	}
 	rec.CreatedAt = time.Now().UTC()
+	// V2.6：营业执照 OCR 仅作审核辅助，失败静默跳过（不阻断提交、不改变审核结果）
+	if in.IdentityType == 2 && s.ocr != nil && s.media != nil && len(lic) > 0 {
+		s.recognizeLicense(ctx, rec.ID, lic[0])
+	}
 	return toOnboarding(rec), nil
+}
+
+// recognizeLicense 调 OCR 识别营业执照并把字段写入 extra["ocr"]（尽力而为）。
+func (s *Service) recognizeLicense(ctx context.Context, onboardingID, fileID int64) {
+	url, err := s.media.URL(ctx, fileID, "orig")
+	if err != nil || url == "" {
+		return
+	}
+	res, err := s.ocr.Recognize(ctx, ports.OCRRequest{ImageURL: url, Purpose: "license"})
+	if err != nil || len(res.Fields) == 0 {
+		return
+	}
+	_ = s.repo.SetOnboardingExtra(ctx, onboardingID, "ocr", res.Fields)
 }
 
 // MyOnboarding 最近一次入驻申请（无记录返回空结构，不报错）。
@@ -150,6 +168,13 @@ func toStrings(v any) []string {
 }
 
 func toOnboarding(o infra.Onboarding) prfcontract.Onboarding {
+	ocrFields, _ := o.Extra["ocr"].(map[string]any)
+	ocrOut := map[string]string{}
+	for k, v := range ocrFields {
+		if s, ok := v.(string); ok {
+			ocrOut[k] = s
+		}
+	}
 	region, _ := o.Extra["region_code"].(string)
 	tag, _ := o.Extra["identity_tag"].(string)
 	orgType, _ := o.Extra["org_type_code"].(string)
@@ -161,7 +186,7 @@ func toOnboarding(o infra.Onboarding) prfcontract.Onboarding {
 		ID: o.ID, UserID: o.UserID, IdentityType: o.IdentityType, Name: o.Name,
 		AvatarFileID: o.AvatarFileID, OrgName: o.OrgName, LicenseFileIDs: o.LicenseFileIDs,
 		Status: o.Status, RejectReason: o.RejectReason, CreatedAt: o.CreatedAt, ReviewedAt: o.ReviewedAt,
-		RegionCode: region, IndustryCodes: industry, NeedCodes: need,
+		RegionCode: region, IndustryCodes: industry, NeedCodes: need, OCR: ocrOut,
 		IdentityTag: tag, OrgTypeCode: orgType, MainDelivery: delivery, Intro: intro,
 	}
 }

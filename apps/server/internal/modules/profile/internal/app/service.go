@@ -20,6 +20,7 @@ import (
 	prfcontract "catcube/internal/modules/profile/contract"
 	"catcube/internal/modules/profile/internal/domain"
 	"catcube/internal/modules/profile/internal/infra"
+	"catcube/internal/ports"
 	dictcontract "catcube/internal/shared/dict/contract"
 	mediacontract "catcube/internal/shared/media/contract"
 	"catcube/pkg/ids"
@@ -52,6 +53,8 @@ type Repo interface {
 	IsOnboarded(ctx context.Context, userID int64) (bool, error)
 	ListOnboardings(ctx context.Context, status int16, limit int) ([]infra.Onboarding, error)
 	DecideOnboarding(ctx context.Context, id, reviewerID int64, status int16, reason string) (bool, error)
+	// SetOnboardingExtra 写入/合并 extra 子键（OCR 结果等）
+	SetOnboardingExtra(ctx context.Context, id int64, key string, value any) error
 	ListIdentityChanges(ctx context.Context, status int16, limit int) ([]infra.IdentityChange, error)
 	ReviewIdentityChange(ctx context.Context, tx db.Tx, id, reviewerID int64, status int16, reason string) (bool, error)
 	GetIdentityChange(ctx context.Context, id int64) (infra.IdentityChange, error)
@@ -158,6 +161,8 @@ type Options struct {
 	OrgCertified OrgCertifiedProvider
 	// Settings 运营参数（名片分享链接有效期）
 	Settings *settings.Registry
+	// OCR 证照识别（入驻审核辅助；未配置时静默跳过）
+	OCR ports.OCR
 }
 
 // RealNameProvider 已实名姓名查询（verify 提供；用于判断改名是否与证件一致）。
@@ -182,12 +187,13 @@ type Service struct {
 	realname     RealNameProvider
 	orgCertified OrgCertifiedProvider
 	settings     *settings.Registry
+	ocr          ports.OCR
 }
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, media: o.Media,
 		dict: o.Dict, identity: o.Identity, enc: o.Encrypt, realname: o.RealName,
-		orgCertified: o.OrgCertified, settings: o.Settings}
+		orgCertified: o.OrgCertified, settings: o.Settings, ocr: o.OCR}
 }
 
 // IssueShareToken 生成名片分享令牌（7 天有效）：只有带令牌打开分享链接的游客才能看到

@@ -25,6 +25,7 @@ import (
 	"catcube/internal/modules/profile/internal/app"
 	"catcube/internal/modules/profile/internal/domain"
 	"catcube/internal/modules/profile/internal/infra"
+	"catcube/internal/ports"
 	dictcontract "catcube/internal/shared/dict/contract"
 	"catcube/internal/shared/entityref"
 	mediacontract "catcube/internal/shared/media/contract"
@@ -45,6 +46,8 @@ type Deps struct {
 	OrgCertified app.OrgCertifiedProvider
 	// Settings 运营参数（名片分享链接有效期）
 	Settings *settings.Registry
+	// OCR 证照识别（入驻审核辅助）
+	OCR ports.OCR
 }
 
 // Module profile 模块。
@@ -87,7 +90,7 @@ func (m *Module) Register(r *module.Registry) error {
 	m.svc = app.New(app.Options{
 		Repo: m.store, Pool: m.deps.Pool, Bus: m.deps.Bus, Media: m.deps.Media,
 		Dict: m.deps.Dict, Identity: m.deps.Identity, Encrypt: m.deps.Encryptor,
-		RealName: m.deps.RealName, OrgCertified: m.deps.OrgCertified, Settings: m.deps.Settings,
+		RealName: m.deps.RealName, OrgCertified: m.deps.OrgCertified, Settings: m.deps.Settings, OCR: m.deps.OCR,
 	})
 	if m.deps.Settings != nil {
 		m.deps.Settings.Register(Schemas)

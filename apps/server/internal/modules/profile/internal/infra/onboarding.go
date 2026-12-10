@@ -95,6 +95,18 @@ func (s *Store) SubmitApprovedOnboarding(ctx context.Context, o Onboarding) erro
 	})
 }
 
+// SetOnboardingExtra 合并写入 extra 的子键（如 ocr 识别结果）。
+func (s *Store) SetOnboardingExtra(ctx context.Context, id int64, key string, value any) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `
+		UPDATE prf_onboarding SET extra = jsonb_set(COALESCE(extra,'{}'::jsonb), ARRAY[$2]::text[], $3::jsonb), updated_at=now()
+		 WHERE id=$1`, id, key, raw)
+	return err
+}
+
 // LatestOnboarding 该用户最近一次入驻申请（无则 ErrNotFound）。
 func (s *Store) LatestOnboarding(ctx context.Context, userID int64) (Onboarding, error) {
 	o, err := scanOnboarding(s.pool.QueryRow(ctx, `

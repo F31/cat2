@@ -69,17 +69,19 @@ type Onboarding struct {
 	OrgName        string  `json:"org_name,omitempty"`
 	LicenseFileIDs []int64 `json:"license_file_ids,omitempty"`
 	// V2.6 类型差异化字段
-	RegionCode    string     `json:"region_code,omitempty"`
-	IndustryCodes []string   `json:"industry_codes,omitempty"`
-	NeedCodes     []string   `json:"need_codes,omitempty"`
-	IdentityTag   string     `json:"identity_tag,omitempty"`
-	OrgTypeCode   string     `json:"org_type_code,omitempty"`
-	MainDelivery  string     `json:"main_delivery,omitempty"`
-	Intro         string     `json:"intro,omitempty"`
-	Status        int16      `json:"status"` // 0待审/1通过/2驳回
-	RejectReason  string     `json:"reject_reason,omitempty"`
-	CreatedAt     time.Time  `json:"created_at"`
-	ReviewedAt    *time.Time `json:"reviewed_at,omitempty"`
+	RegionCode    string   `json:"region_code,omitempty"`
+	IndustryCodes []string `json:"industry_codes,omitempty"`
+	NeedCodes     []string `json:"need_codes,omitempty"`
+	IdentityTag   string   `json:"identity_tag,omitempty"`
+	OrgTypeCode   string   `json:"org_type_code,omitempty"`
+	MainDelivery  string   `json:"main_delivery,omitempty"`
+	Intro         string   `json:"intro,omitempty"`
+	// OCR 营业执照识别结果（审核辅助，不自动通过）
+	OCR          map[string]string `json:"ocr,omitempty"`
+	Status       int16             `json:"status"` // 0待审/1通过/2驳回
+	RejectReason string            `json:"reject_reason,omitempty"`
+	CreatedAt    time.Time         `json:"created_at"`
+	ReviewedAt   *time.Time        `json:"reviewed_at,omitempty"`
 }
 
 // OnboardingInput 入驻申请入参。

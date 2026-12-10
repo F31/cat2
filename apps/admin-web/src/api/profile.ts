@@ -33,6 +33,8 @@ export interface AdminOnboarding {
   org_type_code?: string
   main_delivery?: string
   intro?: string
+  // OCR 营业执照识别结果（审核辅助）
+  ocr?: Record<string, string>
 }
 
 export const profileApi = {
