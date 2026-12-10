@@ -56,6 +56,16 @@ func (s *Service) canManage(ctx context.Context, cubeID, userID int64) (bool, er
 
 // CreateProject 新建立方内项目（研究 type=1 / 承接 type=2）。
 func (s *Service) CreateProject(ctx context.Context, cubeID, userID int64, in contract.ProjectInput) (contract.Project, error) {
+	if c, err := s.repo.GetCube(ctx, cubeID); err == nil {
+		if err := s.ensureWritable(ctx, c); err != nil {
+			return contract.Project{}, err
+		}
+		if err := s.ensureCollab(c); err != nil {
+			return contract.Project{}, err
+		}
+	} else {
+		return contract.Project{}, err
+	}
 	ok, err := s.canManage(ctx, cubeID, userID)
 	if err != nil {
 		return contract.Project{}, err
@@ -268,6 +278,16 @@ func (s *Service) ListResearch(ctx context.Context, cubeID, projectID, userID in
 
 // CreateTask 新建任务（projectID=0 表示内部工作安排）。
 func (s *Service) CreateTask(ctx context.Context, cubeID, userID int64, in contract.TaskInput) (contract.Task, error) {
+	if c, err := s.repo.GetCube(ctx, cubeID); err == nil {
+		if err := s.ensureWritable(ctx, c); err != nil {
+			return contract.Task{}, err
+		}
+		if err := s.ensureCollab(c); err != nil {
+			return contract.Task{}, err
+		}
+	} else {
+		return contract.Task{}, err
+	}
 	if err := domain.ValidateTaskTitle(in.Title); err != nil {
 		return contract.Task{}, err
 	}

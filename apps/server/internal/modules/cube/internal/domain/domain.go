@@ -187,6 +187,10 @@ var (
 	ErrInvalidInput    = errors.New("cube: 参数校验失败")
 	ErrNoPermission    = errors.New("cube: 无权操作该猫立方")
 	ErrNotFound        = errors.New("cube: 猫立方不存在")
+	// ErrReadOnly 会员等级回落，立方转只读（不删数据、不解散）
+	// ErrSmallModule 小猫立方不开放项目/任务/报备（V2.6）
+	ErrSmallModule     = errors.New("小猫立方仅支持群聊与关于我们，升级为大猫立方后可用项目/任务/报备")
+	ErrReadOnly        = errors.New("立方已转只读：会员权益到期或降级后仅可查看，续费后可继续协作")
 	ErrBadTier         = errors.New("cube: 订阅档位非法")
 	ErrTaskTransition  = errors.New("cube: 任务非法转移（状态机拒绝）")
 	ErrRejectReason    = errors.New("cube: 驳回须填写原因")

@@ -586,6 +586,13 @@ func (s *Service) Members(ctx context.Context, cubeID int64) ([]contract.Member,
 
 // UpdateProfile 编辑关于我们（猫王/猫蜜）。
 func (s *Service) UpdateProfile(ctx context.Context, cubeID, userID int64, in contract.ProfileInput) error {
+	if c, err := s.repo.GetCube(ctx, cubeID); err == nil {
+		if err := s.ensureWritable(ctx, c); err != nil {
+			return err
+		}
+	} else {
+		return err
+	}
 	c, err := s.repo.GetCube(ctx, cubeID)
 	if err != nil {
 		return err

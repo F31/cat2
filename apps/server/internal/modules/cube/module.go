@@ -719,6 +719,8 @@ func writeCubeErr(w http.ResponseWriter, err error) {
 		writeErr(w, codeRejectReason, err.Error())
 	case errors.Is(err, domain.ErrApportionClosed):
 		writeErr(w, codeApportionBad, err.Error())
+	case errors.Is(err, domain.ErrReadOnly), errors.Is(err, domain.ErrSmallModule):
+		writeErr(w, codeNoPermission, err.Error())
 	case errors.Is(err, domain.ErrBadTier):
 		writeErr(w, codeBadTier, err.Error())
 	case errors.Is(err, domain.ErrInvalidInput):

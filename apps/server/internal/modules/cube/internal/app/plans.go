@@ -83,6 +83,37 @@ func (s *Service) memberTier(ctx context.Context, userID int64) domain.PlanTier 
 	return s.planTier(ctx, 1)
 }
 
+// cubeTierOf 用户当前会员等级映射的立方档位（免费 1 / VIP 2 / SVIP 3）。
+func (s *Service) cubeTierOf(ctx context.Context, userID int64) int16 {
+	if s.policy == nil {
+		return 1
+	}
+	actor := s.policy.NewActor(userID, 1)
+	if ok, _ := s.policy.Has(ctx, actor, "member.svip"); ok {
+		return 3
+	}
+	if ok, _ := s.policy.Has(ctx, actor, "member.active"); ok {
+		return 2
+	}
+	return 1
+}
+
+// ensureWritable 会员到期/降级后立方转只读：不删数据、不解散，但拒绝写入。
+func (s *Service) ensureWritable(ctx context.Context, c infra.Cube) error {
+	if c.PlanLevel > s.cubeTierOf(ctx, c.LeaderID) {
+		return domain.ErrReadOnly
+	}
+	return nil
+}
+
+// ensureCollab 小猫立方只开放群聊与关于我们（V2.6）。
+func (s *Service) ensureCollab(c infra.Cube) error {
+	if c.PlanLevel < 2 {
+		return domain.ErrSmallModule
+	}
+	return nil
+}
+
 // planTier levels settings 覆盖后的档位。
 func (s *Service) planTier(ctx context.Context, level int16) domain.PlanTier {
 	t := domain.Tier(level)
