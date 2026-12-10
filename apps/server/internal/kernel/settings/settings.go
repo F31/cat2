@@ -87,6 +87,7 @@ func (r *Registry) Set(ctx context.Context, spaceID int16, key, value string, op
 // Registry 配置注册与读取。
 type Registry struct {
 	schemas map[string]Schema
+	order   []string
 	store   Store
 
 	ttl   time.Duration
@@ -117,6 +118,9 @@ func (r *Registry) Invalidate() {
 
 func (r *Registry) Register(ss []Schema) {
 	for _, s := range ss {
+		if _, seen := r.schemas[s.Key]; !seen {
+			r.order = append(r.order, s.Key)
+		}
 		r.schemas[s.Key] = s
 	}
 }
@@ -124,8 +128,18 @@ func (r *Registry) Register(ss []Schema) {
 // Schemas 全部声明（后台自动生成配置界面）。
 func (r *Registry) Schemas() []Schema {
 	out := make([]Schema, 0, len(r.schemas))
-	for _, s := range r.schemas {
-		out = append(out, s)
+	seen := make(map[string]bool, len(r.schemas))
+	for _, k := range r.order {
+		if s, ok := r.schemas[k]; ok {
+			out = append(out, s)
+			seen[k] = true
+		}
+	}
+	// 兜底：理论上不会遗漏，避免并发注册遗留
+	for k, s := range r.schemas {
+		if !seen[k] {
+			out = append(out, s)
+		}
 	}
 	return out
 }
