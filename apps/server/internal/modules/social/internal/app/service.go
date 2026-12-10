@@ -27,7 +27,7 @@ type Repo interface {
 	IsFollowing(ctx context.Context, followerID int64, ref domain.Ref) (bool, error)
 	Following(ctx context.Context, followerID int64) ([]infra.Follow, error)
 	FollowersOf(ctx context.Context, ref domain.Ref) ([]int64, error)
-	InsertFavorite(ctx context.Context, tx db.Tx, userID int64, ref domain.Ref, kind string, id int64) error
+	InsertFavorite(ctx context.Context, tx db.Tx, userID int64, ref domain.Ref, kind string, id int64, title, cover string) error
 	DeleteFavorite(ctx context.Context, userID int64, ref domain.Ref) (bool, error)
 	Favorites(ctx context.Context, userID int64, kind string) ([]infra.Favorite, error)
 	BumpUnread(ctx context.Context, tx db.Tx, userID int64, brief []byte) error
@@ -231,8 +231,10 @@ func (s *Service) Favorite(ctx context.Context, userID int64, target string) err
 	if !ok || kind == domain.KindPerson || kind == domain.KindCompany {
 		return domain.ErrKindRequired
 	}
+	// V2.6：收藏时记录快照，便于内容被删/下架后仍可展示
+	title, cover := s.backfill(ctx, ref)
 	return s.pool.InTx(ctx, func(tx db.Tx) error {
-		return s.repo.InsertFavorite(ctx, tx, userID, ref, kind, int64(ids.New()))
+		return s.repo.InsertFavorite(ctx, tx, userID, ref, kind, int64(ids.New()), title, cover)
 	})
 }
 
@@ -256,6 +258,15 @@ func (s *Service) Favorites(ctx context.Context, userID int64, kind string) ([]c
 	for _, f := range rows {
 		item := contract.FavoriteItem{ID: f.ID, Kind: f.Kind, Target: contract.Target{Type: f.Ref.Type, ID: f.Ref.ID}, CreatedAt: f.CreatedAt}
 		item.Title, item.Cover = s.backfill(ctx, f.Ref)
+		// 回填不到（已删除/下架）→ 用快照并标记失效
+		if item.Title == "" {
+			item.Title = f.SnapshotTitle
+			item.Cover = f.SnapshotCover
+			item.Invalid = true
+		}
+		if item.Title == "" {
+			item.Title = "内容已失效"
+		}
 		out = append(out, item)
 	}
 	return out, nil

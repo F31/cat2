@@ -89,7 +89,7 @@ export default function Favorites() {
                 })
               }
             >
-              <Text>{it.title || `${it.target.type}:${it.target.id}`}</Text>
+              <Text>{it.title || `${it.target.type}:${it.target.id}`}{it.invalid ? '（已失效）' : ''}</Text>
               <View className="menu__row-extra">
                 <Text className="row-tag">{KIND_LABEL[it.kind] ?? it.kind}</Text>
                 <Text

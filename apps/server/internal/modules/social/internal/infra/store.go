@@ -32,6 +32,9 @@ type Favorite struct {
 	Ref       domain.Ref
 	Kind      string
 	CreatedAt time.Time
+	// 快照：内容被删/下架后仍可展示
+	SnapshotTitle string
+	SnapshotCover string
 }
 
 // InsertFollow 幂等关注。
@@ -114,13 +117,13 @@ func (s *Store) FollowersOf(ctx context.Context, ref domain.Ref) ([]int64, error
 }
 
 // InsertFavorite 幂等收藏。
-func (s *Store) InsertFavorite(ctx context.Context, tx db.Tx, userID int64, ref domain.Ref, kind string, id int64) error {
+func (s *Store) InsertFavorite(ctx context.Context, tx db.Tx, userID int64, ref domain.Ref, kind string, id int64, title, cover string) error {
 	raw, _ := json.Marshal(ref)
 	_, err := tx.Exec(ctx, `
-		INSERT INTO soc_favorite (id, user_id, target_ref, target_type, target_id, kind, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,now())
+		INSERT INTO soc_favorite (id, user_id, target_ref, target_type, target_id, kind, snapshot_title, snapshot_cover, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now())
 		ON CONFLICT (user_id, target_type, target_id) DO NOTHING`,
-		id, userID, raw, ref.Type, ref.ID, kind)
+		id, userID, raw, ref.Type, ref.ID, kind, title, cover)
 	return err
 }
 
@@ -137,7 +140,7 @@ func (s *Store) DeleteFavorite(ctx context.Context, userID int64, ref domain.Ref
 
 // Favorites 我的收藏（按 kind 过滤，新→旧）。
 func (s *Store) Favorites(ctx context.Context, userID int64, kind string) ([]Favorite, error) {
-	q := `SELECT id, user_id, COALESCE(target_ref,'{}'::jsonb), kind, created_at FROM soc_favorite WHERE user_id=$1`
+	q := `SELECT id, user_id, COALESCE(target_ref,'{}'::jsonb), kind, created_at, snapshot_title, snapshot_cover FROM soc_favorite WHERE user_id=$1`
 	args := []any{userID}
 	if kind != "" {
 		q += ` AND kind=$2`
@@ -153,7 +156,7 @@ func (s *Store) Favorites(ctx context.Context, userID int64, kind string) ([]Fav
 	for rows.Next() {
 		var f Favorite
 		var raw []byte
-		if err := rows.Scan(&f.ID, &f.UserID, &raw, &f.Kind, &f.CreatedAt); err != nil {
+		if err := rows.Scan(&f.ID, &f.UserID, &raw, &f.Kind, &f.CreatedAt, &f.SnapshotTitle, &f.SnapshotCover); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(raw, &f.Ref)

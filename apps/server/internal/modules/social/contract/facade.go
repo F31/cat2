@@ -25,9 +25,11 @@ type FollowItem struct {
 
 // FavoriteItem 收藏项（含回填展示信息）。
 type FavoriteItem struct {
-	ID        int64     `json:"id,string"`
-	Target    Target    `json:"target"`
-	Kind      string    `json:"kind"`
+	ID     int64  `json:"id,string"`
+	Target Target `json:"target"`
+	Kind   string `json:"kind"`
+	// Invalid 目标已删除/下架（展示快照并标记失效）
+	Invalid   bool      `json:"invalid,omitempty"`
 	Title     string    `json:"title,omitempty"`
 	Cover     string    `json:"cover,omitempty"`
 	CreatedAt time.Time `json:"created_at"`

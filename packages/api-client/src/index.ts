@@ -412,6 +412,8 @@ export interface FavoriteItem {
   kind: 'person' | 'company' | 'project' | 'product' | 'meeting' | 'event'
   title?: string
   cover?: string
+  /** 目标已删除/下架：展示快照并标记失效 */
+  invalid?: boolean
   created_at: string
 }
 
