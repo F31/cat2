@@ -118,7 +118,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
 
   // 其他认证表单（当前选中类型）
   const [kind, setKind] = useState<number>(initialKind > 1 ? initialKind : 0)
-  const focusedKind = initialKind
+  const [focusedKind, setFocusedKind] = useState(initialKind)
   const [materials, setMaterials] = useState<string[]>([])
   const [extra, setExtra] = useState('')
   const [details, setDetails] = useState<Record<string, string>>({})
@@ -515,13 +515,13 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
           <View className="tabs">
             <Text
               className={focusedKind === 4 ? 'tabs__item tabs__item--active' : 'tabs__item'}
-              onClick={() => { if (focusedKind !== 4) void Taro.redirectTo({ url: '/pages/verify/enterprise' }) }}
+              onClick={() => { setFocusedKind(4); setKind(4) }}
             >
               企业认证
             </Text>
             <Text
               className={focusedKind === 5 ? 'tabs__item tabs__item--active' : 'tabs__item'}
-              onClick={() => { if (focusedKind !== 5) void Taro.redirectTo({ url: '/pages/verify/institution' }) }}
+              onClick={() => { setFocusedKind(5); setKind(5) }}
             >
               机构认证
             </Text>
@@ -531,13 +531,13 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
           <View className="tabs">
             <Text
               className={focusedKind === 3 ? 'tabs__item tabs__item--active' : 'tabs__item'}
-              onClick={() => { if (focusedKind !== 3) void Taro.redirectTo({ url: '/pages/verify/person-enterprise' }) }}
+              onClick={() => { setFocusedKind(3); setKind(3) }}
             >
               个人组织认证
             </Text>
             <Text
               className={focusedKind === 6 ? 'tabs__item tabs__item--active' : 'tabs__item'}
-              onClick={() => { if (focusedKind !== 6) void Taro.redirectTo({ url: '/pages/verify/org-relation' }) }}
+              onClick={() => { setFocusedKind(6); setKind(6) }}
             >
               组织关系认证
             </Text>
