@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Button, Descriptions, Image, Input, Modal, Select, Space, Spin, Table, Tag, message } from 'antd'
+import { Button, Descriptions, Image, Input, Modal, Select, Space, Spin, Table, Tag, Typography, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { adminApi, type AdminContent } from '../api/admin'
 import { useServerTable } from '../hooks/useServerTable'
 import { useOwnerBriefs } from '../hooks/useOwnerBriefs'
 
-const STATUS: Record<number, { text: string; color: string }> = {  0: { text: '审核中', color: 'orange' },
+const STATUS: Record<number, { text: string; color: string }> = {  0: { text: '历史待审（V2.6 起不再产生）', color: 'default' },
   1: { text: '展示中', color: 'green' },
   2: { text: '已下架', color: 'default' },
 }
@@ -451,6 +451,10 @@ export default function Contents() {
 
   return (
     <>
+      <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
+        V2.6 起内容免审上线（发布即展示），这里用于<b>平台处置</b>：查看展示中内容、下架违规内容、
+        处理待恢复/回收站。下发内容由发布时的机审自动拦截，不再进入人工审核队列。
+      </Typography.Paragraph>
       <Space style={{ marginBottom: 16 }}>
         <Select
           allowClear
@@ -472,7 +476,6 @@ export default function Contents() {
           value={status}
           onChange={(v) => { setStatus(v); setPage(1) }}
           options={[
-            { value: 0, label: '审核中' },
             { value: 1, label: '展示中' },
             { value: 2, label: '已下架（含待恢复）' },
           ]}
@@ -484,19 +487,13 @@ export default function Contents() {
             setPage(1)
           }}
         >
-          恢复审核
+          待恢复内容
         </Button>
         <Button onClick={() => void reload()}>刷新</Button>
         <Button type={trashed ? 'primary' : 'default'} onClick={() => { setTrashed(!trashed); setPage(1) }}>
           {trashed ? '返回内容列表' : '回收站'}
         </Button>
-        <Button
-          type="primary"
-          disabled={trashed || !selectedRows.some((r) => r.status === 0)}
-          onClick={() => setBatch({ action: 'approve' })}
-        >
-          批量通过{selectedRows.filter((r) => r.status === 0).length > 0 ? `（${selectedRows.filter((r) => r.status === 0).length}）` : ''}
-        </Button>
+
         <Button
           disabled={trashed || !selectedRows.some((r) => r.status === 1)}
           onClick={() => setBatch({ action: 'takedown' })}
