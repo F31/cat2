@@ -25,6 +25,14 @@ export interface AdminOnboarding {
   status: number
   reject_reason?: string
   created_at?: string
+  // V2.6 入驻字段（人工审核用）
+  region_code?: string
+  industry_codes?: string[]
+  need_codes?: string[]
+  identity_tag?: string
+  org_type_code?: string
+  main_delivery?: string
+  intro?: string
 }
 
 export const profileApi = {

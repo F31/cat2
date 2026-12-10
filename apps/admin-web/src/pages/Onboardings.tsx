@@ -125,9 +125,35 @@ export default function Onboardings() {
       }
     >
       <Typography.Paragraph type="secondary">
-        个人：核验姓名与头像是否真实；组织：必须核验营业执照或相关资质。通过后才有"关注/收藏、入圈、看完整名片"权益；驳回退回注册用户权限。
+        人工审核为主、OCR 仅作辅助：个人核姓名/头像/区域/行业/身份标签/需求/简介；组织核名称/区域/行业/交付/需求/类型/资质/简介。
+        通过后才有「关注/收藏、入圈、看完整名片」权益；驳回退回注册用户权限。
       </Typography.Paragraph>
-      <Table rowKey="id" loading={loading} columns={columns} dataSource={rows} pagination={{ pageSize: 20 }} />
+      <Table
+        rowKey="id"
+        loading={loading}
+        columns={columns}
+        dataSource={rows}
+        pagination={{ pageSize: 20 }}
+        expandable={{
+          expandedRowRender: (r) => (
+            <div style={{ lineHeight: 1.9 }}>
+              <div>区域：{r.region_code || '-'}</div>
+              <div>行业：{(r.industry_codes ?? []).join('、') || '-'}</div>
+              <div>合作需求：{(r.need_codes ?? []).join('、') || '-'}</div>
+              {r.identity_type === 1 ? (
+                <div>身份标签：{r.identity_tag || '-'}</div>
+              ) : (
+                <>
+                  <div>组织类型：{r.org_type_code || '-'}</div>
+                  <div>主要交付：{r.main_delivery || '-'}</div>
+                  <div>资质材料：{r.license_file_ids?.length ?? 0} 份</div>
+                </>
+              )}
+              <div>简介：{r.intro || '-'}</div>
+            </div>
+          ),
+        }}
+      />
 
       <Modal
         open={Boolean(action)}
