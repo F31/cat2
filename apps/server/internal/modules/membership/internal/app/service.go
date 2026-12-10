@@ -38,6 +38,20 @@ var Schemas = []settings.Schema{
 	{Key: KeyYearFeeSVIP, Type: settings.TypeFen, Default: "199900", Description: "SVIP 年费"},
 	{Key: KeyDiscount3Y, Type: settings.TypeRate, Default: "9000", Description: "3 年折扣"},
 	{Key: KeyDiscount5Y, Type: settings.TypeRate, Default: "8000", Description: "5 年折扣"},
+
+	// V2.6 权益限额（后台系统设置可改；-1 = 不限，0 = 不可用）
+	{Key: "quota.contact.daily.free", Type: settings.TypeInt, Default: "0", Description: "免费：每日查看联系方式（0=不可见）"},
+	{Key: "quota.contact.daily.vip", Type: settings.TypeInt, Default: "10", Description: "VIP：每日查看联系方式"},
+	{Key: "quota.contact.daily.svip", Type: settings.TypeInt, Default: "-1", Description: "SVIP：每日查看联系方式（-1=不限）"},
+	{Key: "quota.chat.daily.free", Type: settings.TypeInt, Default: "0", Description: "免费：每日发起单聊（仅新建会话）"},
+	{Key: "quota.chat.daily.vip", Type: settings.TypeInt, Default: "5", Description: "VIP：每日发起单聊"},
+	{Key: "quota.chat.daily.svip", Type: settings.TypeInt, Default: "-1", Description: "SVIP：每日发起单聊"},
+	{Key: "quota.publish.daily.free", Type: settings.TypeInt, Default: "5", Description: "免费：每日平台发布条数"},
+	{Key: "quota.publish.daily.vip", Type: settings.TypeInt, Default: "20", Description: "VIP：每日平台发布条数"},
+	{Key: "quota.publish.daily.svip", Type: settings.TypeInt, Default: "100", Description: "SVIP：每日平台发布条数"},
+	{Key: "quota.circle_post.daily.free", Type: settings.TypeInt, Default: "3", Description: "免费：每日圈内发布（跨圈合计）"},
+	{Key: "quota.circle_post.daily.vip", Type: settings.TypeInt, Default: "10", Description: "VIP：每日圈内发布"},
+	{Key: "quota.circle_post.daily.svip", Type: settings.TypeInt, Default: "50", Description: "SVIP：每日圈内发布"},
 }
 
 // Repo 应用层仓储能力。

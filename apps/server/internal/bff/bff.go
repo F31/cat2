@@ -911,23 +911,23 @@ func (a *Aggregator) handleContact(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	uid := userIDFrom(req.Context())
-	// 防批量抓取：按用户/日限频（命中阈值即告警，p6 §1.5）
-	if a.contactLimited(req, uid) {
-		obs.Default().Alert("contact_scrape_suspected", "联系方式查看超日限频")
-		writeErrCode(w, http.StatusTooManyRequests, 120008, "今日查看联系方式次数已达上限")
-		a.auditContact(req, uid, id, audit.ResultDenied, "daily_limit")
-		return
-	}
-	_, active, err := a.deps.Membership.Me(req.Context(), uid)
-	if err != nil {
-		writeErrCode(w, http.StatusInternalServerError, 9, "服务错误")
-		return
-	}
-	if !active {
+	// V2.6 权益：免费不可见 / VIP 按日配额 / SVIP 不限；同一对象当天重复查看只计 1 次
+	limit := a.contactDailyLimit(req.Context(), uid)
+	if limit == 0 {
 		a.auditContact(req, uid, id, audit.ResultDenied, "not_member")
 		writeErrCode(w, http.StatusForbidden, 120007, "查看联系方式需要会员权益")
 		return
 	}
+	if limit > 0 && !a.contactSeen(req.Context(), uid, ref) {
+		if a.contactLimited(req, uid, limit) {
+			obs.Default().Alert("contact_scrape_suspected", "联系方式查看超日限频")
+			writeErrCode(w, http.StatusTooManyRequests, 120008, "今日查看联系方式次数已达上限")
+			a.auditContact(req, uid, id, audit.ResultDenied, "daily_limit")
+			return
+		}
+		a.contactMark(req.Context(), uid, ref)
+	}
+	var err error
 	var phone string
 	if isContent {
 		phone, err = a.deps.Content.ContactPhone(req.Context(), id)
@@ -938,7 +938,6 @@ func (a *Aggregator) handleContact(w http.ResponseWriter, req *http.Request) {
 		writeErrCode(w, http.StatusInternalServerError, 9, "服务错误")
 		return
 	}
-	a.contactCount(req, uid)
 	obs.Default().Inc("catcube_contact_reveal_total")
 	a.auditContact(req, uid, id, audit.ResultOK, "")
 	writeData(w, ContactData{Ref: ref, Phone: phone})
@@ -961,8 +960,50 @@ func (a *Aggregator) auditContact(req *http.Request, viewer, target int64, resul
 }
 
 // contactLimited 是否已达当日查看上限（含本次）。
-func (a *Aggregator) contactLimited(req *http.Request, uid int64) bool {
-	if a.deps.ContactDailyLimit <= 0 || a.deps.Cache == nil {
+// contactDailyLimit V2.6：按会员等级读取每日联系方式配额（0=不可见，-1=不限）。
+func (a *Aggregator) contactDailyLimit(ctx context.Context, uid int64) int64 {
+	tier := "free"
+	if level, active, err := a.deps.Membership.LevelOf(ctx, uid); err == nil && active {
+		tier = "vip"
+		if level >= 2 {
+			tier = "svip"
+		}
+	}
+	def := map[string]int64{"free": 0, "vip": 10, "svip": -1}[tier]
+	if a.deps.Settings == nil {
+		return def
+	}
+	if v, err := a.deps.Settings.Int(ctx, 1, "quota.contact.daily."+tier); err == nil {
+		return v
+	}
+	return def
+}
+
+// contactSeen 同一对象当天是否已查看过（重复查看不计数）。
+func (a *Aggregator) contactSeen(ctx context.Context, uid int64, ref string) bool {
+	if a.deps.Cache == nil {
+		return false
+	}
+	_, ok, err := a.deps.Cache.Get(ctx, contactSeenKey(uid, ref))
+	return err == nil && ok
+}
+
+// contactMark 标记对象已查看 + 当日计数 +1（TTL 至次日零点）。
+func (a *Aggregator) contactMark(ctx context.Context, uid int64, ref string) {
+	if a.deps.Cache == nil {
+		return
+	}
+	ttl := time.Until(nextDay())
+	_ = a.deps.Cache.Set(ctx, contactSeenKey(uid, ref), []byte("1"), ttl)
+	n := 0
+	if raw, ok, err := a.deps.Cache.Get(ctx, contactKey(uid)); err == nil && ok {
+		n, _ = strconv.Atoi(string(raw))
+	}
+	_ = a.deps.Cache.Set(ctx, contactKey(uid), []byte(strconv.Itoa(n+1)), ttl)
+}
+
+func (a *Aggregator) contactLimited(req *http.Request, uid int64, limit int64) bool {
+	if limit <= 0 || a.deps.Cache == nil {
 		return false
 	}
 	raw, ok, err := a.deps.Cache.Get(req.Context(), contactKey(uid))
@@ -970,19 +1011,11 @@ func (a *Aggregator) contactLimited(req *http.Request, uid int64) bool {
 		return false
 	}
 	n, _ := strconv.Atoi(string(raw))
-	return n >= a.deps.ContactDailyLimit
+	return int64(n) >= limit
 }
 
-// contactCount 计数 +1（TTL 至次日零点）。
-func (a *Aggregator) contactCount(req *http.Request, uid int64) {
-	if a.deps.ContactDailyLimit <= 0 || a.deps.Cache == nil {
-		return
-	}
-	n := 0
-	if raw, ok, err := a.deps.Cache.Get(req.Context(), contactKey(uid)); err == nil && ok {
-		n, _ = strconv.Atoi(string(raw))
-	}
-	_ = a.deps.Cache.Set(req.Context(), contactKey(uid), []byte(strconv.Itoa(n+1)), time.Until(nextDay()))
+func contactSeenKey(uid int64, ref string) string {
+	return "contact:seen:" + strconv.FormatInt(uid, 10) + ":" + ref + ":" + time.Now().Format("20060102")
 }
 
 func contactKey(uid int64) string {
