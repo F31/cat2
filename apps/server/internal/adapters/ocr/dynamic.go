@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,6 +33,10 @@ func (d *Dynamic) Recognize(ctx context.Context, req ports.OCRRequest) (ports.OC
 		return ports.OCRResult{}, err
 	}
 	if !cfg.enabled {
+		return ports.OCRResult{}, ports.ErrOCRDisabled
+	}
+	// 营业执照识别有独立开关（与身份证预检分开控制）
+	if strings.EqualFold(strings.TrimSpace(req.Purpose), "license") && !cfg.bizLicenseEnabled {
 		return ports.OCRResult{}, ports.ErrOCRDisabled
 	}
 	if cfg.secretID == "" || cfg.secretKey == "" {
@@ -63,6 +68,7 @@ type ocrConfig struct {
 	copyWarn            bool
 	periodComplete      bool
 	businessCertificate bool
+	bizLicenseEnabled   bool
 }
 
 func (d *Dynamic) load(ctx context.Context) (ocrConfig, error) {
@@ -81,6 +87,7 @@ func (d *Dynamic) load(ctx context.Context) (ocrConfig, error) {
 		return fallback
 	}
 	cfg.enabled = get("ocr.enabled", "false") == "true"
+	cfg.bizLicenseEnabled = get("ocr.biz_license_enabled", "false") == "true"
 	cfg.copyWarn = get("ocr.license.copy_warn", "true") == "true"
 	cfg.periodComplete = get("ocr.license.period_complete", "true") == "true"
 	cfg.businessCertificate = get("ocr.license.business_certificate", "false") == "true"
