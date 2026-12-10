@@ -189,6 +189,14 @@ export default function Onboardings() {
               {r.identity_type === 2 ? (
                 <div>
                   OCR 识别（辅助，不自动通过）：
+                  {(() => {
+                    const norm = (s?: string) => (s ?? '').replace(/\s|（|）|\(|\)/g, '').toUpperCase()
+                    const nameBad = norm(r.org_name) && norm(r.ocr?.org_name) && norm(r.org_name) !== norm(r.ocr?.org_name)
+                    const codeBad = norm(r.credit_code) && norm(r.ocr?.credit_code) && norm(r.credit_code) !== norm(r.ocr?.credit_code)
+                    return nameBad || codeBad ? (
+                      <Tag color="red" style={{ marginLeft: 8 }}>与填写值不一致</Tag>
+                    ) : null
+                  })()}
                   {r.ocr && Object.keys(r.ocr).length > 0 ? (
                     <>
                       名称 {r.ocr.org_name || '-'}；信用代码 {r.ocr.credit_code || '-'}；法人{' '}

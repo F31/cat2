@@ -77,11 +77,13 @@ type Onboarding struct {
 	MainDelivery  string   `json:"main_delivery,omitempty"`
 	Intro         string   `json:"intro,omitempty"`
 	// OCR 营业执照识别结果（审核辅助，不自动通过）
-	OCR          map[string]string `json:"ocr,omitempty"`
-	Status       int16             `json:"status"` // 0待审/1通过/2驳回
-	RejectReason string            `json:"reject_reason,omitempty"`
-	CreatedAt    time.Time         `json:"created_at"`
-	ReviewedAt   *time.Time        `json:"reviewed_at,omitempty"`
+	OCR map[string]string `json:"ocr,omitempty"`
+	// CreditCode 用户填写的统一社会信用代码（与 OCR 结果比对）
+	CreditCode   string     `json:"credit_code,omitempty"`
+	Status       int16      `json:"status"` // 0待审/1通过/2驳回
+	RejectReason string     `json:"reject_reason,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	ReviewedAt   *time.Time `json:"reviewed_at,omitempty"`
 }
 
 // OnboardingInput 入驻申请入参。
@@ -99,6 +101,7 @@ type OnboardingInput struct {
 	OrgTypeCode   string   `json:"org_type_code"`
 	MainDelivery  string   `json:"main_delivery"`
 	Intro         string   `json:"intro"`
+	CreditCode    string   `json:"credit_code"`
 }
 
 // AdminOrgInput 后台维护组织名片字段（不触碰联系方式/资质材料，避免误清空）。
@@ -117,6 +120,7 @@ type AdminOrgInput struct {
 	Association   string   `json:"association"`
 	IdentityTag   string   `json:"identity_tag"`
 	Intro         string   `json:"intro"`
+	CreditCode    string   `json:"credit_code"`
 }
 
 // Completion 画像完成度（第二层五项任一为空即未完成）。

@@ -35,6 +35,7 @@ export interface AdminOnboarding {
   intro?: string
   // OCR 营业执照识别结果（审核辅助）
   ocr?: Record<string, string>
+  credit_code?: string
 }
 
 export const profileApi = {

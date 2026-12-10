@@ -24,6 +24,7 @@ export default function OnboardingPage() {
   const [need, setNeed] = useState<string[]>([])
   const [identityTag, setIdentityTag] = useState('')
   const [orgType, setOrgType] = useState('')
+  const [creditCode, setCreditCode] = useState('')
   const [mainDelivery, setMainDelivery] = useState('')
   const [intro, setIntro] = useState('')
   const [current, setCurrent] = useState<Onboarding | null>(null)
@@ -68,6 +69,7 @@ export default function OnboardingPage() {
       setNeed(current.need_codes ?? [])
       setIdentityTag(current.identity_tag ?? '')
       setOrgType(current.org_type_code ?? '')
+      setCreditCode(current.credit_code ?? '')
       setMainDelivery(current.main_delivery ?? '')
       setIntro(current.intro ?? '')
     }
@@ -130,6 +132,7 @@ export default function OnboardingPage() {
         need_codes: need,
         identity_tag: identityType === 1 ? identityTag.trim() : undefined,
         org_type_code: identityType === 2 ? orgType.trim() : undefined,
+        credit_code: identityType === 2 ? creditCode.trim() : undefined,
         main_delivery: identityType === 2 ? mainDelivery.trim() : undefined,
         intro: intro.trim(),
       })
@@ -254,6 +257,7 @@ export default function OnboardingPage() {
             <TagPicker label="所属区域" dimension="region" multiple={false} value={region ? [region] : []} onChange={(v) => setRegion(v[0] ?? '')} />
             <TagPicker label="所属行业" dimension="industry" value={industry} onChange={setIndustry} />
             <FormField label="组织类型" required value={orgType} onChange={setOrgType} placeholder="企业 / 商协会·校友会 / 高校·科研 / 服务机构 / 其他" />
+            <FormField label="统一社会信用代码" value={creditCode} onChange={setCreditCode} placeholder="选填；填了会与营业执照识别结果比对" />
             <FormField label="主要交付" required value={mainDelivery} onChange={setMainDelivery} placeholder="对外提供的核心产品或服务" />
             <TagPicker label="合作需求" dimension="cooperation_demand" value={need} onChange={setNeed} />
             <FormField label="组织简介" required multiline value={intro} onChange={setIntro} placeholder="一段话介绍组织" />

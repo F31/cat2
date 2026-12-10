@@ -57,6 +57,8 @@ export interface Me {
   org_type_code?: string
   main_delivery?: string
   intro?: string
+  credit_code?: string
+  ocr?: Record<string, string>
   status: number
   identity_type?: number
   authz_ver?: number
@@ -390,6 +392,8 @@ export interface Onboarding {
   org_type_code?: string
   main_delivery?: string
   intro?: string
+  credit_code?: string
+  ocr?: Record<string, string>
   status: number
   reject_reason?: string
   created_at?: string
@@ -920,6 +924,7 @@ export function createClient(opts: ClientOptions) {
       org_type_code?: string
       main_delivery?: string
       intro?: string
+      credit_code?: string
     }) {
       return call<Onboarding>('POST', '/onboarding', body)
     },

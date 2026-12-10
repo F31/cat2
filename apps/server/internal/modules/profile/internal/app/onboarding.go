@@ -66,6 +66,7 @@ func (s *Service) SubmitOnboarding(ctx context.Context, userID int64, in prfcont
 		extra["identity_tag"] = strings.TrimSpace(in.IdentityTag)
 	} else {
 		extra["org_type_code"] = strings.TrimSpace(in.OrgTypeCode)
+		extra["credit_code"] = strings.ToUpper(strings.TrimSpace(in.CreditCode))
 		extra["main_delivery"] = strings.TrimSpace(in.MainDelivery)
 	}
 	rec := infra.Onboarding{
@@ -175,6 +176,7 @@ func toOnboarding(o infra.Onboarding) prfcontract.Onboarding {
 			ocrOut[k] = s
 		}
 	}
+	creditCode, _ := o.Extra["credit_code"].(string)
 	region, _ := o.Extra["region_code"].(string)
 	tag, _ := o.Extra["identity_tag"].(string)
 	orgType, _ := o.Extra["org_type_code"].(string)
@@ -186,7 +188,7 @@ func toOnboarding(o infra.Onboarding) prfcontract.Onboarding {
 		ID: o.ID, UserID: o.UserID, IdentityType: o.IdentityType, Name: o.Name,
 		AvatarFileID: o.AvatarFileID, OrgName: o.OrgName, LicenseFileIDs: o.LicenseFileIDs,
 		Status: o.Status, RejectReason: o.RejectReason, CreatedAt: o.CreatedAt, ReviewedAt: o.ReviewedAt,
-		RegionCode: region, IndustryCodes: industry, NeedCodes: need, OCR: ocrOut,
+		RegionCode: region, IndustryCodes: industry, NeedCodes: need, OCR: ocrOut, CreditCode: creditCode,
 		IdentityTag: tag, OrgTypeCode: orgType, MainDelivery: delivery, Intro: intro,
 	}
 }
