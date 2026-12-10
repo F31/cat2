@@ -101,6 +101,9 @@ CREATE INDEX IF NOT EXISTS idx_prf_onboarding_status ON prf_onboarding(status, c
 CREATE UNIQUE INDEX IF NOT EXISTS uq_prf_onboarding_pending ON prf_onboarding(user_id) WHERE status=0;
 CREATE INDEX IF NOT EXISTS idx_prf_onboarding_user ON prf_onboarding(user_id, status);
 
+-- V2.6 入驻字段：个人 6 项 / 组织 8 项，类型差异化字段存 extra
+ALTER TABLE prf_onboarding ADD COLUMN IF NOT EXISTS extra jsonb;
+
 -- 存量用户视为已入驻：他们早已完成身份选择（并大多已实名/认证），
 -- 不应因为新上线"入驻审核"而突然失去关注/收藏/入圈权益。新用户才需要申请。
 INSERT INTO prf_onboarding (id, user_id, identity_type, name, avatar_file_id, license_file_ids, status, reviewed_at)

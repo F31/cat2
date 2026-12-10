@@ -50,6 +50,13 @@ export interface Me {
   id: string
   nickname?: string
   avatar_file_id?: string
+  region_code?: string
+  industry_codes?: string[]
+  need_codes?: string[]
+  identity_tag?: string
+  org_type_code?: string
+  main_delivery?: string
+  intro?: string
   status: number
   identity_type?: number
   authz_ver?: number
@@ -376,6 +383,13 @@ export interface Onboarding {
   avatar_file_id?: string
   org_name?: string
   license_file_ids?: string[]
+  region_code?: string
+  industry_codes?: string[]
+  need_codes?: string[]
+  identity_tag?: string
+  org_type_code?: string
+  main_delivery?: string
+  intro?: string
   status: number
   reject_reason?: string
   created_at?: string
@@ -897,6 +911,13 @@ export function createClient(opts: ClientOptions) {
       avatar_file_id?: string
       org_name?: string
       license_file_ids?: string[]
+      region_code?: string
+      industry_codes?: string[]
+      need_codes?: string[]
+      identity_tag?: string
+      org_type_code?: string
+      main_delivery?: string
+      intro?: string
     }) {
       return call<Onboarding>('POST', '/onboarding', body)
     },

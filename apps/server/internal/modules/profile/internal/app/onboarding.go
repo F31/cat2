@@ -44,9 +44,32 @@ func (s *Service) SubmitOnboarding(ctx context.Context, userID int64, in prfcont
 	if certified && orgName == "" {
 		orgName = name
 	}
+	// V2.6 必填：个人 6 项（名字/区域/行业/身份标签/合作需求/简介）；
+	// 组织 8 项（组织名称/区域/行业/主要交付/合作需求/组织类型/资质证明/组织简介）
+	if in.RegionCode == "" || len(in.IndustryCodes) == 0 || len(in.NeedCodes) == 0 || strings.TrimSpace(in.Intro) == "" {
+		return prfcontract.Onboarding{}, domain.ErrInvalidInput
+	}
+	if in.IdentityType == 1 && strings.TrimSpace(in.IdentityTag) == "" {
+		return prfcontract.Onboarding{}, domain.ErrInvalidInput
+	}
+	if in.IdentityType == 2 && (strings.TrimSpace(in.OrgTypeCode) == "" || strings.TrimSpace(in.MainDelivery) == "") {
+		return prfcontract.Onboarding{}, domain.ErrInvalidInput
+	}
+	extra := map[string]any{
+		"region_code":    in.RegionCode,
+		"industry_codes": in.IndustryCodes,
+		"need_codes":     in.NeedCodes,
+		"intro":          strings.TrimSpace(in.Intro),
+	}
+	if in.IdentityType == 1 {
+		extra["identity_tag"] = strings.TrimSpace(in.IdentityTag)
+	} else {
+		extra["org_type_code"] = strings.TrimSpace(in.OrgTypeCode)
+		extra["main_delivery"] = strings.TrimSpace(in.MainDelivery)
+	}
 	rec := infra.Onboarding{
 		ID: int64(ids.New()), UserID: userID, IdentityType: in.IdentityType,
-		Name: name, AvatarFileID: in.AvatarFileID, OrgName: orgName, LicenseFileIDs: lic,
+		Name: name, AvatarFileID: in.AvatarFileID, OrgName: orgName, LicenseFileIDs: lic, Extra: extra,
 	}
 	if certified {
 		if err := s.repo.SubmitApprovedOnboarding(ctx, rec); err != nil {
@@ -110,10 +133,35 @@ func (s *Service) DecideOnboarding(ctx context.Context, id, reviewerID int64, pa
 	return nil
 }
 
+func toStrings(v any) []string {
+	switch t := v.(type) {
+	case []any:
+		out := make([]string, 0, len(t))
+		for _, x := range t {
+			if s, ok := x.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	case []string:
+		return t
+	}
+	return nil
+}
+
 func toOnboarding(o infra.Onboarding) prfcontract.Onboarding {
+	region, _ := o.Extra["region_code"].(string)
+	tag, _ := o.Extra["identity_tag"].(string)
+	orgType, _ := o.Extra["org_type_code"].(string)
+	delivery, _ := o.Extra["main_delivery"].(string)
+	intro, _ := o.Extra["intro"].(string)
+	industry := toStrings(o.Extra["industry_codes"])
+	need := toStrings(o.Extra["need_codes"])
 	return prfcontract.Onboarding{
 		ID: o.ID, UserID: o.UserID, IdentityType: o.IdentityType, Name: o.Name,
 		AvatarFileID: o.AvatarFileID, OrgName: o.OrgName, LicenseFileIDs: o.LicenseFileIDs,
 		Status: o.Status, RejectReason: o.RejectReason, CreatedAt: o.CreatedAt, ReviewedAt: o.ReviewedAt,
+		RegionCode: region, IndustryCodes: industry, NeedCodes: need,
+		IdentityTag: tag, OrgTypeCode: orgType, MainDelivery: delivery, Intro: intro,
 	}
 }

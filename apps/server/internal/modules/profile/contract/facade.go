@@ -61,17 +61,25 @@ type IdentityChange struct {
 // Onboarding 入驻申请/审核结果。
 // 个人：name 必填、avatar 建议但不强制；组织：org_name + 营业执照/资质文件必填。
 type Onboarding struct {
-	ID             int64      `json:"id,string"`
-	UserID         int64      `json:"user_id,string"`
-	IdentityType   int16      `json:"identity_type"`
-	Name           string     `json:"name,omitempty"`
-	AvatarFileID   int64      `json:"avatar_file_id,string,omitempty"`
-	OrgName        string     `json:"org_name,omitempty"`
-	LicenseFileIDs []int64    `json:"license_file_ids,omitempty"`
-	Status         int16      `json:"status"` // 0待审/1通过/2驳回
-	RejectReason   string     `json:"reject_reason,omitempty"`
-	CreatedAt      time.Time  `json:"created_at"`
-	ReviewedAt     *time.Time `json:"reviewed_at,omitempty"`
+	ID             int64   `json:"id,string"`
+	UserID         int64   `json:"user_id,string"`
+	IdentityType   int16   `json:"identity_type"`
+	Name           string  `json:"name,omitempty"`
+	AvatarFileID   int64   `json:"avatar_file_id,string,omitempty"`
+	OrgName        string  `json:"org_name,omitempty"`
+	LicenseFileIDs []int64 `json:"license_file_ids,omitempty"`
+	// V2.6 类型差异化字段
+	RegionCode    string     `json:"region_code,omitempty"`
+	IndustryCodes []string   `json:"industry_codes,omitempty"`
+	NeedCodes     []string   `json:"need_codes,omitempty"`
+	IdentityTag   string     `json:"identity_tag,omitempty"`
+	OrgTypeCode   string     `json:"org_type_code,omitempty"`
+	MainDelivery  string     `json:"main_delivery,omitempty"`
+	Intro         string     `json:"intro,omitempty"`
+	Status        int16      `json:"status"` // 0待审/1通过/2驳回
+	RejectReason  string     `json:"reject_reason,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+	ReviewedAt    *time.Time `json:"reviewed_at,omitempty"`
 }
 
 // OnboardingInput 入驻申请入参。
@@ -81,6 +89,14 @@ type OnboardingInput struct {
 	AvatarFileID   int64   `json:"avatar_file_id"`
 	OrgName        string  `json:"org_name"`
 	LicenseFileIDs []int64 `json:"license_file_ids"`
+	// V2.6 类型差异化字段
+	RegionCode    string   `json:"region_code"`
+	IndustryCodes []string `json:"industry_codes"`
+	NeedCodes     []string `json:"need_codes"`
+	IdentityTag   string   `json:"identity_tag"`
+	OrgTypeCode   string   `json:"org_type_code"`
+	MainDelivery  string   `json:"main_delivery"`
+	Intro         string   `json:"intro"`
 }
 
 // AdminOrgInput 后台维护组织名片字段（不触碰联系方式/资质材料，避免误清空）。

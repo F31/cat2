@@ -20,27 +20,41 @@ type Onboarding struct {
 	AvatarFileID   int64
 	OrgName        string
 	LicenseFileIDs []int64
-	Status         int16 // 0待审/1通过/2驳回
-	RejectReason   string
-	CreatedAt      time.Time
-	ReviewedAt     *time.Time
+	// Extra 类型差异化字段（区域/行业/需求/组织类型/交付/简介/身份标签）
+	Extra        map[string]any
+	Status       int16 // 0待审/1通过/2驳回
+	RejectReason string
+	CreatedAt    time.Time
+	ReviewedAt   *time.Time
 }
 
 const onboardingCols = `id, user_id, identity_type, name, COALESCE(avatar_file_id,0), org_name,
-	COALESCE(license_file_ids,'[]'::jsonb), status, reject_reason, created_at`
+	COALESCE(license_file_ids,'[]'::jsonb), status, reject_reason, created_at, extra`
 
 func scanOnboarding(row pgx.Row) (Onboarding, error) {
 	var o Onboarding
 	var raw []byte
+	var extra []byte
 	err := row.Scan(&o.ID, &o.UserID, &o.IdentityType, &o.Name, &o.AvatarFileID, &o.OrgName,
-		&raw, &o.Status, &o.RejectReason, &o.CreatedAt)
+		&raw, &o.Status, &o.RejectReason, &o.CreatedAt, &extra)
 	if err != nil {
 		return o, err
 	}
 	if len(raw) > 0 {
 		_ = json.Unmarshal(raw, &o.LicenseFileIDs)
 	}
+	if len(extra) > 0 {
+		_ = json.Unmarshal(extra, &o.Extra)
+	}
 	return o, nil
+}
+
+func extraJSON(m map[string]any) []byte {
+	if len(m) == 0 {
+		return nil
+	}
+	b, _ := json.Marshal(m)
+	return b
 }
 
 // SubmitOnboarding 提交入驻申请（覆盖同一用户旧的待审记录）。
@@ -55,9 +69,9 @@ func (s *Store) SubmitOnboarding(ctx context.Context, o Onboarding) error {
 			return err
 		}
 		_, err := tx.Exec(ctx, `
-			INSERT INTO prf_onboarding (id, user_id, identity_type, name, avatar_file_id, org_name, license_file_ids, status)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,0)`,
-			o.ID, o.UserID, o.IdentityType, o.Name, avatar, o.OrgName, lic)
+			INSERT INTO prf_onboarding (id, user_id, identity_type, name, avatar_file_id, org_name, license_file_ids, status, extra)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,0,$8)`,
+			o.ID, o.UserID, o.IdentityType, o.Name, avatar, o.OrgName, lic, extraJSON(o.Extra))
 		return err
 	})
 }
@@ -74,9 +88,9 @@ func (s *Store) SubmitApprovedOnboarding(ctx context.Context, o Onboarding) erro
 			return err
 		}
 		_, err := tx.Exec(ctx, `
-			INSERT INTO prf_onboarding (id, user_id, identity_type, name, avatar_file_id, org_name, license_file_ids, status, reviewed_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,1,now())`,
-			o.ID, o.UserID, o.IdentityType, o.Name, avatar, o.OrgName, lic)
+			INSERT INTO prf_onboarding (id, user_id, identity_type, name, avatar_file_id, org_name, license_file_ids, status, reviewed_at, extra)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,1,now(),$8)`,
+			o.ID, o.UserID, o.IdentityType, o.Name, avatar, o.OrgName, lic, extraJSON(o.Extra))
 		return err
 	})
 }

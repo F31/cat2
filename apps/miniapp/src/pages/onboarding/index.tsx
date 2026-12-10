@@ -7,6 +7,7 @@ import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import FormField from '../../components/FormField'
 import Uploader from '../../components/Uploader'
+import TagPicker from '../../components/TagPicker'
 import StateView from '../../components/StateView'
 
 // 身份核验（入驻）：先明显的个人/组织二选一，再按身份填写不同资料。
@@ -18,11 +19,20 @@ export default function OnboardingPage() {
   const [avatar, setAvatar] = useState('')
   const [orgName, setOrgName] = useState('')
   const [licenses, setLicenses] = useState<string[]>([])
+  const [region, setRegion] = useState('')
+  const [industry, setIndustry] = useState<string[]>([])
+  const [need, setNeed] = useState<string[]>([])
+  const [identityTag, setIdentityTag] = useState('')
+  const [orgType, setOrgType] = useState('')
+  const [mainDelivery, setMainDelivery] = useState('')
+  const [intro, setIntro] = useState('')
   const [current, setCurrent] = useState<Onboarding | null>(null)
   const [orgCertified, setOrgCertified] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  // 提交成功页（V2.6：入驻成功页，引导继续实名）
+  const [submitted, setSubmitted] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -53,6 +63,13 @@ export default function OnboardingPage() {
       setAvatar(current.avatar_file_id || '')
       setOrgName(current.org_name || '')
       setLicenses(current.license_file_ids ?? [])
+      setRegion(current.region_code ?? '')
+      setIndustry(current.industry_codes ?? [])
+      setNeed(current.need_codes ?? [])
+      setIdentityTag(current.identity_tag ?? '')
+      setOrgType(current.org_type_code ?? '')
+      setMainDelivery(current.main_delivery ?? '')
+      setIntro(current.intro ?? '')
     }
   }, [current])
 
@@ -64,6 +81,30 @@ export default function OnboardingPage() {
   const submit = async () => {
     if (!name.trim()) {
       Taro.showToast({ title: identityType === 2 ? '请填写联系人姓名' : '请填写姓名/昵称', icon: 'none' })
+      return
+    }
+    if (!region) {
+      Taro.showToast({ title: '请选择所属区域', icon: 'none' })
+      return
+    }
+    if (industry.length === 0) {
+      Taro.showToast({ title: '请选择所属行业', icon: 'none' })
+      return
+    }
+    if (need.length === 0) {
+      Taro.showToast({ title: '请选择合作需求', icon: 'none' })
+      return
+    }
+    if (!intro.trim()) {
+      Taro.showToast({ title: '请填写简介', icon: 'none' })
+      return
+    }
+    if (identityType === 1 && !identityTag.trim()) {
+      Taro.showToast({ title: '请填写身份标签', icon: 'none' })
+      return
+    }
+    if (identityType === 2 && (!orgType.trim() || !mainDelivery.trim())) {
+      Taro.showToast({ title: '请填写组织类型与主要交付', icon: 'none' })
       return
     }
     if (identityType === 2) {
@@ -84,9 +125,16 @@ export default function OnboardingPage() {
         avatar_file_id: identityType === 1 && avatar ? avatar : undefined,
         org_name: identityType === 2 ? orgName.trim() : undefined,
         license_file_ids: identityType === 2 ? licenses : undefined,
+        region_code: region,
+        industry_codes: industry,
+        need_codes: need,
+        identity_tag: identityType === 1 ? identityTag.trim() : undefined,
+        org_type_code: identityType === 2 ? orgType.trim() : undefined,
+        main_delivery: identityType === 2 ? mainDelivery.trim() : undefined,
+        intro: intro.trim(),
       })
       Taro.showToast({ title: '已提交，等待审核', icon: 'success' })
-      setStep('choose')
+      setSubmitted(true)
       void load()
     } catch (e) {
       const msg = e instanceof Error ? e.message.replace(/^profile:\s*/i, '') : ''
@@ -118,6 +166,29 @@ export default function OnboardingPage() {
       <View className="detail-block">
         <Text className="detail-block__title">未通过</Text>
         <Text className="detail-block__body">{current.reject_reason || '资料不足，请核对后重新提交。'}</Text>
+      </View>
+    )
+  }
+
+  // 提交成功页
+  if (submitted) {
+    return (
+      <View className={`page ${fontClass()}`}>
+        <View className="detail-block">
+          <Text className="detail-block__title">提交成功</Text>
+          <Text className="detail-block__body">
+            身份核验已提交{current?.status === 1 ? '并已通过' : '，平台会在 1-3 个工作日内完成审核'}。
+          </Text>
+          <Text className="detail-block__body">
+            通过后可关注/收藏、查看完整名片、使用消息与圈子；下一步完成实名认证即可发布内容。
+          </Text>
+        </View>
+        <Button className="btn-primary" onClick={() => void Taro.navigateTo({ url: '/pages/verify/person' })}>
+          去实名认证
+        </Button>
+        <Button className="btn-secondary" onClick={() => setSubmitted(false)}>
+          返回
+        </Button>
       </View>
     )
   }
@@ -178,13 +249,19 @@ export default function OnboardingPage() {
 
         {identityType === 2 ? (
           <>
-            <FormField label="企业 / 机构全称" required value={orgName} onChange={setOrgName} placeholder="与营业执照一致" />
+            <FormField label="组织名称" required value={orgName} onChange={setOrgName} placeholder="与营业执照一致" />
             <FormField label="联系人姓名" required value={name} onChange={setName} placeholder="负责对接的人" />
+            <TagPicker label="所属区域" dimension="region" multiple={false} value={region ? [region] : []} onChange={(v) => setRegion(v[0] ?? '')} />
+            <TagPicker label="所属行业" dimension="industry" value={industry} onChange={setIndustry} />
+            <FormField label="组织类型" required value={orgType} onChange={setOrgType} placeholder="企业 / 商协会·校友会 / 高校·科研 / 服务机构 / 其他" />
+            <FormField label="主要交付" required value={mainDelivery} onChange={setMainDelivery} placeholder="对外提供的核心产品或服务" />
+            <TagPicker label="合作需求" dimension="cooperation_demand" value={need} onChange={setNeed} />
+            <FormField label="组织简介" required multiline value={intro} onChange={setIntro} placeholder="一段话介绍组织" />
             {orgCertified ? (
               <Text className="form-field__hint">已通过企业/机构认证：免传营业执照，提交后直接通过。</Text>
             ) : (
               <Uploader
-                label="营业执照 / 资质文件（必传）"
+                label="资质证明（营业执照等，必传）"
                 required
                 max={3}
                 value={licenses}
@@ -202,6 +279,11 @@ export default function OnboardingPage() {
               value={avatar ? [avatar] : []}
               onChange={(v) => setAvatar(v[0] ?? '')}
             />
+            <TagPicker label="所属区域" dimension="region" multiple={false} value={region ? [region] : []} onChange={(v) => setRegion(v[0] ?? '')} />
+            <TagPicker label="所属行业" dimension="industry" value={industry} onChange={setIndustry} />
+            <FormField label="身份标签" required value={identityTag} onChange={setIdentityTag} placeholder="如：产业投资人 / 园区招商" />
+            <TagPicker label="合作需求" dimension="cooperation_demand" value={need} onChange={setNeed} />
+            <FormField label="个人简介" required multiline value={intro} onChange={setIntro} placeholder="一段话介绍自己" />
           </>
         )}
 
