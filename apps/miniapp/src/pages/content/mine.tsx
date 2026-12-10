@@ -15,7 +15,7 @@ interface MineItem {
   pending_action?: string
 }
 
-const STATUS_LABEL: Record<number, string> = { 0: '审核中', 1: '展示中', 2: '已下架' }
+const STATUS_LABEL: Record<number, string> = { 0: '展示中', 1: '展示中', 2: '已下架' }
 
 // 我的发布：按类型筛选，点进入详情，右上发布入口。
 export default function MyContents() {
@@ -125,10 +125,10 @@ export default function MyContents() {
               <Text className="mine-card__hint">
                 {it.status === 2
                   ? it.pending_action === 'restore'
-                    ? '恢复审核中，请等待平台处理'
+                    ? '已重新提交，稍后自动检测'
                     : `已下架：${it.reject_reason || '如有异议可提交申诉'}`
                   : it.status === 0
-                    ? '审核中，修改后需重新审核'
+                    ? '已下架，修改后可重新发布'
                     : '展示中，修改后需重新审核'}
               </Text>
               <View className="mine-card__actions">

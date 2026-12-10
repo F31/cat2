@@ -330,7 +330,7 @@ export default function Publish() {
       if (isEdit) {
         await api.updateContent(editId, body)
         markAdopted(true)
-        Taro.showToast({ title: '已提交修改，等待审核', icon: 'none' })
+        Taro.showToast({ title: '修改已发布', icon: 'success' })
         setTimeout(() => Taro.navigateBack(), 700)
         return
       }
@@ -349,7 +349,7 @@ export default function Publish() {
       }
       markAdopted(true) // AI 草稿被采用（人在回路确认后）
       Taro.showToast({
-        title: circleCreated ? '已提交并创建活动圈' : circleFailed ? '已提交，自动建圈失败' : '已提交审核',
+        title: circleCreated ? '已发布并创建活动圈' : circleFailed ? '已发布，自动建圈失败' : '发布成功',
         icon: circleCreated ? 'success' : 'none',
       })
       setTimeout(() => Taro.navigateBack(), 700)
@@ -388,7 +388,7 @@ export default function Publish() {
         <View className="detail-block">
           <Text className="detail-block__title">修改内容</Text>
           <Text className="detail-block__body">
-            保存后进入「审核中」，审核通过前不在广场展示；审核期间不可再次修改。
+            保存后立即展示；若未通过自动检测会被下架，可修改后重新发布。
           </Text>
         </View>
       ) : (
@@ -505,7 +505,7 @@ export default function Publish() {
       ) : null}
 
       <Button className="btn-primary" loading={submitting || loadingEdit} onClick={() => void submit()}>
-        {isEdit ? '保存并提交审核' : '提交审核'}
+        {isEdit ? '保存并发布' : '立即发布'}
       </Button>
     </View>
   )

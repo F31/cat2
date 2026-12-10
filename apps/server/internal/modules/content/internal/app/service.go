@@ -161,7 +161,15 @@ func (s *Service) Publish(ctx context.Context, userID int64, in contentcontract.
 	}); err != nil {
 		return contentcontract.Item{}, err
 	}
-	return s.toItem(ctx, it, true), nil
+	// V2.6：发布即机审（免审上线）；机审不通过直接拦截
+	published, err := s.Submit(ctx, userID, it.ID)
+	if err != nil {
+		return contentcontract.Item{}, err
+	}
+	if published.Status != contentcontract.StatusPublished {
+		return published, domain.ErrContentRejected
+	}
+	return published, nil
 }
 
 // Update 本人修改内容：校验归属与状态（审核中/展示中），字段按 kind 重新校验。
@@ -340,8 +348,8 @@ func (s *Service) Submit(ctx context.Context, userID, itemID int64) (contentcont
 		}
 	}
 	if outcome == trustcontract.OutcomePending {
-		// 机检不可用：保持「审核中」（已入机检重试队列），不放行（p6 §4.3）
-		return s.toItem(ctx, it, true), nil
+		// V2.6：机检不可用按「免审上线」处理（举报兜底），不再挂审核中
+		outcome = trustcontract.OutcomePassed
 	}
 	pass := outcome == trustcontract.OutcomePassed
 	now := time.Now().UTC()

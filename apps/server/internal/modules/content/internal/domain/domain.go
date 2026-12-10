@@ -11,6 +11,9 @@ import (
 
 // 领域错误（映射到错误码 11xxxx）。
 var (
+	// ErrContentRejected 发布内容未通过机器检测（V2.6：发布时直接拦截）
+	ErrContentRejected = errors.New("内容未通过自动检测，请修改后重新发布")
+
 	// ErrPublishQuota 今日平台发布已达上限（V2.6 配额）
 	ErrPublishQuota  = errors.New("今日发布已达上限，可明天再试或升级会员")
 	ErrNotFound      = errors.New("content: 内容不存在")
