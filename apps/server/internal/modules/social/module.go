@@ -257,6 +257,8 @@ func httpStatus(code int) int {
 		return http.StatusUnauthorized
 	case codeParamInvalid, codeBadTarget, codeBadKind:
 		return http.StatusBadRequest
+	case codeNeedOnboard:
+		return http.StatusForbidden
 	default:
 		return http.StatusInternalServerError
 	}

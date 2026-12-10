@@ -1004,6 +1004,24 @@ func (s *Service) AdminReview(ctx context.Context, itemID int64, approve bool, r
 	if err != nil {
 		return contentcontract.Item{}, err
 	}
+	// V2.6：内容免审上线，展示中的内容也允许平台下架（举报/巡检）；通过则无操作
+	if it.Status == contentcontract.StatusPublished {
+		if approve {
+			return s.toItem(ctx, it, true), nil
+		}
+		it.Status = contentcontract.StatusTakenDown
+		it.RejectReason = "平台下架"
+		if err := s.pool.InTx(ctx, func(tx db.Tx) error {
+			if err := s.repo.UpdateStatus(ctx, tx, itemID, contentcontract.StatusTakenDown, "平台下架", nil); err != nil {
+				return err
+			}
+			return s.publish(ctx, tx, it, "平台下架", contentcontract.EventContentTakenDown)
+		}); err != nil {
+			return contentcontract.Item{}, err
+		}
+		it.RejectReason = "平台下架"
+		return s.toItem(ctx, it, true), nil
+	}
 	if it.Status != contentcontract.StatusReviewing {
 		return contentcontract.Item{}, domain.ErrInvalidState
 	}

@@ -15,8 +15,6 @@ CREATE TABLE IF NOT EXISTS soc_follow (
 CREATE INDEX IF NOT EXISTS idx_soc_follow_target ON soc_follow(followee_type, followee_id);
 
 -- V2.6：收藏快照（内容被删/下架后仍可展示标题并标记已失效）
-ALTER TABLE soc_favorite ADD COLUMN IF NOT EXISTS snapshot_title varchar(200) NOT NULL DEFAULT '';
-ALTER TABLE soc_favorite ADD COLUMN IF NOT EXISTS snapshot_cover varchar(64) NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS soc_favorite (
 	id bigint PRIMARY KEY,
@@ -29,6 +27,8 @@ CREATE TABLE IF NOT EXISTS soc_favorite (
 	UNIQUE (user_id, target_type, target_id)
 );
 CREATE INDEX IF NOT EXISTS idx_soc_favorite_user ON soc_favorite(user_id, kind, created_at DESC);
+ALTER TABLE soc_favorite ADD COLUMN IF NOT EXISTS snapshot_title varchar(200) NOT NULL DEFAULT '';
+ALTER TABLE soc_favorite ADD COLUMN IF NOT EXISTS snapshot_cover varchar(64) NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS soc_follow_unread (
 	user_id bigint PRIMARY KEY,

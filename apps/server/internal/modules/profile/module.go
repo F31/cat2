@@ -613,6 +613,8 @@ func writeCardErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrNameRequired), errors.Is(err, domain.ErrIntroTooLong),
 		errors.Is(err, domain.ErrStrengthTooLong):
 		writeErr(w, codeCardInvalid, err.Error())
+	case errors.Is(err, domain.ErrInvalidInput):
+		writeErr(w, codeCardInvalid, "请完整填写必填资料")
 	case errors.Is(err, domain.ErrInvalidTag):
 		writeErr(w, codeTagInvalid, "标签非法")
 	case errors.Is(err, domain.ErrFieldLocked):
