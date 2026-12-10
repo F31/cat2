@@ -50,7 +50,8 @@ export default function MyCardPreview() {
     imageUrl: avatarURL || DEFAULT_AVATAR,
   }))
 
-  const badges = certs.filter((c) => c.status === 1).map((c) => c.cert_type)
+  // 同一认证类型可能有多条通过记录（如改名后重新实名），按类型去重展示
+  const badges = Array.from(new Set(certs.filter((c) => c.status === 1).map((c) => c.cert_type)))
 
   return (
     <View className={`page ${fontClass()}`}>
