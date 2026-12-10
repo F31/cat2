@@ -92,6 +92,9 @@ export default function Settings() {
         <View className="menu__item" onClick={() => Taro.navigateTo({ url: '/pages/settings/agreement?type=terms' })}>
           <Text>使用须知</Text>
         </View>
+        <View className="menu__item" onClick={() => Taro.navigateTo({ url: '/pages/about/index' })}>
+          <Text>关于</Text>
+        </View>
         <View className="menu__item" onClick={() => Taro.navigateTo({ url: '/pages/settings/agreement?type=privacy' })}>
           <Text>隐私协议</Text>
         </View>

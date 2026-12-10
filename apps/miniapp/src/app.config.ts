@@ -15,6 +15,7 @@ export default defineAppConfig({
     'pages/feedback/index',
     'pages/mine/index',
     'pages/mine/activities',
+    'pages/about/index',
     'pages/settings/index',
     'pages/settings/agreement',
     'pages/settings/font',
