@@ -118,7 +118,7 @@ export default function CubeTab() {
     }
   }
 
-  const PLAN: Record<number, string> = { 1: '基础档', 2: '进阶档', 3: '高阶档' }
+  const PLAN: Record<number, string> = { 1: '小猫立方', 2: '大猫立方', 3: '大猫立方' }
   const visible = tab === 'created' ? cubes.filter((c) => c.leader_id === myId) : cubes
 
   if (!authed) {

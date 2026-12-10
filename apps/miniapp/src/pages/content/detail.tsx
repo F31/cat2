@@ -17,7 +17,7 @@ import ContentOwner from '../../components/ContentOwner'
 import { formatField } from '../../utils/contentFormat'
 import { isPast, timedInfo } from '../../utils/contentTime'
 
-const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员', 3: '企业版' }
+const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员', 3: 'SVIP 会员' }
 const SIGNUP_KINDS = new Set(['event', 'meeting'])
 const TIMED_KEYS = new Set(['start_at', 'end_at', 'location', 'venue_point', 'participant_limit', 'participant_count', 'signup_method', 'poster_file_id', 'intro'])
 const FIELD_LABELS: Record<string, string> = {

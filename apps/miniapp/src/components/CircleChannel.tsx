@@ -142,7 +142,7 @@ export default function CircleChannel({ refreshKey = 0 }: { refreshKey?: number 
         <View className="circle-card__title-wrap">
           <Text className="circle-card__title">{c.name}</Text>
           <Text className="circle-card__meta">
-            {c.member_count} 成员 · {c.type === 1 ? '常设圈' : '临时圈'}
+            {c.member_count} 成员 · {c.type === 1 ? '小猫圈' : '大猫圈'}
             {'owner_name' in c && c.owner_name ? ` · 圈主 ${c.owner_name}` : ''}
           </Text>
         </View>

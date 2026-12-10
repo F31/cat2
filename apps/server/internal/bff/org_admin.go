@@ -20,12 +20,11 @@ type orgCategory struct {
 }
 
 var orgCategories = []orgCategory{
-	{Code: "cooperation_circle", Label: "合作圈"},
+
 	{Code: "association", Label: "商协会 / 校友会"},
 	{Code: "research", Label: "大学 / 科研"},
 	{Code: "service_org", Label: "服务机构"},
 	{Code: "company", Label: "企业"},
-	{Code: "business_person", Label: "商务人士"},
 }
 
 func orgCategoryLabel(code string) string {

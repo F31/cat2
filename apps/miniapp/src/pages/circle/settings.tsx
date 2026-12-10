@@ -70,14 +70,12 @@ export default function CircleSettings() {
             <View className="detail-block">
               <Text className="detail-block__title">{circle.name}</Text>
               <Text className="detail-block__body">
-                {circle.type === 1 ? '常设圈' : '临时圈'} · {circle.member_count} 名成员 ·{' '}
+                {circle.type === 1 ? '小猫圈' : '大猫圈'} · {circle.member_count} 名成员 ·{' '}
                 {circle.status === 0 ? '进行中' : circle.status === 1 ? '已结束' : '已解散'}
               </Text>
             </View>
             {circle.status === 1 ? (
-              <Button className="btn-secondary" onClick={() => void convert()}>
-                转常设圈（不再到期）
-              </Button>
+              <Text className="form-field__hint">该圈已结束；V2.6 起圈子无期限，如需继续运营请新建小猫圈/大猫圈。</Text>
             ) : null}
             <Button className="btn-secondary" onClick={() => Taro.navigateTo({ url: `/pages/circle/applications?id=${id}` })}>
               审核入圈申请

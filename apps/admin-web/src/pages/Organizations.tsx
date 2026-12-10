@@ -28,12 +28,12 @@ import { verifyApi } from '../api/verify'
 import { buildDictTree, dictLabelMap, labelsOf, type TreeNode } from '../utils/dictTree'
 
 const ORG_TYPES = [
-  { value: 'cooperation_circle', label: '合作圈' },
+  
   { value: 'association', label: '商协会 / 校友会' },
   { value: 'research', label: '大学 / 科研' },
   { value: 'service_org', label: '服务机构' },
   { value: 'company', label: '企业' },
-  { value: 'business_person', label: '商务人士' },
+  
 ]
 const TYPE_LABEL = new Map(ORG_TYPES.map((t) => [t.value, t.label]))
 const STATUS: Record<number, { text: string; color: string }> = {

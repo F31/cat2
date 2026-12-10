@@ -288,7 +288,7 @@ export default function CircleDetail() {
           <View className="circle-hero__body">
             <Text className="circle-hero__title">{circle.name}</Text>
             <Text className="circle-hero__meta">
-              {circle.type === 1 ? '常设圈' : '临时圈'} · {circle.member_count} 人 · {circle.status === 0 ? '进行中' : circle.status === 1 ? '已结束' : '已解散'}
+              {circle.type === 1 ? '小猫圈' : '大猫圈'} · {circle.member_count} 人 · {circle.status === 0 ? '进行中' : circle.status === 1 ? '已结束' : '已解散'}
             </Text>
             <Text className="circle-hero__intro">{circle.intro || '暂无简介'}</Text>
           </View>

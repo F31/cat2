@@ -16,7 +16,7 @@ import { useMediaURL } from '../../hooks/useMediaURL'
 import { useShareCover } from '../../hooks/useShareCover'
 import { useAuthGate } from '../../hooks/useAuthGate'
 
-const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员', 3: '企业版' }
+const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员', 3: 'SVIP 会员' }
 
 // 我的 Tab：名片摘要 + 会员状态 + 完善资料 + 收藏/发布/关注入口。
 export default function Mine() {
