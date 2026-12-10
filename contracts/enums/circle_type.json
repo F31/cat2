@@ -1,5 +1,5 @@
-{ "name": "CircleType", "module": "circle", "note": "圈子类型",
+{ "name": "CircleType", "module": "circle", "note": "圈子类型（V2.6：按规模分两层，均无期限）",
   "values": [
-    { "key": "Permanent", "value": 1, "label": "常设" },
-    { "key": "Temporary", "value": 2, "label": "临时" }
+    { "key": "Small", "value": 1, "label": "小猫圈" },
+    { "key": "Big", "value": 2, "label": "大猫圈" }
   ] }

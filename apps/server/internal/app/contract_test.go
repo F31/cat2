@@ -213,7 +213,7 @@ func TestEnumContractsMatchBackend(t *testing.T) {
 		"CubeMemberRole":   {"None": int64(cubecontract.RoleNone), "Leader": int64(cubecontract.RoleLeader), "Honey": int64(cubecontract.RoleHoney), "Member": int64(cubecontract.RoleMember), "CoBuild": int64(cubecontract.RoleCoBuild)},
 		"PlanLevel":        {"Basic": int64(cubecontract.PlanBasic), "Plus": int64(cubecontract.PlanPlus), "Premium": int64(cubecontract.PlanPremium)},
 		"CircleStatus":     {"Active": int64(circlecontract.CircleActive), "Ended": int64(circlecontract.CircleEnded), "Dissolved": int64(circlecontract.CircleDissolved)},
-		"CircleType":       {"Permanent": int64(circlecontract.TypePermanent), "Temporary": int64(circlecontract.TypeTemporary)},
+		"CircleType":       {"Small": int64(circlecontract.TypeSmall), "Big": int64(circlecontract.TypeBig)},
 	}
 	ns := 0
 	for _, e := range entries {

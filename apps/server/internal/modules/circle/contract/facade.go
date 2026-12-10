@@ -17,8 +17,9 @@ const (
 
 // 圈类型。
 const (
-	TypePermanent int16 = 1 // 常设
-	TypeTemporary int16 = 2 // 临时
+	// V2.6：圈子不再有时效，按规模分两层
+	TypeSmall int16 = 1 // 小猫圈（1 个 · 10 人 · 不可挂载）
+	TypeBig   int16 = 2 // 大猫圈（VIP 5 / SVIP 10 · 50/200 人 · 可挂载）
 )
 
 // 成员加入途径。

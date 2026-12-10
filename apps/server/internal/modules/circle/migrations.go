@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS cir_circle (
 );
 CREATE INDEX IF NOT EXISTS idx_cir_circle_owner ON cir_circle(owner_user_id, status);
 CREATE INDEX IF NOT EXISTS idx_cir_circle_end ON cir_circle(status, end_at);
+-- V2.6：圈子无时效、按规模分两层（1 小猫 / 2 大猫）；老数据映射并清空到期
+UPDATE cir_circle SET type = CASE WHEN type = 2 THEN 1 ELSE 2 END, duration_days = 0, end_at = NULL;
 ALTER TABLE cir_circle ADD COLUMN IF NOT EXISTS prev_status smallint;
 ALTER TABLE cir_circle ADD COLUMN IF NOT EXISTS archived_at timestamptz;
 ALTER TABLE cir_circle ADD COLUMN IF NOT EXISTS source_ref varchar(64);

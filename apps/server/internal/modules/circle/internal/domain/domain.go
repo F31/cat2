@@ -87,6 +87,10 @@ var (
 	ErrNotMember = errors.New("circle: 不是该圈成员")
 	// ErrNotOnboard 未完成入驻（入圈要求入驻；建圈/发布要求实名）。
 	ErrNotOnboard = errors.New("circle: 请先完成入驻审核后再加入圈子")
+	// ErrSmallNoMount 小猫圈不支持挂载项目/产品/活动/会议（V2.6）
+	ErrSmallNoMount = errors.New("小猫圈不支持挂载，升级为大猫圈后可用")
+	// ErrMemberLimit 单圈人数已达上限（V2.6：小猫 10 / 大猫 50·200）
+	ErrMemberLimit = errors.New("圈子人数已达上限")
 )
 
 const (
@@ -106,9 +110,10 @@ func ValidateCreate(name string, typ int16, durationDays int) error {
 	if strings.TrimSpace(name) == "" || len([]rune(name)) > nameMax {
 		return ErrInvalidInput
 	}
-	if typ == 2 && !ValidDuration(durationDays) {
-		return ErrDuration
+	if typ != 1 && typ != 2 {
+		return ErrInvalidInput
 	}
+	_ = durationDays // V2.6：圈子无时效，保留形参以兼容调用方
 	return nil
 }
 

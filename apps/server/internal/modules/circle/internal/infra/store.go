@@ -351,6 +351,12 @@ func (s *Store) IsMember(ctx context.Context, circleID, userID int64) (bool, err
 }
 
 // ListMembers 成员 ID 列表。
+func (s *Store) CountMembers(ctx context.Context, circleID int64) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(1) FROM cir_member WHERE circle_id=$1 AND status=1`, circleID).Scan(&n)
+	return n, err
+}
+
 func (s *Store) ListMembers(ctx context.Context, circleID int64) ([]int64, error) {
 	rows, err := s.pool.Query(ctx, `SELECT user_ref FROM cir_member WHERE circle_id=$1 AND status=0 ORDER BY joined_at`, circleID)
 	if err != nil {

@@ -49,6 +49,8 @@ type Repo interface {
 	RemoveMember(ctx context.Context, q infra.Querier, circleID, userID int64) (bool, error)
 	IsMember(ctx context.Context, circleID, userID int64) (bool, error)
 	ListMembers(ctx context.Context, circleID int64) ([]int64, error)
+	// CountMembers 当前成员数（人数上限校验）
+	CountMembers(ctx context.Context, circleID int64) (int, error)
 	ListMemberDetails(ctx context.Context, circleID int64) ([]infra.MemberDetail, error)
 	ApplicationStatus(ctx context.Context, circleID, userID int64) (int16, bool, error)
 	UpsertApplication(ctx context.Context, q infra.Querier, id, circleID, userID int64) error
@@ -139,49 +141,42 @@ func (s *Service) Create(ctx context.Context, userID int64, in contract.CreateIn
 	if err := s.requireRealname(ctx, userID); err != nil {
 		return contract.CircleBrief{}, err
 	}
-	// 普通用户仅支持 30 天内临时圈；会员按等级扩展档位（数量/时长/常设圈）。
+	// V2.6：建圈 = 已入驻 + 已实名；小猫圈 1 个（永久），大猫圈 VIP 5 / SVIP 10；均无期限
 	member := s.hasCap(ctx, userID, "member.active")
 	if in.Auto && !member {
-		in.Type, in.DurationDays = contract.TypeTemporary, 30
+		in.Type = contract.TypeSmall
 	}
-	if !member && !in.Auto && (in.Type != 2 || in.DurationDays > 30) {
+	if in.Type != contract.TypeSmall && in.Type != contract.TypeBig {
+		in.Type = contract.TypeSmall
+	}
+	if !member && in.Type == contract.TypeBig {
 		return contract.CircleBrief{}, domain.ErrMemberOnly
-	}
-	// 建圈额度按会员等级分档：非会员 1/3，VIP 3/5，SVIP 5/10，企业版 10/20
-	dailyLimit, ownedLimit := 1, 3
-	switch {
-	case s.hasCap(ctx, userID, "member.enterprise"):
-		dailyLimit, ownedLimit = 10, 20
-	case s.hasCap(ctx, userID, "member.svip"):
-		dailyLimit, ownedLimit = 5, 10
-	case member:
-		dailyLimit, ownedLimit = 3, 5
-	}
-	n, err := s.repo.CountCreatedToday(ctx, userID)
-	if err != nil {
-		return contract.CircleBrief{}, err
-	}
-	if !in.Auto && n >= dailyLimit {
-		return contract.CircleBrief{}, domain.ErrCircleLimit
 	}
 	owned, err := s.repo.CountOwned(ctx, userID)
 	if err != nil {
 		return contract.CircleBrief{}, err
 	}
-	if !in.Auto && owned >= ownedLimit {
-		return contract.CircleBrief{}, domain.ErrCircleLimit
+	if !in.Auto {
+		if in.Type == contract.TypeSmall {
+			if owned >= 1 {
+				return contract.CircleBrief{}, domain.ErrCircleLimit
+			}
+		} else {
+			limit := 5
+			if s.hasCap(ctx, userID, "member.svip") {
+				limit = 10
+			}
+			if owned >= limit {
+				return contract.CircleBrief{}, domain.ErrCircleLimit
+			}
+		}
 	}
 	c := infra.Circle{
 		ID: int64(ids.New()), Name: in.Name, Intro: in.Intro, CoverFileID: in.CoverFileID,
 		RegionCode: in.RegionCode, Industry: in.IndustryCodes, Type: in.Type,
-		DurationDays: int16(in.DurationDays), OwnerUserID: userID, OrgID: in.OrgID, SourceRef: in.SourceRef,
+		DurationDays: 0, OwnerUserID: userID, OrgID: in.OrgID, SourceRef: in.SourceRef,
 	}
-	if in.Type == 1 {
-		c.DurationDays = 0
-	} else {
-		end := time.Now().UTC().AddDate(0, 0, in.DurationDays)
-		c.EndAt = &end
-	}
+	c.EndAt = nil
 	err = s.pool.InTx(ctx, func(tx db.Tx) error {
 		if err := s.repo.CreateCircle(ctx, tx, c); err != nil {
 			return err
@@ -230,7 +225,7 @@ func (s *Service) CreateFromContent(ctx context.Context, userID, itemID int64) (
 	}
 	cb, err := s.Create(ctx, userID, contract.CreateInput{
 		Name: name, Intro: intro, CoverFileID: it.CoverFileID, RegionCode: it.RegionCode,
-		IndustryCodes: it.TagSet.Industry, Type: contract.TypePermanent, SourceRef: sourceRef, Auto: true,
+		IndustryCodes: it.TagSet.Industry, Type: contract.TypeBig, SourceRef: sourceRef, Auto: true,
 	})
 	if err != nil {
 		// 并发下唯一索引冲突：回查已建圈子。
@@ -604,11 +599,20 @@ func (s *Service) JoinByInvite(ctx context.Context, userID int64, code string) (
 	if err != nil {
 		return contract.CircleBrief{}, domain.ErrInviteInvalid
 	}
-	// 入圈门槛：实名（设计图口径：实名认证后可创建/加入圈子），建圈/发布同为实名
-	if err := s.requireRealname(ctx, userID); err != nil {
-		return contract.CircleBrief{}, err
-	}
+	// V2.6：加入圈子不设门槛（注册即登录），但受单圈人数上限约束（小猫 10 / 大猫 50·200）
 	c, err := s.repo.GetCircle(ctx, circleID)
+	if err == nil {
+		limit := 10
+		if c.Type == contract.TypeBig {
+			limit = 50
+			if s.hasCap(ctx, c.OwnerUserID, "member.svip") {
+				limit = 200
+			}
+		}
+		if n, _ := s.repo.CountMembers(ctx, circleID); n >= limit {
+			return contract.CircleBrief{}, domain.ErrMemberLimit
+		}
+	}
 	if err != nil {
 		return contract.CircleBrief{}, err
 	}
@@ -1301,6 +1305,9 @@ func (s *Service) Mount(ctx context.Context, circleID, userID int64, itemRef str
 	}
 	if c.Status != contract.CircleActive {
 		return contract.Mount{}, false, domain.ErrEnded
+	}
+	if c.Type == contract.TypeSmall {
+		return contract.Mount{}, false, domain.ErrSmallNoMount
 	}
 	if ok, err := s.isMemberOrOwner(ctx, circleID, userID); err != nil || !ok {
 		return contract.Mount{}, false, domain.ErrNoPermission

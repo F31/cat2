@@ -32,14 +32,14 @@ func TestMachineCircle(t *testing.T) {
 }
 
 func TestValidateCreateAndDemand(t *testing.T) {
-	if err := ValidateCreate("圈子", 2, 30); err != nil {
-		t.Fatalf("合法临时圈: %v", err)
-	}
-	if err := ValidateCreate("圈子", 2, 15); err == nil {
-		t.Fatal("非法时长应拒绝")
-	}
 	if err := ValidateCreate("圈子", 1, 0); err != nil {
-		t.Fatalf("常设圈不校验时长: %v", err)
+		t.Fatalf("小猫圈应合法: %v", err)
+	}
+	if err := ValidateCreate("圈子", 2, 0); err != nil {
+		t.Fatalf("大猫圈应合法: %v", err)
+	}
+	if err := ValidateCreate("圈子", 3, 0); err == nil {
+		t.Fatal("非法类型应拒绝")
 	}
 	if err := ValidateDemand("标题", "内容"); err != nil {
 		t.Fatalf("合法需求: %v", err)
