@@ -1,14 +1,20 @@
 import { fontClass } from '../../services/font'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Taro from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
 import FormField from '../../components/FormField'
 import TagPicker from '../../components/TagPicker'
 import { api } from '../../services/request'
+import { requireActionReady } from '../../services/onboardGate'
 import { ensureLogin } from '../../services/auth'
+import { getToken } from '../../utils/token'
 
 // 创建猫立方：组名/区域/行业/方向/有啥/优势/合作 + 必配猫蜜（用户 ID）。
 export default function CubeCreate() {
+  useEffect(() => {
+    if (!getToken()) return
+    void requireActionReady('创建猫立方')
+  }, [])
   const [name, setName] = useState('')
   const [region, setRegion] = useState('')
   const [industry, setIndustry] = useState<string[]>([])

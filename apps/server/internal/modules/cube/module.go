@@ -94,6 +94,7 @@ const (
 	codeInternal     = 9 // 000009
 	codeNotFound     = 130001
 	codeNoPermission = 130002
+	codeNotOnboard   = 130006 // 130006 需先入驻
 	codeNotRealname  = 130003
 	codeHoney        = 130004
 	codeInviteBad    = 130005
@@ -719,6 +720,8 @@ func writeCubeErr(w http.ResponseWriter, err error) {
 		writeErr(w, codeRejectReason, err.Error())
 	case errors.Is(err, domain.ErrApportionClosed):
 		writeErr(w, codeApportionBad, err.Error())
+	case errors.Is(err, domain.ErrNotOnboarded):
+		writeErr(w, codeNotOnboard, err.Error())
 	case errors.Is(err, domain.ErrReadOnly), errors.Is(err, domain.ErrSmallModule):
 		writeErr(w, codeNoPermission, err.Error())
 	case errors.Is(err, domain.ErrBadTier):

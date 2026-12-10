@@ -18,6 +18,8 @@ var (
 	ErrInvalidState  = errors.New("content: 当前状态不可操作")
 	ErrTitleRequired = errors.New("content: 标题必填")
 	ErrTitleTooLong  = errors.New("content: 标题超长（≤50字）")
+	// ErrNotOnboarded 发布前需完成身份核验（入驻）
+	ErrNotOnboarded  = errors.New("请先完成身份核验（入驻）后再发布")
 	ErrNotRealname   = errors.New("content: 发布需先完成实名认证")
 	ErrRestricted    = errors.New("content: 账号处于限制期，禁止发布")
 	ErrKindUnknown   = errors.New("content: 未知内容类型")

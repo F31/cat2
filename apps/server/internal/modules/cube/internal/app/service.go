@@ -152,6 +152,11 @@ func (s *Service) Create(ctx context.Context, userID int64, in contract.CreateIn
 	if err := s.requireRealname(ctx, userID); err != nil {
 		return contract.CubeBrief{}, err
 	}
+	if s.policy != nil {
+		if ok, err := s.policy.Has(ctx, s.policy.NewActor(userID, 1), "profile.onboarded"); err == nil && !ok {
+			return contract.CubeBrief{}, domain.ErrNotOnboarded
+		}
+	}
 	if err := s.requireRealname(ctx, in.HoneyUserID); err != nil {
 		if errors.Is(err, domain.ErrNotRealname) {
 			return contract.CubeBrief{}, domain.ErrHoneyUnverified
@@ -230,6 +235,11 @@ func (s *Service) JoinByCode(ctx context.Context, userID int64, code string) (co
 	}
 	if err := s.requireRealname(ctx, userID); err != nil {
 		return contract.CubeBrief{}, err
+	}
+	if s.policy != nil {
+		if ok, err := s.policy.Has(ctx, s.policy.NewActor(userID, 1), "profile.onboarded"); err == nil && !ok {
+			return contract.CubeBrief{}, domain.ErrNotOnboarded
+		}
 	}
 	c, err := s.repo.GetCube(ctx, inv.CubeID)
 	if err != nil {

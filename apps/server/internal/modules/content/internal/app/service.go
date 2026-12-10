@@ -1423,6 +1423,10 @@ func (s *Service) hasCap(ctx context.Context, userID int64, capability string) (
 
 // ensurePublishEligible 发布/提交门槛：个人实名，或企业/机构认证主体已核验。
 func (s *Service) ensurePublishEligible(ctx context.Context, userID int64) error {
+	// V2.6：发布 = 已入驻 + 已实名（两个条件并列）
+	if ok, err := s.hasCap(ctx, userID, "profile.onboarded"); err == nil && !ok {
+		return domain.ErrNotOnboarded
+	}
 	okReal, err := s.hasCap(ctx, userID, "realname")
 	if err != nil {
 		return err

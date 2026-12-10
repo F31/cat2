@@ -5,6 +5,7 @@ import { View, Text, Button } from '@tarojs/components'
 import FormField from '../../components/FormField'
 import TagPicker from '../../components/TagPicker'
 import { api } from '../../services/request'
+import { requireActionReady } from '../../services/onboardGate'
 import { ensureLogin } from '../../services/auth'
 import { getToken } from '../../utils/token'
 
@@ -33,31 +34,10 @@ export default function CircleCreate() {
       .catch(() => undefined)
   }, [])
 
-  // 进页面先判实名：未实名不要先让人填一整页资料（与发布内容页保持同一体验）。
+  // V2.6：建圈 = 已入驻 + 已实名（三种拦截文案统一）
   useEffect(() => {
     if (!getToken()) return
-    let alive = true
-    void api
-      .myCerts()
-      .then((res) => {
-        if (!alive) return
-        const realnamePassed = (res.items ?? []).some((c) => c.cert_type === 1 && c.status === 1)
-        if (realnamePassed) return
-        void Taro.showModal({
-          title: '请先完成实名认证',
-          content: '创建圈子需要先完成实名认证，认证后即可正常创建圈子并参与互动。',
-          confirmText: '去认证',
-          cancelText: '稍后',
-          success: (r) => {
-            if (r.confirm) void Taro.navigateTo({ url: '/pages/verify/index' })
-            else void Taro.navigateBack().catch(() => undefined)
-          },
-        })
-      })
-      .catch(() => undefined)
-    return () => {
-      alive = false
-    }
+    void requireActionReady('创建圈子')
   }, [])
 
   const submit = async () => {

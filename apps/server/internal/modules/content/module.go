@@ -243,6 +243,7 @@ const (
 	codeNotFound          = 4      // 000004
 	codeInternal          = 9      // 000009
 	codeQuotaLimited      = 50009  // 050009 今日发布超限
+	codeNotOnboard        = 50010  // 050010 需先入驻
 	codeItemNotFound      = 110001 // 110001 内容不存在
 	codeNoPermission      = 110002 // 110002 无权操作
 	codeFieldInvalid      = 110003 // 110003 字段校验失败
@@ -814,6 +815,8 @@ func writeContentErr(w http.ResponseWriter, err error) {
 		writeErr(w, codeItemNotFound, "内容不存在")
 	case errors.Is(err, domain.ErrForbidden):
 		writeErr(w, codeNoPermission, "无权操作该内容")
+	case errors.Is(err, domain.ErrNotOnboarded):
+		writeErr(w, codeNotOnboard, err.Error())
 	case errors.Is(err, domain.ErrPublishQuota):
 		writeErr(w, codeQuotaLimited, err.Error())
 	case errors.Is(err, domain.ErrNotRealname):

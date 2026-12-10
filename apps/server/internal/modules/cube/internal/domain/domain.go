@@ -189,6 +189,8 @@ var (
 	ErrNotFound        = errors.New("cube: 猫立方不存在")
 	// ErrReadOnly 会员等级回落，立方转只读（不删数据、不解散）
 	// ErrSmallModule 小猫立方不开放项目/任务/报备（V2.6）
+	// ErrNotOnboarded 建方前需完成身份核验（入驻）
+	ErrNotOnboarded    = errors.New("请先完成身份核验（入驻）后再创建猫立方")
 	ErrSmallModule     = errors.New("小猫立方仅支持群聊与关于我们，升级为大猫立方后可用项目/任务/报备")
 	ErrReadOnly        = errors.New("立方已转只读：会员权益到期或降级后仅可查看，续费后可继续协作")
 	ErrBadTier         = errors.New("cube: 订阅档位非法")

@@ -141,6 +141,9 @@ func (s *Service) Create(ctx context.Context, userID int64, in contract.CreateIn
 	if err := s.requireRealname(ctx, userID); err != nil {
 		return contract.CircleBrief{}, err
 	}
+	if !s.hasCap(ctx, userID, "profile.onboarded") {
+		return contract.CircleBrief{}, domain.ErrNotOnboard
+	}
 	// V2.6：建圈 = 已入驻 + 已实名；小猫圈 1 个（永久），大猫圈 VIP 5 / SVIP 10；均无期限
 	member := s.hasCap(ctx, userID, "member.active")
 	if in.Auto && !member {
