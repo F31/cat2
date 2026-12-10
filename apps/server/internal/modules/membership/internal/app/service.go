@@ -26,16 +26,16 @@ import (
 
 // 配置键（settings；后台可配、带版本）。
 const (
-	KeyYearFeeVIP        = "membership.year_fee_vip"
-	KeyYearFeeEnterprise = "membership.year_fee_enterprise"
-	KeyDiscount3Y        = "membership.discount_3y"
-	KeyDiscount5Y        = "membership.discount_5y"
+	KeyYearFeeVIP  = "membership.year_fee_vip"
+	KeyYearFeeSVIP = "membership.year_fee_svip"
+	KeyDiscount3Y  = "membership.discount_3y"
+	KeyDiscount5Y  = "membership.discount_5y"
 )
 
 // Schemas 配置声明（后台据此生成配置界面）。
 var Schemas = []settings.Schema{
-	{Key: KeyYearFeeVIP, Type: settings.TypeFen, Default: "9900", Description: "VIP 年费"},
-	{Key: KeyYearFeeEnterprise, Type: settings.TypeFen, Default: "29900", Description: "企业版年费"},
+	{Key: KeyYearFeeVIP, Type: settings.TypeFen, Default: "79900", Description: "VIP 年费"},
+	{Key: KeyYearFeeSVIP, Type: settings.TypeFen, Default: "199900", Description: "SVIP 年费"},
 	{Key: KeyDiscount3Y, Type: settings.TypeRate, Default: "9000", Description: "3 年折扣"},
 	{Key: KeyDiscount5Y, Type: settings.TypeRate, Default: "8000", Description: "5 年折扣"},
 }
@@ -127,13 +127,14 @@ func (s *Service) Open(ctx context.Context, userID int64, level int16, years int
 	if err != nil {
 		return memcontract.OrderResult{}, err
 	}
-	if level == memcontract.LevelEnterprise {
-		brief, err := s.identity.UserBrief(ctx, userID)
-		if err != nil || brief.IdentityType != 2 {
-			return memcontract.OrderResult{}, domain.ErrEnterpriseCert
+	// V2.6：开通会员要求「已入驻 + 已实名」（两个条件并列，不做前置链）
+	if s.policy != nil {
+		actor := s.policy.NewActor(userID, 1)
+		if ok, err := s.policy.Has(ctx, actor, "profile.onboarded"); err == nil && !ok {
+			return memcontract.OrderResult{}, domain.ErrNotOnboarded
 		}
-		if ok, _ := s.hasCap(ctx, userID, "verified"); !ok {
-			return memcontract.OrderResult{}, domain.ErrEnterpriseCert
+		if ok, err := s.policy.Has(ctx, actor, "realname"); err == nil && !ok {
+			return memcontract.OrderResult{}, domain.ErrNotRealname
 		}
 	}
 	snapshot := map[string]any{
@@ -281,8 +282,8 @@ func (s *Service) resolveUserNames(ctx context.Context, rows []infra.SubAccount)
 // InviteSub 邀请子账号（企业版主账号；须目标已实名；上限 3）。
 func (s *Service) InviteSub(ctx context.Context, masterID, subUserID int64) error {
 	m, err := s.repo.GetMember(ctx, masterID)
-	if errors.Is(err, infra.ErrNotFound) || (err == nil && (m.Level != memcontract.LevelEnterprise || m.Status != 1)) {
-		return domain.ErrNotEnterprise
+	if errors.Is(err, infra.ErrNotFound) || (err == nil && (m.Level < memcontract.LevelSVIP || m.Status != 1)) {
+		return domain.ErrNotSVIP
 	}
 	if err != nil {
 		return err
@@ -337,8 +338,8 @@ func (s *Service) AdjustMember(ctx context.Context, userID int64, level *int16, 
 // RemoveSub 移除子账号。
 func (s *Service) RemoveSub(ctx context.Context, masterID, subUserID int64) error {
 	m, err := s.repo.GetMember(ctx, masterID)
-	if err != nil || m.Level != memcontract.LevelEnterprise {
-		return domain.ErrNotEnterprise
+	if err != nil || m.Level < memcontract.LevelSVIP {
+		return domain.ErrNotSVIP
 	}
 	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
 		return s.repo.RemoveSub(ctx, tx, masterID, subUserID)
@@ -386,7 +387,7 @@ func (s *Service) ExpireDue(ctx context.Context) error {
 			continue
 		}
 		// 企业版主账号过期 → 子账号同步回落（归属记录保留 30 天）
-		if m.Level == memcontract.LevelEnterprise {
+		if m.Level >= memcontract.LevelSVIP {
 			_ = s.repo.ExpireSubsByMaster(ctx, m.UserID)
 		}
 		_ = s.emit(ctx, memcontract.NewMemberExpired(ids.New().String(), memcontract.MemberPayload{UserID: m.UserID, Level: m.Level}))
@@ -407,10 +408,10 @@ func (s *Service) hasCap(ctx context.Context, userID int64, capability string) (
 
 func (s *Service) unitFen(ctx context.Context, level int16) int64 {
 	key := KeyYearFeeVIP
-	def := int64(9900)
-	if level == memcontract.LevelEnterprise {
-		key = KeyYearFeeEnterprise
-		def = 29900
+	def := int64(79900)
+	if level == memcontract.LevelSVIP {
+		key = KeyYearFeeSVIP
+		def = 199900
 	}
 	if s.settings == nil {
 		return def

@@ -10,9 +10,12 @@ import (
 
 // 领域错误（映射到错误码 12xxxx）。
 var (
-	ErrLevelUnknown   = errors.New("membership: 不支持的会员等级")
-	ErrYearsInvalid   = errors.New("membership: 年限非法")
-	ErrNotEnterprise  = errors.New("membership: 仅企业版主账号可管理子账号")
+	ErrLevelUnknown = errors.New("membership: 不支持的会员等级")
+	ErrYearsInvalid = errors.New("membership: 年限非法")
+	ErrNotSVIP      = errors.New("membership: 仅 SVIP 主账号可管理子账号")
+	// ErrNotOnboarded / ErrNotRealname：V2.6 开通会员需「已入驻 + 已实名」
+	ErrNotOnboarded   = errors.New("membership: 请先完成身份核验（入驻）")
+	ErrNotRealname    = errors.New("membership: 请先完成实名认证")
 	ErrEnterpriseCert = errors.New("membership: 仅已认证企业可开通企业版")
 	ErrSubLimit       = errors.New("membership: 子账号已达上限（3）")
 	ErrSubNotRealname = errors.New("membership: 子账号须已注册且已实名")
@@ -47,7 +50,7 @@ var Machine = statemachine.Def{
 
 // ValidLevel 一期上架等级（SVIP 预留不上架）。
 func ValidLevel(level int16) bool {
-	return level == 1 || level == 3
+	return level == 1 || level == 2
 }
 
 // ValidYears 年限 1/3/5 或自定义（>0）。

@@ -62,10 +62,16 @@ export default function MemberOpen() {
       })
       Taro.navigateBack()
     } catch (e) {
-      const code = e && typeof e === 'object' && 'code' in e ? (e as { code: number }).code : 0
-      if (code === 120003) {
-        Taro.showToast({ title: '企业版需先完成企业认证', icon: 'none' })
-        void Taro.navigateTo({ url: '/pages/verify/index' })
+      const msg = e instanceof Error ? e.message : ''
+      // V2.6：开通会员要求「已入驻 + 已实名」，按缺哪项引导
+      if (msg.includes('入驻')) {
+        Taro.showToast({ title: '请先完成身份核验', icon: 'none' })
+        void Taro.navigateTo({ url: '/pages/onboarding/index' })
+        return
+      }
+      if (msg.includes('实名')) {
+        Taro.showToast({ title: '请先完成实名认证', icon: 'none' })
+        void Taro.navigateTo({ url: '/pages/verify/person' })
         return
       }
       Taro.showToast({ title: '开通失败，请重试', icon: 'none' })
@@ -80,20 +86,13 @@ export default function MemberOpen() {
       <View className="plan-grid">
         <View className={`plan-card ${level === 1 ? 'plan-card--active' : ''}`} onClick={() => setLevel(1)}>
           <Text className="plan-card__name">VIP 会员</Text>
-          <Text className="plan-card__desc">查看联系方式、核心优势，发起单聊</Text>
-          <Text className="plan-card__tag">{level === 1 ? '当前选择' : '个人'}</Text>
+          <Text className="plan-card__desc">查看联系方式 10 次/日，发起单聊 5 个/日，发布 20 条/日</Text>
+          <Text className="plan-card__tag">{level === 1 ? '当前选择' : '¥799/年'}</Text>
         </View>
-        {isOrg ? (
-          <View className={`plan-card ${level === 3 ? 'plan-card--active' : ''}`} onClick={() => setLevel(3)}>
-            <Text className="plan-card__name">企业版</Text>
-            <Text className="plan-card__desc">企业认证用户专享，适合组织协作</Text>
-            <Text className="plan-card__tag">{level === 3 ? '当前选择' : '企业'}</Text>
-          </View>
-        ) : null}
-        <View className="plan-card plan-card--disabled">
+        <View className={`plan-card ${level === 2 ? 'plan-card--active' : ''}`} onClick={() => setLevel(2)}>
           <Text className="plan-card__name">SVIP 会员</Text>
-          <Text className="plan-card__desc">更高阶权益正在筹备中</Text>
-          <Text className="plan-card__tag">暂未开放</Text>
+          <Text className="plan-card__desc">查看联系方式与单聊不限，发布 100 条/日，圈子/猫立方额度更高</Text>
+          <Text className="plan-card__tag">{level === 2 ? '当前选择' : '¥1,999/年'}</Text>
         </View>
       </View>
 

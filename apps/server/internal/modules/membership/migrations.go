@@ -30,4 +30,7 @@ CREATE TABLE IF NOT EXISTS mbr_sub_account (
 );
 -- 同一时间唯一归属：一个子账号同时只能属于一个主账号
 CREATE UNIQUE INDEX IF NOT EXISTS uq_mbr_sub_active ON mbr_sub_account(sub_user_id) WHERE status=1;
+
+-- V2.6：取消企业版（level=3），存量按 SVIP（level=2）跑到到期
+UPDATE mbr_member SET level=2 WHERE level=3;
 `

@@ -103,7 +103,7 @@ func (p capProvider) Has(ctx context.Context, userID int64, capability string) (
 		return active, err
 	case "member.enterprise":
 		level, active, err := p.m.svc.LevelOf(ctx, userID)
-		return active && level == memcontract.LevelEnterprise, err
+		return active && level >= memcontract.LevelSVIP, err
 	case "member.svip":
 		// 2 级及以上（SVIP/企业版）：猫立方等权益按等级扩展
 		level, active, err := p.m.svc.LevelOf(ctx, userID)
@@ -355,8 +355,11 @@ func writeMemErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrYearsInvalid):
 		writeErr(w, codeYearsInvalid, err.Error())
 	case errors.Is(err, domain.ErrEnterpriseCert):
+		writeErr(w, codeForbidden, err.Error())
+	case errors.Is(err, domain.ErrNotOnboarded), errors.Is(err, domain.ErrNotRealname):
+		writeErr(w, codeForbidden, err.Error())
 		writeErr(w, codeEnterpriseCert, err.Error())
-	case errors.Is(err, domain.ErrNotEnterprise):
+	case errors.Is(err, domain.ErrNotSVIP):
 		writeErr(w, codeNotEnterprise, err.Error())
 	case errors.Is(err, domain.ErrSubLimit):
 		writeErr(w, codeSubLimit, err.Error())

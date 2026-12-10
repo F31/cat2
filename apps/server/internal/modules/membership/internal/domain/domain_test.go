@@ -9,11 +9,11 @@ import (
 )
 
 func TestValidLevel(t *testing.T) {
-	if !ValidLevel(1) || !ValidLevel(3) {
-		t.Fatal("VIP/企业版应有效")
+	if !ValidLevel(1) || !ValidLevel(2) {
+		t.Fatal("VIP/SVIP 应有效")
 	}
-	if ValidLevel(2) {
-		t.Fatal("SVIP 预留不上架")
+	if ValidLevel(3) {
+		t.Fatal("企业版已取消")
 	}
 	if ValidLevel(0) || ValidLevel(9) {
 		t.Fatal("非法等级应为无效")
