@@ -20,12 +20,20 @@ import (
 )
 
 // TencentConfig 腾讯云 OCR 配置。
+// LicenseOptions 营业执照识别的可选参数（官方 BizLicenseOCR 入参）。
+type LicenseOptions struct {
+	CopyWarn            bool // EnableCopyWarn
+	PeriodComplete      bool // EnablePeriodComplete
+	BusinessCertificate bool // EnableBusinessCertificate
+}
+
 type TencentConfig struct {
 	SecretID  string
 	SecretKey string
 	Region    string
 	Endpoint  string
 	HTTP      *http.Client
+	License   LicenseOptions
 }
 
 type Tencent struct {
@@ -208,31 +216,63 @@ func hmacSHA256(key []byte, msg string) []byte {
 	return h.Sum(nil)
 }
 
-// bizLicenseRequest 腾讯云营业执照识别请求。
+// bizLicenseRequest 腾讯云营业执照识别请求（BizLicenseOCR，Version 2018-11-19）。
 type bizLicenseRequest struct {
-	ImageBase64 string `json:"ImageBase64"`
+	ImageBase64               string `json:"ImageBase64,omitempty"`
+	ImageURL                  string `json:"ImageUrl,omitempty"`
+	EnableCopyWarn            bool   `json:"EnableCopyWarn,omitempty"`
+	EnablePeriodComplete      bool   `json:"EnablePeriodComplete,omitempty"`
+	EnableBusinessCertificate bool   `json:"EnableBusinessCertificate,omitempty"`
 }
 
+// bizLicenseResponse 输出字段按官方文档（2018-11-19）。
 type bizLicenseResponse struct {
 	Response struct {
-		RegNum      string `json:"RegNum"`
-		Name        string `json:"Name"`
-		LegalPerson string `json:"LegalPerson"`
-		Address     string `json:"Address"`
-		Business    string `json:"Business"`
-		ValidPeriod string `json:"ValidPeriod"`
-		Type        string `json:"Type"`
-		RequestID   string `json:"RequestId"`
-		Error       *struct {
+		RegNum                string   `json:"RegNum"`
+		Name                  string   `json:"Name"`
+		Capital               string   `json:"Capital"`
+		Person                string   `json:"Person"`
+		Address               string   `json:"Address"`
+		Business              string   `json:"Business"`
+		Type                  string   `json:"Type"`
+		Period                string   `json:"Period"`
+		ComposingForm         string   `json:"ComposingForm"`
+		SetDate               string   `json:"SetDate"`
+		RegistrationDate      string   `json:"RegistrationDate"`
+		RegistrationAuthority string   `json:"RegistrationAuthority"`
+		Title                 string   `json:"Title"`
+		SerialNumber          string   `json:"SerialNumber"`
+		Important             string   `json:"Important"`
+		IsDuplication         int      `json:"IsDuplication"`
+		Angle                 float64  `json:"Angle"`
+		Seal                  bool     `json:"Seal"`
+		QRCode                bool     `json:"QRCode"`
+		NationalEmblem        bool     `json:"NationalEmblem"`
+		Electronic            bool     `json:"Electronic"`
+		RecognizeWarnCode     []int    `json:"RecognizeWarnCode"`
+		RecognizeWarnMsg      []string `json:"RecognizeWarnMsg"`
+		RequestID             string   `json:"RequestId"`
+		Error                 *struct {
 			Code    string `json:"Code"`
 			Message string `json:"Message"`
 		} `json:"Error"`
 	} `json:"Response"`
 }
 
-// recognizeLicense 营业执照识别（BizLicenseOCR）。
+// recognizeLicense 营业执照识别：统一返回驼峰之外的稳定字段名，供审核页展示与人工比对。
 func (t *Tencent) recognizeLicense(ctx context.Context, req ports.OCRRequest) (ports.OCRResult, error) {
-	payload, err := json.Marshal(bizLicenseRequest{ImageBase64: req.ImageBase64})
+	payload, err := json.Marshal(bizLicenseRequest{
+		ImageBase64: func() string {
+			if strings.TrimSpace(req.ImageURL) != "" {
+				return ""
+			}
+			return req.ImageBase64
+		}(),
+		ImageURL:                  strings.TrimSpace(req.ImageURL),
+		EnableCopyWarn:            t.cfg.License.CopyWarn,
+		EnablePeriodComplete:      t.cfg.License.PeriodComplete,
+		EnableBusinessCertificate: t.cfg.License.BusinessCertificate,
+	})
 	if err != nil {
 		return ports.OCRResult{}, err
 	}
@@ -257,21 +297,57 @@ func (t *Tencent) recognizeLicense(ctx context.Context, req ports.OCRRequest) (p
 	if err := json.Unmarshal(body, &out); err != nil {
 		return ports.OCRResult{}, fmt.Errorf("ocr tencent: 响应解析失败")
 	}
-	if out.Response.Error != nil && out.Response.Error.Code != "" {
-		return ports.OCRResult{}, fmt.Errorf("ocr tencent: %s", out.Response.Error.Message)
+	r := out.Response
+	if r.Error != nil && r.Error.Code != "" {
+		return ports.OCRResult{}, fmt.Errorf("ocr tencent: %s", r.Error.Message)
 	}
 	fields := map[string]string{
-		"org_name":     strings.TrimSpace(out.Response.Name),
-		"credit_code":  strings.ToUpper(strings.TrimSpace(out.Response.RegNum)),
-		"legal_person": strings.TrimSpace(out.Response.LegalPerson),
+		"org_name":     strings.TrimSpace(r.Name),
+		"credit_code":  strings.ToUpper(strings.TrimSpace(r.RegNum)),
+		"legal_person": strings.TrimSpace(r.Person),
 	}
-	for k, v := range map[string]string{
-		"address": out.Response.Address, "business": out.Response.Business,
-		"valid_period": out.Response.ValidPeriod, "org_type": out.Response.Type,
-	} {
+	add := func(k, v string) {
 		if strings.TrimSpace(v) != "" {
 			fields[k] = strings.TrimSpace(v)
 		}
 	}
-	return ports.OCRResult{Text: strings.TrimSpace(out.Response.Name), Fields: fields}, nil
+	add("capital", r.Capital)
+	add("address", r.Address)
+	add("business", r.Business)
+	add("org_type", r.Type)
+	add("period", r.Period)
+	add("composing_form", r.ComposingForm)
+	add("set_date", r.SetDate)
+	add("registration_date", r.RegistrationDate)
+	add("registration_authority", r.RegistrationAuthority)
+	add("title", r.Title)
+	add("serial_number", r.SerialNumber)
+	add("important", r.Important)
+	if r.IsDuplication == 1 {
+		fields["is_duplication"] = "1"
+	}
+	if r.Angle != 0 {
+		fields["angle"] = fmt.Sprintf("%.2f", r.Angle)
+	}
+	for k, v := range map[string]bool{
+		"seal": r.Seal, "qrcode": r.QRCode, "national_emblem": r.NationalEmblem, "electronic": r.Electronic,
+	} {
+		if v {
+			fields[k] = "true"
+		}
+	}
+	if len(r.RecognizeWarnCode) > 0 {
+		codes := make([]string, 0, len(r.RecognizeWarnCode))
+		for _, c := range r.RecognizeWarnCode {
+			codes = append(codes, strconv.Itoa(c))
+		}
+		fields["warn_codes"] = strings.Join(codes, ",")
+		fields["quality"] = "warn"
+	} else {
+		fields["quality"] = "pass"
+	}
+	if len(r.RecognizeWarnMsg) > 0 {
+		fields["warnings"] = strings.Join(r.RecognizeWarnMsg, ";")
+	}
+	return ports.OCRResult{Text: strings.TrimSpace(r.Name), Fields: fields}, nil
 }

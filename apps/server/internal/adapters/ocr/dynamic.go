@@ -3,6 +3,7 @@ package ocr
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
@@ -37,11 +38,12 @@ func (d *Dynamic) Recognize(ctx context.Context, req ports.OCRRequest) (ports.OC
 		return ports.OCRResult{}, fmt.Errorf("ocr: 未配置 SecretId/SecretKey")
 	}
 	d.mu.Lock()
-	key := cfg.secretID + "|" + cfg.secretKey + "|" + cfg.region + "|" + cfg.endpoint
+	key := cfg.secretID + "|" + cfg.secretKey + "|" + cfg.region + "|" + cfg.endpoint + "|" + strconv.FormatBool(cfg.copyWarn) + strconv.FormatBool(cfg.periodComplete) + strconv.FormatBool(cfg.businessCertificate)
 	if d.client == nil || d.key != key {
 		c, cerr := NewTencent(TencentConfig{
 			SecretID: cfg.secretID, SecretKey: cfg.secretKey,
 			Region: cfg.region, Endpoint: cfg.endpoint,
+			License: LicenseOptions{CopyWarn: cfg.copyWarn, PeriodComplete: cfg.periodComplete, BusinessCertificate: cfg.businessCertificate},
 		})
 		if cerr != nil {
 			d.mu.Unlock()
@@ -58,6 +60,9 @@ type ocrConfig struct {
 	enabled             bool
 	secretID, secretKey string
 	region, endpoint    string
+	copyWarn            bool
+	periodComplete      bool
+	businessCertificate bool
 }
 
 func (d *Dynamic) load(ctx context.Context) (ocrConfig, error) {
@@ -76,6 +81,9 @@ func (d *Dynamic) load(ctx context.Context) (ocrConfig, error) {
 		return fallback
 	}
 	cfg.enabled = get("ocr.enabled", "false") == "true"
+	cfg.copyWarn = get("ocr.license.copy_warn", "true") == "true"
+	cfg.periodComplete = get("ocr.license.period_complete", "true") == "true"
+	cfg.businessCertificate = get("ocr.license.business_certificate", "false") == "true"
 	cfg.secretID = get("ocr.secret_id", d.base.SecretID)
 	cfg.secretKey = get("ocr.secret_key", d.base.SecretKey)
 	cfg.region = get("ocr.region", d.base.Region)
