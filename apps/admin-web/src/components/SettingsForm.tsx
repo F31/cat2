@@ -17,6 +17,12 @@ function isNum(it: SettingItem) {
   return it.type === 'int' || isMoney(it) || isRate(it)
 }
 
+// 上传大小以 MB 展示/填写，存储仍是字节
+const BYTES_PER_MB = 1024 * 1024
+function isBytes(it: SettingItem) {
+  return it.key === 'media.upload.max_bytes'
+}
+
 function isChannelScope(it: SettingItem) {
   return it.key === 'channel.commission.scope'
 }
@@ -33,6 +39,10 @@ function toDisplay(it: SettingItem): unknown {
     const n = Number(it.value)
     return Number.isFinite(n) ? n / 100 : undefined
   }
+  if (isBytes(it)) {
+    const n = Number(it.value)
+    return Number.isFinite(n) ? Math.round((n / BYTES_PER_MB) * 100) / 100 : undefined
+  }
   return isBool(it) ? it.value === 'true' : it.value
 }
 
@@ -44,12 +54,17 @@ function toStored(it: SettingItem, raw: unknown): string {
     const n = Number(raw)
     return Number.isFinite(n) ? String(Math.round(n * 100)) : ''
   }
+  if (isBytes(it)) {
+    const n = Number(raw)
+    return Number.isFinite(n) ? String(Math.round(n * BYTES_PER_MB)) : ''
+  }
   return typeof raw === 'boolean' ? String(raw) : String(raw ?? '')
 }
 
 function unitExtra(it: SettingItem): string | undefined {
   if (isChannelScope(it)) return '选择参与计佣的业务；不含立方分摊与保证金。'
   if (isMoney(it)) return '按元填写，保存时自动换算为分'
+  if (isBytes(it)) return '按 MB 填写，保存时自动换算为字节'
   if (isRate(it)) {
     return it.key.includes('discount') ? '按百分比填写：90 表示九折（收原价的 90%）' : '按百分比填写：30 表示 30%'
   }

@@ -156,7 +156,7 @@ func (m *Module) mediaURLTTL(ctx context.Context) time.Duration {
 func (m *Module) Register(r *module.Registry) error {
 	r.Settings = append(r.Settings,
 		settings.Schema{Key: settingMaxBytes, Type: settings.TypeInt, Default: strconv.Itoa(defaultMaxSizeBytes),
-			Description: "单文件上传上限（字节）"},
+			Description: "单文件上传上限（MB）"},
 		settings.Schema{Key: settingMaxDimension, Type: settings.TypeInt, Default: strconv.Itoa(defaultMaxDimension),
 			Description: "图片单边最大像素"},
 		settings.Schema{Key: settingMaxPixels, Type: settings.TypeInt, Default: strconv.Itoa(defaultMaxPixels),
