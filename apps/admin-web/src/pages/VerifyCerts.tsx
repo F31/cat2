@@ -21,7 +21,31 @@ const FIELD_LABEL: Record<string, string> = {
   reg_no: '登记证号 / 批文号',
   contact: '联系人',
   note: '补充说明',
+  ocr_id_match: '证件号一致',
+  ocr_name_match: '姓名一致',
+  ocr_quality: '证件照片质量',
+  ocr_status: 'OCR 比对结果',
 }
+
+// 把 OCR 等布尔/枚举值转成中文，避免列表里直接显示 true / pass。
+function formatExtraValue(key: string, value: unknown): string {
+  const raw = String(value ?? '')
+  if (key === 'ocr_id_match' || key === 'ocr_name_match') {
+    if (raw === 'true') return '一致'
+    if (raw === 'false') return '不一致'
+    return raw
+  }
+  if (key === 'ocr_quality') {
+    if (raw === 'pass') return '清晰可用'
+    if (raw === 'warn') return '有告警（建议人工核对）'
+    if (raw === 'fail') return '不通过'
+    return raw
+  }
+  if (raw === 'true') return '是'
+  if (raw === 'false') return '否'
+  return raw
+}
+
 const CERT_STATUS: Record<number, { text: string; color: string }> = {
   0: { text: '待审核', color: 'orange' },
   1: { text: '已通过', color: 'green' },
@@ -160,7 +184,7 @@ export default function VerifyCerts({ fixedType = 0, group }: { fixedType?: numb
             .filter(([k, v]) => k !== 'ocr_status' && String(v ?? '').trim())
             .map(([k, v]) => (
               <div key={k}>
-                {FIELD_LABEL[k] ?? k}：{String(v)}
+                {FIELD_LABEL[k] ?? k}：{formatExtraValue(k, v)}
               </div>
             ))}
           {Object.keys(r.extra ?? {}).filter((k) => k !== 'ocr_status').length === 0 ? '—' : null}
@@ -394,7 +418,7 @@ export default function VerifyCerts({ fixedType = 0, group }: { fixedType?: numb
               </Descriptions.Item>
               {Object.entries(detailCert.extra ?? {}).map(([k, v]) => (
                 <Descriptions.Item key={k} label={FIELD_LABEL[k] ?? k}>
-                  {v || '—'}
+                  {v ? formatExtraValue(k, v) : '—'}
                 </Descriptions.Item>
               ))}
             </Descriptions>
