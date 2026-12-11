@@ -436,7 +436,13 @@ func (m *Module) handleBadgeDefs(w http.ResponseWriter, req *http.Request) {
 		writeVerifyErrExt(w, err)
 		return
 	}
-	writeData(w, map[string]any{"items": defs})
+	// 转成对外 DTO：infra 结构没有 json tag，直接返回会变成 Code/Label/Level，
+	// 前端按 code/label/level 读取就会显示为空。
+	items := make([]contract.BadgeDef, 0, len(defs))
+	for _, d := range defs {
+		items = append(items, contract.BadgeDef{Code: d.Code, Label: d.Label, Level: d.Level})
+	}
+	writeData(w, map[string]any{"items": items})
 }
 
 func (m *Module) handleUpsertBadge(w http.ResponseWriter, req *http.Request) {
