@@ -1,5 +1,5 @@
 import { fontClass } from '../../services/font'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
 import type { Onboarding } from '@catcube/api-client'
@@ -57,8 +57,14 @@ export default function OnboardingPage() {
     void load()
   })
 
+  // 只在水合到「另一条入驻记录」时回填；否则保留用户正在编辑的内容
+  //（此前 useDidShow 每次都会重新 load，current 变新对象后把已填内容全部重置）
+  const hydratedID = useRef<string>('')
   useEffect(() => {
-    if (current) {
+    const id = current?.id ?? ''
+    if (!current || hydratedID.current === id) return
+    hydratedID.current = id
+    {
       setIdentityType(current.identity_type || 1)
       setName(current.name || '')
       setAvatar(current.avatar_file_id || '')

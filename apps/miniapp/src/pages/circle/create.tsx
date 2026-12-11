@@ -9,38 +9,68 @@ import { requireActionReady } from '../../services/onboardGate'
 import { ensureLogin } from '../../services/auth'
 import { getToken } from '../../utils/token'
 
-const DURATIONS = [7, 30, 90, 180]
-
-// 建圈：常设/临时（临时时长选定不可改，默认 30 天）；已实名门槛。
+// 建圈：V2.6 两态（小猫 1 个 / 大猫 VIP 5、SVIP 10），无期限；需入驻 + 实名。
 export default function CircleCreate() {
-  useEffect(() => {
-    if (!getToken()) {
-      void Taro.redirectTo({ url: '/pages/auth/enter' })
-    }
-  }, [])
   const [name, setName] = useState('')
   const [intro, setIntro] = useState('')
   const [region, setRegion] = useState('')
   const [type, setType] = useState(1)
-  const [days, setDays] = useState(30)
   const [vip, setVip] = useState(false)
+  const [smallCount, setSmallCount] = useState(0)
+  const [bigCount, setBigCount] = useState(0)
+  const [blocked, setBlocked] = useState('')
+  const [checking, setChecking] = useState(true)
   const [saving, setSaving] = useState(false)
 
+  // 进页面先过门槛；不通过直接返回，避免“点稍后还能继续填表单”。
+  // 同时预加载已建圈子数量，超限就直接拦在表单外。
   useEffect(() => {
-    if (!getToken()) return
-    void api
-      .myMembership()
-      .then((r) => setVip(Boolean(r.active)))
-      .catch(() => undefined)
-  }, [])
-
-  // V2.6：建圈 = 已入驻 + 已实名（三种拦截文案统一）
-  useEffect(() => {
-    if (!getToken()) return
-    void requireActionReady('创建圈子')
+    void (async () => {
+      if (!getToken()) {
+        void Taro.redirectTo({ url: '/pages/auth/enter' })
+        return
+      }
+      const ready = await requireActionReady('创建圈子')
+      if (!ready) {
+        void Taro.navigateBack().catch(() => Taro.switchTab({ url: '/pages/home-circle/index' }))
+        return
+      }
+      try {
+        const [circles, mem] = await Promise.all([
+          api.listCircles().catch(() => ({ items: [] })),
+          api.myMembership().catch(() => null),
+        ])
+        const active = Boolean(mem && mem.active)
+        setVip(active)
+        const created = (circles.items ?? []).filter((c) => c.my_role === 1)
+        const small = created.filter((c) => c.type === 1).length
+        const big = created.filter((c) => c.type === 2).length
+        setSmallCount(small)
+        setBigCount(big)
+        const bigLimit = active ? 5 : 0
+        if (small >= 1 && big >= bigLimit) {
+          setBlocked(
+            active
+              ? `你已创建 1 个小猫圈，大猫圈也已达上限（${bigLimit} 个），暂时无法再建圈。`
+              : '你已创建 1 个小猫圈（上限 1 个）；大猫圈需要 VIP 及以上会员。',
+          )
+        } else if (small >= 1) {
+          setType(2)
+        }
+      } catch {
+        /* 预检失败不阻断，交给提交时的服务端校验 */
+      } finally {
+        setChecking(false)
+      }
+    })()
   }, [])
 
   const submit = async () => {
+    if (smallCount >= 1 && type === 1) {
+      Taro.showToast({ title: '小猫圈只能创建 1 个', icon: 'none' })
+      setType(2)
+      return
+    }
     if (!name.trim()) {
       Taro.showToast({ title: '请填写圈名', icon: 'none' })
       return
@@ -65,7 +95,7 @@ export default function CircleCreate() {
           },
         })
       } else if (code === 140005) {
-        Taro.showToast({ title: vip ? '建圈数量已达上限' : '建圈已达上限（1/日、最多 3 个）', icon: 'none' })
+        Taro.showToast({ title: vip ? '建圈数量已达上限' : '建圈已达上限（小猫圈 1 个）', icon: 'none' })
       } else if (code === 140013) {
         Taro.showModal({
           title: '普通用户建圈限制',
@@ -84,11 +114,47 @@ export default function CircleCreate() {
     }
   }
 
+  if (checking) {
+    return (
+      <View className={`page ${fontClass()}`}>
+        <Text className="form-field__label">正在检查建圈资格…</Text>
+      </View>
+    )
+  }
+
+  if (blocked) {
+    return (
+      <View className={`page ${fontClass()}`}>
+        <View className="detail-block">
+          <Text className="detail-block__title">暂时无法创建圈子</Text>
+          <Text className="detail-block__body">{blocked}</Text>
+          {!vip ? (
+            <Button className="btn-primary" onClick={() => void Taro.navigateTo({ url: '/pages/member/open' })}>
+              去开通会员
+            </Button>
+          ) : null}
+          <Button className="btn-secondary" onClick={() => void Taro.navigateBack()}>
+            返回
+          </Button>
+        </View>
+      </View>
+    )
+  }
+
   return (
     <View className={`page ${fontClass()}`}>
       <View className="tabs">
-        <Text className={type === 1 ? 'tabs__item tabs__item--active' : 'tabs__item'} onClick={() => setType(1)}>
-          小猫圈
+        <Text
+          className={type === 1 ? 'tabs__item tabs__item--active' : 'tabs__item'}
+          onClick={() => {
+            if (smallCount >= 1) {
+              Taro.showToast({ title: '小猫圈已达上限（1 个）', icon: 'none' })
+              return
+            }
+            setType(1)
+          }}
+        >
+          小猫圈{smallCount >= 1 ? '（已达上限）' : ''}
         </Text>
         <Text className={type === 2 ? 'tabs__item tabs__item--active' : 'tabs__item'} onClick={() => setType(2)}>
           大猫圈
@@ -98,7 +164,7 @@ export default function CircleCreate() {
         {type === 1
           ? '小猫圈：1 个（永久）· 10 人 · 不可挂载项目/产品/活动/会议。'
           : '大猫圈：VIP 5 个 / SVIP 10 个 · 50/200 人 · 可挂载内容；当前为' +
-            (vip ? '会员' : '非会员（需开通 VIP）') + '。'}
+            (vip ? `会员（已建 ${bigCount} 个）` : '非会员（需开通 VIP）') + '。'}
       </Text>
       <FormField label="圈名" required value={name} onChange={setName} />
       <FormField label="简介" value={intro} onChange={setIntro} />
