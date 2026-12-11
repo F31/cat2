@@ -48,6 +48,8 @@ export default function VerifyCerts({ fixedType = 0, group }: { fixedType?: numb
       : []
   const [activeType, setActiveType] = useState(fixedType || (tabs[0]?.key ?? 0))
   const [rows, setRows] = useState<AdminCert[]>([])
+  // 列表搜索：用户 ID / 姓名 / 企业名 / 机构名 / 证件号
+  const [keyword, setKeyword] = useState('')
   const [loading, setLoading] = useState(false)
   const [action, setAction] = useState<{ cert: AdminCert; pass: boolean } | null>(null)
   const [reason, setReason] = useState('')
@@ -195,6 +197,16 @@ export default function VerifyCerts({ fixedType = 0, group }: { fixedType?: numb
     },
   ]
 
+  const kw = keyword.trim().toLowerCase()
+  const visible = kw
+    ? rows.filter((r) =>
+        [r.user_id, String(r.cert_type), JSON.stringify(r.extra ?? '')]
+          .join(' ')
+          .toLowerCase()
+          .includes(kw),
+      )
+    : rows
+
   return (
     <>
       {tabs.length > 0 ? (
@@ -205,13 +217,20 @@ export default function VerifyCerts({ fixedType = 0, group }: { fixedType?: numb
         />
       ) : null}
       <Space style={{ marginBottom: 16 }}>
+        <Input.Search
+          allowClear
+          placeholder="搜索用户ID / 姓名 / 企业名 / 机构名 / 证件号"
+          style={{ width: 320 }}
+          value={keyword}
+          onChange={(e) => setKeyword(e.target.value)}
+        />
         <Button onClick={() => void load()}>刷新队列</Button>
       </Space>
       <DataTable
         rowKey="id"
         loading={loading}
         columns={columns}
-        dataSource={rows}
+        dataSource={visible}
         pagination={{ pageSize: 10, showSizeChanger: true, pageSizeOptions: [10, 20], showTotal: (t) => `共 ${t} 条` }}
       />
       <Modal

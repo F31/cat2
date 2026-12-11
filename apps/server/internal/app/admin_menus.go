@@ -176,6 +176,15 @@ func seedAdminMenus(ctx context.Context, pool *db.Pool) error {
 		WHERE key='verify.org'`); err != nil {
 		return err
 	}
+	// 入驻审核移到「运营管理 → 猫平方认证」下（个人认证 1 / 组织认证 2 / 入驻审核 3）。
+	if _, err := pool.Exec(ctx, `
+		UPDATE sys_admin_menu SET label='入驻审核', path='/onboardings',
+			group_key='operation', group_label='运营管理', group_order=5,
+			parent_key='verify.center', item_order=3, module='profile',
+			required_perm='governance:user:restrict'
+		WHERE key='profile.onboardings'`); err != nil {
+		return err
+	}
 	// 一级「圈子与立方」更名为「广场」。
 	if _, err := pool.Exec(ctx, `UPDATE sys_admin_menu SET group_label='广场' WHERE group_key='collab'`); err != nil {
 		return err

@@ -182,11 +182,31 @@ export default function Onboardings() {
       ) : null,
   })
 
+  // 列表搜索：用户 ID / 姓名 / 组织名称 / 信用代码
+  const [keyword, setKeyword] = useState('')
+  const kw = keyword.trim().toLowerCase()
+  const visible = kw
+    ? rows.filter((r) =>
+        [r.user_id, r.name, r.org_name, r.credit_code, r.intro]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(kw),
+      )
+    : rows
+
   return (
     <Card
       title="入驻审核"
       extra={
         <Space>
+          <Input.Search
+            allowClear
+            placeholder="搜索用户ID / 姓名 / 组织名称 / 信用代码"
+            style={{ width: 300 }}
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+          />
           <Button type={status === 0 ? 'primary' : 'default'} onClick={() => setStatus(0)}>
             待审
           </Button>
@@ -208,7 +228,7 @@ export default function Onboardings() {
         rowKey="id"
         loading={loading}
         columns={columns}
-        dataSource={rows}
+        dataSource={visible}
         pagination={{ pageSize: 20 }}
         expandable={{
           expandedRowRender: (r) => (
