@@ -26,7 +26,10 @@ func (s *Service) SubmitOnboarding(ctx context.Context, userID int64, in prfcont
 		return prfcontract.Onboarding{}, domain.ErrNameRequired
 	}
 	orgName := strings.TrimSpace(in.OrgName)
-	lic := in.LicenseFileIDs
+	lic := make([]int64, 0, len(in.LicenseFileIDs))
+	for _, id := range in.LicenseFileIDs {
+		lic = append(lic, id)
+	}
 	// 组织入驻复用企业/机构认证结果：已认证主体直接视为入驻，不再重复上传执照。
 	certified := false
 	if in.IdentityType == 2 && s.orgCertified != nil {
@@ -71,7 +74,7 @@ func (s *Service) SubmitOnboarding(ctx context.Context, userID int64, in prfcont
 	}
 	rec := infra.Onboarding{
 		ID: int64(ids.New()), UserID: userID, IdentityType: in.IdentityType,
-		Name: name, AvatarFileID: in.AvatarFileID, OrgName: orgName, LicenseFileIDs: lic, Extra: extra,
+		Name: name, AvatarFileID: int64(in.AvatarFileID), OrgName: orgName, LicenseFileIDs: lic, Extra: extra,
 	}
 	if certified {
 		if err := s.repo.SubmitApprovedOnboarding(ctx, rec); err != nil {

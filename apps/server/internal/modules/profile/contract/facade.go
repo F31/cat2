@@ -88,11 +88,11 @@ type Onboarding struct {
 
 // OnboardingInput 入驻申请入参。
 type OnboardingInput struct {
-	IdentityType   int16   `json:"identity_type"`
-	Name           string  `json:"name"`
-	AvatarFileID   int64   `json:"avatar_file_id"`
-	OrgName        string  `json:"org_name"`
-	LicenseFileIDs []int64 `json:"license_file_ids"`
+	IdentityType   int16      `json:"identity_type"`
+	Name           string     `json:"name"`
+	AvatarFileID   FileID     `json:"avatar_file_id"`
+	OrgName        string     `json:"org_name"`
+	LicenseFileIDs FileIDList `json:"license_file_ids"`
 	// V2.6 类型差异化字段
 	RegionCode    string   `json:"region_code"`
 	IndustryCodes []string `json:"industry_codes"`
