@@ -88,7 +88,7 @@ export default function OnboardingPage() {
 
   const submit = async () => {
     if (!name.trim()) {
-      Taro.showToast({ title: identityType === 2 ? '请填写联系人姓名' : '请填写姓名/昵称', icon: 'none' })
+      Taro.showToast({ title: identityType === 2 ? '请填写联系人姓名' : '请填写姓名', icon: 'none' })
       return
     }
     if (!region) {
@@ -222,7 +222,7 @@ export default function OnboardingPage() {
                 <Text className="verify-card__title">个人</Text>
                 <Text className="verify-card__status">去核验</Text>
               </View>
-              <Text className="verify-card__desc">填写姓名（昵称）+ 头像即可；适合以个人身份浏览、关注与合作。</Text>
+              <Text className="verify-card__desc">填写姓名 + 头像即可；适合以个人身份浏览、关注与合作。</Text>
             </View>
             <Text className="verify-card__arrow">›</Text>
           </View>
@@ -281,7 +281,7 @@ export default function OnboardingPage() {
           </>
         ) : (
           <>
-            <FormField label="姓名 / 昵称" required value={name} onChange={setName} placeholder="真实姓名更易获得信任" />
+            <FormField label="姓名" required value={name} onChange={setName} placeholder="真实姓名更易获得信任" />
             <Uploader
               label="头像（建议真实照片，非必填）"
               square

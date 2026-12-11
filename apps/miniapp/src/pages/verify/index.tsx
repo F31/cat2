@@ -113,7 +113,10 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
   const [agreed, setAgreed] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   // 入驻状态（门槛类，展示在认证卡片顶部）
-  const [onboardingText, setOnboardingText] = useState('去核验')
+  const [onboardingText, setOnboardingText] = useState('未入驻')
+  const [identityType, setIdentityType] = useState(1)
+  const [identityName, setIdentityName] = useState('')
+  const [identityOrg, setIdentityOrg] = useState('')
   const [onboardingTone, setOnboardingTone] = useState('')
 
   // 其他认证表单（当前选中类型）
@@ -147,6 +150,9 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
       try {
         const ob = await api.myOnboarding()
         if (ob && ob.id) {
+          setIdentityType(ob.identity_type || 1)
+          setIdentityName(ob.name || '')
+          setIdentityOrg(ob.org_name || '')
           if (ob.status === 1) {
             setOnboardingText('已入驻')
             setOnboardingTone('ok')
@@ -450,10 +456,6 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
       { type: 1, title: '实名认证', desc: '姓名 + 身份证号', icon: '证', path: '/pages/verify/person' },
       { type: 2, title: '个人认证', desc: '个人身份与标签（5.7）', icon: '人', path: '/pages/verify/qualification' },
       {
-        type: 4, types: [4, 5], title: '企业&机构认证',
-        desc: '企业营业执照 / 机构证件，详情页可切换两类（5.7）', icon: '企', path: '/pages/verify/enterprise',
-      },
-      {
         type: 3, types: [3, 6], title: '组织关系认证',
         desc: '你在组织中的职务 / 组织间关系，详情页可切换两类（5.7）', icon: '关', path: '/pages/verify/person-enterprise',
       },
@@ -461,17 +463,28 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
     return (
       <View className={`verify-page ${fontClass()}`}>
         <StateView loading={loading} error={error} onRetry={() => void load()}>
-          <Text className="verify-section">身份入驻（门槛）</Text>
-          <View className="verify-card" onClick={() => Taro.navigateTo({ url: '/pages/onboarding/index' })}>
-            <View className="verify-card__icon">驻</View>
-            <View className="verify-card__body">
-              <View className="verify-card__head">
-                <Text className="verify-card__title">入驻核验</Text>
-                <Text className={`verify-card__status verify-card__status--${onboardingTone}`}>{onboardingText}</Text>
-              </View>
-              <Text className="verify-card__desc">确认身份真实性：个人核姓名头像，组织核营业执照；通过后可关注/收藏、看完整名片</Text>
-            </View>
-            <Text className="verify-card__arrow">›</Text>
+          <Text className="verify-section">我的身份</Text>
+          <View className="detail-block">
+            <Text className="detail-block__title">{identityType === 2 ? '组织身份' : '个人身份'}</Text>
+            <Text className="detail-block__body">
+              {identityType === 2
+                ? `组织：${identityOrg || '—'}`
+                : `姓名：${identityName || '—'}`}
+              {'\n'}入驻状态：{onboardingText}
+            </Text>
+            <Text className="form-field__label">
+              入驻身份由入驻审核确定，个人/组织身份不可在此变更。
+            </Text>
+            {onboardingTone !== 'ok' ? (
+              <Button
+                className="btn-secondary"
+                size="mini"
+                style={{ marginTop: 8 }}
+                onClick={() => void Taro.navigateTo({ url: '/pages/onboarding/index' })}
+              >
+                {onboardingTone === 'pending' ? '查看入驻进度' : '去完成入驻'}
+              </Button>
+            ) : null}
           </View>
 
           <Text className="verify-section">个人认证</Text>

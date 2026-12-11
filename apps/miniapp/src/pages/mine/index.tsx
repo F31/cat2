@@ -1,7 +1,7 @@
 import { fontClass } from '../../services/font'
 import { useEffect, useRef, useState } from 'react'
 import Taro, { useDidShow, useShareAppMessage } from '@tarojs/taro'
-import { View, Text, Button, Input, Canvas } from '@tarojs/components'
+import { View, Text, Button, Input, Canvas, Image } from '@tarojs/components'
 import type { Card, Cert, Completion, Member, Me } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
@@ -190,30 +190,14 @@ export default function Mine() {
         <View className="profile-head">
           <View className="profile-head__top">
             <View className="profile-head__avatar">
-              <Text>{(displayNick || displayName || '猫').slice(0, 1)}</Text>
+              {avatarURL ? (
+                <Image src={avatarURL} mode="aspectFill" style={{ width: 56, height: 56, borderRadius: 28 }} />
+              ) : (
+                <Text>{(displayName || '猫').slice(0, 1)}</Text>
+              )}
             </View>
             <View className="profile-head__main">
-              {editingNick ? (
-                <View className="profile-head__nick-edit">
-                  <Input
-                    className="profile-head__input"
-                    value={nickInput}
-                    maxlength={20}
-                    focus
-                    placeholder="1–20 个字符"
-                    onInput={(e) => {
-                      nickRef.current = e.detail.value
-                      setNickInput(e.detail.value)
-                    }}
-                    onBlur={(e) => void saveNick((e.detail as { value?: string }).value)}
-                    onConfirm={(e) => void saveNick((e.detail as { value?: string }).value)}
-                  />
-                </View>
-              ) : (
-                <Text className="profile-head__name" onClick={onNickTap}>
-                  {displayNick || '设置昵称'}
-                </Text>
-              )}
+              <Text className="profile-head__name">{displayName || '未设置姓名'}</Text>
               <Text className="profile-head__sub">
                 {regionName || card?.region_code || '未设置区域'}
                 {completion ? ` · 资料完成度 ${completion.tier}/3` : ''}

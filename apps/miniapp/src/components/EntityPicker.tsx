@@ -60,7 +60,7 @@ export default function EntityPicker({ kind, label, value, valueName, required, 
               <Input
                 className="search-row__input"
                 value={keyword}
-                placeholder={`输入${kind === 'user' ? '姓名/昵称' : '组织名称'}搜索`}
+                placeholder={`输入${kind === 'user' ? '姓名' : '组织名称'}搜索`}
                 onInput={(e) => setKeyword(e.detail.value)}
                 onConfirm={() => void search()}
               />

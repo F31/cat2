@@ -56,7 +56,7 @@ export default function JoinPerson() {
 
   const persist = async () => {
     if (!name.trim()) {
-      Taro.showToast({ title: '请先完善账号昵称或实名信息', icon: 'none' })
+      Taro.showToast({ title: '请先完善姓名或实名信息', icon: 'none' })
       return false
     }
     await ensureLogin()
