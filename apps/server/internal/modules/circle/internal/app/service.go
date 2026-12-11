@@ -169,13 +169,13 @@ func (s *Service) Create(ctx context.Context, userID int64, in contract.CreateIn
 	}
 	if !in.Auto {
 		if in.Type == contract.TypeSmall {
-			if owned >= 1 {
+			if owned >= s.settingInt(ctx, "circle.small_limit", 1) {
 				return contract.CircleBrief{}, domain.ErrCircleLimit
 			}
 		} else {
-			limit := 5
+			limit := s.settingInt(ctx, "circle.big_limit_vip", 5)
 			if s.hasCap(ctx, userID, "member.svip") {
-				limit = 10
+				limit = s.settingInt(ctx, "circle.big_limit_svip", 10)
 			}
 			if owned >= limit {
 				return contract.CircleBrief{}, domain.ErrCircleLimit
@@ -613,11 +613,11 @@ func (s *Service) JoinByInvite(ctx context.Context, userID int64, code string) (
 	// V2.6：加入圈子不设门槛（注册即登录），但受单圈人数上限约束（小猫 10 / 大猫 50·200）
 	c, err := s.repo.GetCircle(ctx, circleID)
 	if err == nil {
-		limit := 10
+		limit := s.settingInt(ctx, "circle.member_limit_small", 10)
 		if c.Type == contract.TypeBig {
-			limit = 50
+			limit = s.settingInt(ctx, "circle.member_limit_big_vip", 50)
 			if s.hasCap(ctx, c.OwnerUserID, "member.svip") {
-				limit = 200
+				limit = s.settingInt(ctx, "circle.member_limit_big_svip", 200)
 			}
 		}
 		if n, _ := s.repo.CountMembers(ctx, circleID); n >= limit {
@@ -1020,7 +1020,7 @@ func (s *Service) PublishDemand(ctx context.Context, circleID, userID int64, in 
 	}
 	days := in.Days
 	if days <= 0 {
-		days = defaultDemandDays
+		days = s.settingInt(ctx, "circle.demand_days", defaultDemandDays)
 	}
 	var enc []byte
 	if in.ContactPhone != "" {
@@ -1089,7 +1089,7 @@ func (s *Service) RenewDemand(ctx context.Context, demandID, userID int64) error
 	if d.AuthorID != userID {
 		return domain.ErrNoPermission
 	}
-	return s.repo.RenewDemand(ctx, s.pool, demandID, time.Now().UTC().AddDate(0, 0, defaultDemandDays))
+	return s.repo.RenewDemand(ctx, s.pool, demandID, time.Now().UTC().AddDate(0, 0, s.settingInt(ctx, "circle.demand_days", defaultDemandDays)))
 }
 
 // PublishFeed 圈内动态/公告（公告仅圈主、每圈每日 ≤3 条不占个人额度）。

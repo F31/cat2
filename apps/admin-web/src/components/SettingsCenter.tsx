@@ -8,6 +8,7 @@ const GROUP_LABEL: Record<string, string> = {
   miniapp: '小程序设置',
   sms: '短信网关',
   ocr: 'OCR 接入',
+  circle: '圈子',
   cube: '猫立方',
   system: '运行环境',
   ai: 'AI 网关',
@@ -18,7 +19,7 @@ const GROUP_LABEL: Record<string, string> = {
   audit: '审计与告警',
   msg: '消息留存',
 }
-const GROUP_ORDER = ['小程序设置', '登录安全', '密码策略', '短信网关', 'OCR 接入', '猫立方', '运行环境', 'AI 网关', '复核策略', '渠道与佣金', '会员价格', '匹配参数', '审计与告警', '消息留存']
+const GROUP_ORDER = ['小程序设置', '登录安全', '密码策略', '短信网关', 'OCR 接入', '圈子', '猫立方', '运行环境', 'AI 网关', '复核策略', '渠道与佣金', '会员价格', '匹配参数', '审计与告警', '消息留存']
 
 function groupOf(key: string): string {
   if (key.startsWith('admin.security.password.')) return '密码策略'
