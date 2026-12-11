@@ -320,6 +320,12 @@ func TestV26Acceptance(t *testing.T) {
 	t.Run("A12_管理员撤销入驻", func(t *testing.T) {
 		uF, tokF := loginUser(t, h)
 		onboardAndApprove(uF, tokF)
+		// 模拟历史遗留：再插一条更早的“已通过”记录，撤销应把该用户所有已通过记录一并驳回
+		if _, err := h.app.Pool.Exec(ctx, `
+			INSERT INTO prf_onboarding (id, user_id, identity_type, name, status, created_at)
+			VALUES ($1,$2,1,'历史入驻',1,now() - interval '1 day')`, int64(ids.New()), uF); err != nil {
+			t.Fatalf("插入历史入驻失败: %v", err)
+		}
 		// 找到该用户已通过的入驻记录
 		_, env := h.do(http.MethodGet, "/api/admin/v1/onboardings?status=1&limit=100", adminTok, nil)
 		var list struct {

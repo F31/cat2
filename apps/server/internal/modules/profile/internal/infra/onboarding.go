@@ -120,10 +120,18 @@ func (s *Store) LatestOnboarding(ctx context.Context, userID int64) (Onboarding,
 
 // IsOnboarded 是否已通过入驻审核。
 func (s *Store) IsOnboarded(ctx context.Context, userID int64) (bool, error) {
-	var n int
+	// 以最近一次入驻记录的状态为准：撤销后即使历史记录仍是“通过”，也算未入驻
+	var status int16
 	err := s.pool.QueryRow(ctx, `
-		SELECT count(1) FROM prf_onboarding WHERE user_id=$1 AND status=1`, userID).Scan(&n)
-	return n > 0, err
+		SELECT status FROM prf_onboarding WHERE user_id=$1
+		 ORDER BY created_at DESC, id DESC LIMIT 1`, userID).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return status == 1, nil
 }
 
 // ListOnboardings 后台列表（status<0 全部）。
@@ -154,7 +162,7 @@ func (s *Store) ListOnboardings(ctx context.Context, status int16, limit int) ([
 func (s *Store) RevokeOnboarding(ctx context.Context, id, reviewerID int64, reason string) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE prf_onboarding SET status=2, reject_reason=$2, reviewer_id=$3, reviewed_at=now(), updated_at=now()
-		 WHERE id=$1 AND status=1`, id, reason, reviewerID)
+		 WHERE user_id=(SELECT user_id FROM prf_onboarding WHERE id=$1) AND status=1`, id, reason, reviewerID)
 	if err != nil {
 		return false, err
 	}
