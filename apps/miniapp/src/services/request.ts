@@ -2,13 +2,16 @@ import Taro from '@tarojs/taro'
 import { createClient } from '@catcube/api-client'
 import { clearTokens, getToken } from '../utils/token'
 
-declare const process: { env: { NODE_ENV?: string } }
+declare const process: { env: { NODE_ENV?: string; TARO_APP_API_BASE?: string } }
 
-// 后端 MP 网关：开发直连本机，生产走 bjmpf.com（微信服务器域名白名单需同步配置）。
-export const BASE_URL =
+// 后端 MP 网关：默认开发直连本机、生产走 bjmpf.com；
+// 可用构建环境变量 TARO_APP_API_BASE 覆盖（切换域名/预发环境无需改代码）。
+const DEFAULT_BASE_URL =
   process.env.NODE_ENV === 'development'
     ? 'http://127.0.0.1:18090/api/mp/v1'
     : 'https://bjmpf.com/api/mp/v1'
+
+export const BASE_URL = (process.env.TARO_APP_API_BASE || DEFAULT_BASE_URL).replace(/\/+$/, '')
 
 interface FetchInit {
   method?: string

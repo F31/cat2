@@ -1,4 +1,5 @@
 import Taro from '@tarojs/taro'
+import { BASE_URL } from './request'
 import release from '../config/release.json'
 
 // 版本与更新历史不在代码里写死：统一维护在 config/release.json，
@@ -22,7 +23,8 @@ export const RELEASED_AT = BUNDLED_RELEASE.released_at
 export const CHANGELOG: ChangelogItem[] = BUNDLED_RELEASE.changelog
 
 // 线上发布信息文件（部署时由 scripts/sync-release.mjs 同步到站点根目录）
-export const RELEASE_URL = 'https://cat2.mindbase.fun/release.json'
+// 由 API 基址推导，避免多域名环境下手写域名不一致
+export const RELEASE_URL = `${BASE_URL.replace(/\/api\/mp\/v1$/, '')}/release.json`
 
 function valid(d: unknown): d is ReleaseInfo {
   if (!d || typeof d !== 'object') return false
