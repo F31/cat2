@@ -11,7 +11,12 @@ const DEFAULT_BASE_URL =
     ? 'http://127.0.0.1:18090/api/mp/v1'
     : 'https://bjmpf.com/api/mp/v1'
 
-export const BASE_URL = (process.env.TARO_APP_API_BASE || DEFAULT_BASE_URL).replace(/\/+$/, '')
+// 注意：小程序运行时没有全局 process，未替换的 process.env.* 会在模块初始化时报错，
+// 因此必须用 typeof 保护后再读取构建变量。
+const ENV_BASE_URL =
+  typeof process !== 'undefined' && process.env ? process.env.TARO_APP_API_BASE : undefined
+
+export const BASE_URL = (ENV_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, '')
 
 interface FetchInit {
   method?: string
