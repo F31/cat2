@@ -4,6 +4,7 @@ import Taro, { useRouter, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button, Image, Canvas } from '@tarojs/components'
 import { ApiError, type Card } from '@catcube/api-client'
 import { api } from '../../services/request'
+import { isOnboardRequiredError, promptOnboardRequired } from '../../services/onboardGate'
 import { ensureLogin } from '../../services/auth'
 import StateView from '../../components/StateView'
 import { useMediaURL } from '../../hooks/useMediaURL'
@@ -171,7 +172,11 @@ export default function CardShow() {
         setFollowing(true)
         Taro.showToast({ title: '关注成功，新发布内容会通知你', icon: 'none' })
       }
-    } catch {
+    } catch (e) {
+      if (isOnboardRequiredError(e)) {
+        await promptOnboardRequired()
+        return
+      }
       Taro.showToast({ title: '操作失败，请重试', icon: 'none' })
     } finally {
       setFollowBusy(false)

@@ -83,3 +83,19 @@ export async function requireActionReady(action: string): Promise<boolean> {
 export async function requirePublishReady(): Promise<boolean> {
   return requireActionReady('发布内容')
 }
+/** 后端“关注/收藏需先入驻”错误码（90003）。 */
+export function isOnboardRequiredError(e: unknown): boolean {
+  const code = e && typeof e === 'object' && 'code' in e ? (e as { code: number }).code : 0
+  return code === 90003
+}
+
+/** 统一提示“请先完成身份核验”，并提供去入驻入口。 */
+export async function promptOnboardRequired(): Promise<void> {
+  const r = await Taro.showModal({
+    title: '请先完成身份核验',
+    content: '完成入驻后即可关注、收藏并查看完整名片。',
+    confirmText: '去入驻',
+    cancelText: '稍后',
+  })
+  if (r.confirm) void Taro.navigateTo({ url: '/pages/onboarding/index' })
+}
