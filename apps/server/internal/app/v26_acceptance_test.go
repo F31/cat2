@@ -424,4 +424,20 @@ func TestV26Acceptance(t *testing.T) {
 			t.Fatalf("齐全应成功: %d %+v", status, env)
 		}
 	})
+
+	t.Run("A15_审核中禁止重复提交入驻", func(t *testing.T) {
+		_, tokI := loginUser(t, h)
+		body := map[string]any{
+			"identity_type": 1, "name": "重复提交", "region_code": "310000",
+			"industry_codes": []string{"A01"}, "need_codes": []string{"N1"},
+			"identity_tag": "投资人", "intro": "第一次",
+		}
+		if status, env := h.do(http.MethodPost, "/api/mp/v1/onboarding", tokI, body); status != http.StatusOK || env.Code != 0 {
+			t.Fatalf("首次提交失败: %d %+v", status, env)
+		}
+		status, env := h.do(http.MethodPost, "/api/mp/v1/onboarding", tokI, body)
+		if status != http.StatusBadRequest {
+			t.Fatalf("审核中重复提交应 400: %d %+v", status, env)
+		}
+	})
 }

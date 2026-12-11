@@ -9,6 +9,8 @@ import (
 
 // 领域错误（映射到错误码 06xxxx）。
 var (
+	// ErrOnboardingPending 入驻审核中，不允许重复提交
+	ErrOnboardingPending = errors.New("入驻资料正在审核中，请勿重复提交")
 	// ErrNotRevocable 该入驻记录不是“已通过”状态，无法撤销
 	ErrNotRevocable    = errors.New("该账号当前不是“已入驻”状态，无需撤销")
 	ErrNotFound        = errors.New("profile: 名片不存在")

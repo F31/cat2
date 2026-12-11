@@ -630,6 +630,8 @@ func writeCardErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrNameRequired), errors.Is(err, domain.ErrIntroTooLong),
 		errors.Is(err, domain.ErrStrengthTooLong):
 		writeErr(w, codeCardInvalid, err.Error())
+	case errors.Is(err, domain.ErrOnboardingPending):
+		writeErr(w, codeCardInvalid, err.Error())
 	case errors.Is(err, domain.ErrNotRevocable):
 		writeErr(w, codeCardInvalid, err.Error())
 	case errors.Is(err, domain.ErrInvalidInput):

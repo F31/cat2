@@ -25,6 +25,10 @@ func (s *Service) SubmitOnboarding(ctx context.Context, userID int64, in prfcont
 	if name == "" {
 		return prfcontract.Onboarding{}, domain.ErrNameRequired
 	}
+	// 审核中不允许重复提交（前端已隐藏表单，这里兜底）
+	if latest, err := s.repo.LatestOnboarding(ctx, userID); err == nil && latest.Status == 0 {
+		return prfcontract.Onboarding{}, domain.ErrOnboardingPending
+	}
 	orgName := strings.TrimSpace(in.OrgName)
 	lic := make([]int64, 0, len(in.LicenseFileIDs))
 	for _, id := range in.LicenseFileIDs {

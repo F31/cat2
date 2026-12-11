@@ -25,6 +25,10 @@ export default function OnboardingPage() {
   const [identityTag, setIdentityTag] = useState('')
   const [orgType, setOrgType] = useState('')
   const [creditCode, setCreditCode] = useState('')
+  // 实名认证（选填，随入驻一并提交）
+  const [idNo, setIdNo] = useState('')
+  const [idFiles, setIdFiles] = useState<string[]>([])
+  const [realnameDone, setRealnameDone] = useState(false)
   const [mainDelivery, setMainDelivery] = useState('')
   const [intro, setIntro] = useState('')
   const [current, setCurrent] = useState<Onboarding | null>(null)
@@ -142,6 +146,23 @@ export default function OnboardingPage() {
         main_delivery: identityType === 2 ? mainDelivery.trim() : undefined,
         intro: intro.trim(),
       })
+      // 实名材料选填：填了就与入驻一并提交（失败不阻断入驻，只提示后续补交）
+      let rnDone = false
+      if (idNo.trim() && idFiles.length > 0) {
+        try {
+          await api.submitCert({
+            cert_type: 1,
+            real_name: name.trim(),
+            id_card_no: idNo.trim().toUpperCase(),
+            agreed: true,
+            material_file_ids: idFiles,
+          })
+          rnDone = true
+        } catch {
+          Taro.showToast({ title: '实名认证提交失败，可稍后在认证页补交', icon: 'none' })
+        }
+      }
+      setRealnameDone(rnDone)
       Taro.showToast({ title: '已提交，等待审核', icon: 'success' })
       setSubmitted(true)
       void load()
@@ -189,15 +210,31 @@ export default function OnboardingPage() {
             身份核验已提交{current?.status === 1 ? '并已通过' : '，平台会在 1-3 个工作日内完成审核'}。
           </Text>
           <Text className="detail-block__body">
-            通过后可关注/收藏、查看完整名片、使用消息与圈子；下一步完成实名认证即可发布内容。
+            {realnameDone
+              ? '实名认证已一并提交，审核通过后即可发布内容。'
+              : '通过后可关注/收藏、查看完整名片、使用消息与圈子；如需发布内容，可在「猫平方认证」补交实名。'}
           </Text>
         </View>
-        <Button className="btn-primary" onClick={() => void Taro.navigateTo({ url: '/pages/verify/person' })}>
-          去实名认证
+        <Button className="btn-primary" onClick={() => void Taro.switchTab({ url: '/pages/mine/index' })}>
+          返回个人中心
         </Button>
-        <Button className="btn-secondary" onClick={() => setSubmitted(false)}>
-          返回
-        </Button>
+      </View>
+    )
+  }
+
+  // 审核中：不再展示表单，避免反复提交
+  if (current?.status === 0) {
+    return (
+      <View className={`page ${fontClass()}`}>
+        <View className="detail-block">
+          <Text className="detail-block__title">审核中</Text>
+          <Text className="detail-block__body">
+            身份核验已提交，平台会在 1-3 个工作日内完成审核；审核结果会通过消息通知你。
+          </Text>
+          <Button className="btn-primary" onClick={() => void Taro.switchTab({ url: '/pages/mine/index' })}>
+            返回个人中心
+          </Button>
+        </View>
       </View>
     )
   }
@@ -296,6 +333,22 @@ export default function OnboardingPage() {
             <FormField label="个人简介" required multiline value={intro} onChange={setIntro} placeholder="一段话介绍自己" />
           </>
         )}
+
+        <View className="detail-block">
+          <Text className="detail-block__title">实名认证（选填）</Text>
+          <Text className="form-field__label">
+            现在填写可与入驻一并提交，审核通过后即可发布内容；不填也可，之后在「猫平方认证」补交。
+          </Text>
+          <FormField label="身份证号" value={idNo} onChange={setIdNo} placeholder="选填；与证件一致" />
+          {idNo.trim() ? (
+            <Uploader
+              label="身份证照片（正反面，选填）"
+              max={2}
+              value={idFiles}
+              onChange={setIdFiles}
+            />
+          ) : null}
+        </View>
 
         <Button className="btn-primary" loading={submitting} onClick={() => void submit()}>
           提交审核
