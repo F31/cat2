@@ -15,9 +15,9 @@ export async function isOnboarded(): Promise<boolean> {
 export async function requireOnboarded(): Promise<boolean> {
   if (await isOnboarded()) return true
   const r = await Taro.showModal({
-    title: '请先完成身份核验',
-    content: '查看完整内容、使用消息与圈子前，需要先确认你的身份（个人 或 企业/机构）。',
-    confirmText: '去核验',
+    title: '请先完成入驻',
+    content: '查看完整内容、使用消息与圈子前，需要先完成入驻（个人 或 企业/机构）。',
+    confirmText: '去入驻',
     cancelText: '稍后',
   })
   if (r.confirm) void Taro.navigateTo({ url: '/pages/onboarding/index' })
@@ -51,7 +51,7 @@ export async function isRealnamePending(): Promise<boolean> {
 export async function requireActionReady(action: string): Promise<boolean> {
   if (!(await isOnboarded())) {
     const r = await Taro.showModal({
-      title: '请先完成身份核验',
+      title: '请先完成入驻',
       content: `完成入驻后即可${action}。`,
       confirmText: '去入驻',
       cancelText: '稍后',
@@ -92,7 +92,7 @@ export function isOnboardRequiredError(e: unknown): boolean {
 /** 统一提示“请先完成身份核验”，并提供去入驻入口。 */
 export async function promptOnboardRequired(): Promise<void> {
   const r = await Taro.showModal({
-    title: '请先完成身份核验',
+    title: '请先完成入驻',
     content: '完成入驻后即可关注、收藏并查看完整名片。',
     confirmText: '去入驻',
     cancelText: '稍后',
