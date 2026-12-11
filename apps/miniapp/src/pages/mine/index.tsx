@@ -251,8 +251,7 @@ export default function Mine() {
         <Text className="menu-section__title">账号与认证</Text>
         <View className="menu">
           <View className="menu__item" onClick={() => Taro.navigateTo({ url: '/pages/verify/index' })}>
-            <Text>猫²认证</Text>
-            <Text className="menu__hint">入驻核验 + 实名/资质/组织认证</Text>
+            <Text>猫平方认证</Text>
           </View>
           {memberActive && member?.member.level === 3 ? (
             <View className="menu__item" onClick={() => Taro.navigateTo({ url: '/pages/subaccounts/index' })}>

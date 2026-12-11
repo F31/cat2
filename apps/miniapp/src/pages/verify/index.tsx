@@ -117,6 +117,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
   const [identityType, setIdentityType] = useState(1)
   const [identityName, setIdentityName] = useState('')
   const [identityOrg, setIdentityOrg] = useState('')
+  const [identityOrgType, setIdentityOrgType] = useState('')
   const [onboardingTone, setOnboardingTone] = useState('')
 
   // 其他认证表单（当前选中类型）
@@ -153,6 +154,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
           setIdentityType(ob.identity_type || 1)
           setIdentityName(ob.name || '')
           setIdentityOrg(ob.org_name || '')
+          setIdentityOrgType(ob.org_type_code || '')
           if (ob.status === 1) {
             setOnboardingText('已入驻')
             setOnboardingTone('ok')
@@ -465,11 +467,11 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
         <StateView loading={loading} error={error} onRetry={() => void load()}>
           <Text className="verify-section">我的身份</Text>
           <View className="detail-block">
-            <Text className="detail-block__title">{identityType === 2 ? '组织身份' : '个人身份'}</Text>
+            <Text className="detail-block__title">
+              {identityType === 2 ? orgTypeLabel(identityOrgType) : '个人'}
+            </Text>
             <Text className="detail-block__body">
-              {identityType === 2
-                ? `组织：${identityOrg || '—'}`
-                : `姓名：${identityName || '—'}`}
+              {identityType === 2 ? identityOrg || '—' : `姓名：${identityName || '—'}`}
               {'\n'}入驻状态：{onboardingText}
             </Text>
             <Text className="form-field__label">
@@ -921,4 +923,18 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
       </StateView>
     </View>
   )
+}
+
+// 组织类型展示名：入驻填写的是自由文本（企业/商协会·校友会/高校·科研/服务机构/其他），
+// 这里归一成固定名称，用于个人中心身份展示。
+function orgTypeLabel(raw?: string): string {
+  const s = (raw || '').trim()
+  if (!s) return '组织'
+  if (s.includes('企业')) return '企业'
+  if (s.includes('商协会')) return '商协会'
+  if (s.includes('校友')) return '校友会'
+  if (s.includes('高校')) return '高校'
+  if (s.includes('科研')) return '科研机构'
+  if (s.includes('服务')) return '服务机构'
+  return s
 }
