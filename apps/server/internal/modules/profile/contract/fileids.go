@@ -59,3 +59,24 @@ func (l *FileIDList) UnmarshalJSON(data []byte) error {
 	*l = out
 	return nil
 }
+
+// Int16 兼容字符串/数字的整数（前端有时以字符串传枚举/ID）。
+type Int16 int16
+
+func (n Int16) MarshalJSON() ([]byte, error) {
+	return json.Marshal(int64(n))
+}
+
+func (n *Int16) UnmarshalJSON(data []byte) error {
+	s := strings.Trim(strings.TrimSpace(string(data)), `"`)
+	if s == "" || s == "null" {
+		*n = 0
+		return nil
+	}
+	v, err := strconv.ParseInt(s, 10, 16)
+	if err != nil {
+		return err
+	}
+	*n = Int16(v)
+	return nil
+}

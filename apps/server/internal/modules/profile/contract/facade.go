@@ -63,7 +63,7 @@ type IdentityChange struct {
 type Onboarding struct {
 	ID             int64   `json:"id,string"`
 	UserID         int64   `json:"user_id,string"`
-	IdentityType   int16   `json:"identity_type"`
+	IdentityType   Int16   `json:"identity_type"`
 	Name           string  `json:"name,omitempty"`
 	AvatarFileID   int64   `json:"avatar_file_id,string,omitempty"`
 	OrgName        string  `json:"org_name,omitempty"`
@@ -88,7 +88,7 @@ type Onboarding struct {
 
 // OnboardingInput 入驻申请入参。
 type OnboardingInput struct {
-	IdentityType   int16      `json:"identity_type"`
+	IdentityType   Int16      `json:"identity_type"`
 	Name           string     `json:"name"`
 	AvatarFileID   FileID     `json:"avatar_file_id"`
 	OrgName        string     `json:"org_name"`

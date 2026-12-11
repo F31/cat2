@@ -368,7 +368,9 @@ func (m *Module) handleAdminPutCard(w http.ResponseWriter, req *http.Request) {
 func (m *Module) handleSubmitOnboarding(w http.ResponseWriter, req *http.Request) {
 	var in contract.OnboardingInput
 	if err := json.NewDecoder(req.Body).Decode(&in); err != nil {
-		writeErr(w, codeParamInvalid, "参数错误")
+		// 返回具体字段，便于前端与运营定位（如 avatar_file_id 类型不匹配）
+		slog.Error("onboarding decode failed", "err", err)
+		writeErr(w, codeParamInvalid, "参数错误："+err.Error())
 		return
 	}
 	out, err := m.svc.SubmitOnboarding(req.Context(), userIDFrom(req.Context()), in)

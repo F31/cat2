@@ -77,7 +77,7 @@ func (s *Service) SubmitOnboarding(ctx context.Context, userID int64, in prfcont
 		extra["main_delivery"] = strings.TrimSpace(in.MainDelivery)
 	}
 	rec := infra.Onboarding{
-		ID: int64(ids.New()), UserID: userID, IdentityType: in.IdentityType,
+		ID: int64(ids.New()), UserID: userID, IdentityType: int16(in.IdentityType),
 		Name: name, AvatarFileID: int64(in.AvatarFileID), OrgName: orgName, LicenseFileIDs: lic, Extra: extra,
 	}
 	if certified {
@@ -214,7 +214,7 @@ func toOnboarding(o infra.Onboarding) prfcontract.Onboarding {
 	industry := toStrings(o.Extra["industry_codes"])
 	need := toStrings(o.Extra["need_codes"])
 	return prfcontract.Onboarding{
-		ID: o.ID, UserID: o.UserID, IdentityType: o.IdentityType, Name: o.Name,
+		ID: o.ID, UserID: o.UserID, IdentityType: prfcontract.Int16(o.IdentityType), Name: o.Name,
 		AvatarFileID: o.AvatarFileID, OrgName: o.OrgName, LicenseFileIDs: o.LicenseFileIDs,
 		Status: o.Status, RejectReason: o.RejectReason, CreatedAt: o.CreatedAt, ReviewedAt: o.ReviewedAt,
 		RegionCode: region, IndustryCodes: industry, NeedCodes: need, OCR: ocrOut, CreditCode: creditCode,
