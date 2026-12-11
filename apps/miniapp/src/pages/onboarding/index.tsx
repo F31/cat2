@@ -1,6 +1,6 @@
 import { fontClass } from '../../services/font'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import Taro, { useDidShow } from '@tarojs/taro'
+import Taro, { useDidShow, useRouter } from '@tarojs/taro'
 import { View, Text, Button, Picker } from '@tarojs/components'
 import type { Onboarding } from '@catcube/api-client'
 import { api } from '../../services/request'
@@ -16,8 +16,10 @@ const ORG_TYPES = ['企业', '商协会', '校友会', '高校', '科研机构',
 // 身份核验（入驻）：先明显的个人/组织二选一，再按身份填写不同资料。
 // 个人只核姓名与头像；组织核全称 + 营业执照（已通过企业/机构认证的组织免传）。
 export default function OnboardingPage() {
-  const [step, setStep] = useState<'choose' | 'form'>('choose')
-  const [identityType, setIdentityType] = useState(1)
+  const router = useRouter()
+  const typeParam = Number(router.params.type || 0)
+  const [step, setStep] = useState<'choose' | 'form'>(typeParam ? 'form' : 'choose')
+  const [identityType, setIdentityType] = useState(typeParam === 2 ? 2 : 1)
   const [name, setName] = useState('')
   const [avatar, setAvatar] = useState('')
   const [orgName, setOrgName] = useState('')
@@ -72,7 +74,7 @@ export default function OnboardingPage() {
     if (!current || hydratedID.current === id) return
     hydratedID.current = id
     {
-      setIdentityType(current.identity_type || 1)
+      setIdentityType(typeParam === 2 ? 2 : typeParam === 1 ? 1 : current.identity_type || 1)
       setName(current.name || '')
       setAvatar(current.avatar_file_id || '')
       setOrgName(current.org_name || '')
@@ -88,9 +90,9 @@ export default function OnboardingPage() {
     }
   }, [current])
 
+  // 用带参数的页面跳转进入表单：每次选择都拿到干净状态，避免停留在选择页无响应
   const pick = (t: number) => {
-    setIdentityType(t)
-    setStep('form')
+    void Taro.redirectTo({ url: '/pages/onboarding/index?type=' + String(t) })
   }
 
   const submit = async () => {
