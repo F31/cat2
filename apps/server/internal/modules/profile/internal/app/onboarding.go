@@ -83,8 +83,14 @@ func (s *Service) SubmitOnboarding(ctx context.Context, userID int64, in prfcont
 	}
 	rec.CreatedAt = time.Now().UTC()
 	// V2.6：营业执照 OCR 仅作审核辅助，失败静默跳过（不阻断提交、不改变审核结果）
+	// OCR 异步执行：不阻塞提交响应（腾讯云超时/限流不影响用户）
 	if in.IdentityType == 2 && s.ocr != nil && s.media != nil && len(lic) > 0 {
-		s.recognizeLicense(ctx, rec.ID, lic[0])
+		onboardingID, fileID := rec.ID, lic[0]
+		go func() {
+			bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+			defer cancel()
+			s.recognizeLicense(bg, onboardingID, fileID)
+		}()
 	}
 	return toOnboarding(rec), nil
 }

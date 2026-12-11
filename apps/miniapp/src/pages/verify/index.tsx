@@ -286,6 +286,14 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
     }
   }
 
+  const resetForm = () => {
+    setMaterials([])
+    setExtra('')
+    setDetails({})
+    setTargetOrg('')
+    setTargetOrgName('')
+  }
+
   const applyAffiliation = async () => {
     if (!normalizeOrgID(affOrg)) {
       Taro.showModal({
@@ -515,13 +523,13 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
           <View className="tabs">
             <Text
               className={focusedKind === 4 ? 'tabs__item tabs__item--active' : 'tabs__item'}
-              onClick={() => { setFocusedKind(4); setKind(4) }}
+              onClick={() => { resetForm(); setFocusedKind(4); setKind(4) }}
             >
               企业认证
             </Text>
             <Text
               className={focusedKind === 5 ? 'tabs__item tabs__item--active' : 'tabs__item'}
-              onClick={() => { setFocusedKind(5); setKind(5) }}
+              onClick={() => { resetForm(); setFocusedKind(5); setKind(5) }}
             >
               机构认证
             </Text>
@@ -531,13 +539,13 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
           <View className="tabs">
             <Text
               className={focusedKind === 3 ? 'tabs__item tabs__item--active' : 'tabs__item'}
-              onClick={() => { setFocusedKind(3); setKind(3) }}
+              onClick={() => { resetForm(); setFocusedKind(3); setKind(3) }}
             >
               个人组织认证
             </Text>
             <Text
               className={focusedKind === 6 ? 'tabs__item tabs__item--active' : 'tabs__item'}
-              onClick={() => { setFocusedKind(6); setKind(6) }}
+              onClick={() => { resetForm(); setFocusedKind(6); setKind(6) }}
             >
               组织关系认证
             </Text>
