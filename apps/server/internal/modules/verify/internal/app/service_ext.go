@@ -20,17 +20,18 @@ import (
 
 // 扩展领域错误（映射到 10xxxx）。
 var (
-	ErrMaterialsRequired = errors.New("verify: 该认证类型需上传材料（每类最多 3 项）")
-	ErrIDCardMismatch    = errors.New("verify: 姓名/证件号与身份证照片识别结果不一致，请核对后重新提交")
-	ErrNoPermission      = errors.New("verify: 无审核权限")
-	ErrCertNotPending    = errors.New("verify: 认证不在待审核状态")
-	ErrAffNotFound       = errors.New("verify: 归属记录不存在或已处理")
-	ErrAffNotVerified    = errors.New("verify: 仅已核验的归属可设为主单位")
-	ErrOrgAdminExists    = errors.New("verify: 该成员已是组织管理员")
-	ErrInviteNotFound    = errors.New("verify: 邀请不存在或已确认")
-	ErrOrgIDRequired     = errors.New("verify: 缺少目标组织")
-	ErrRealnameRequired  = errors.New("verify: 请先完成实名认证")
-	ErrOrgNotReady       = errors.New("verify: 组织不存在、已停用或尚未通过认证")
+	ErrMaterialsRequired  = errors.New("verify: 该认证类型需上传材料（每类最多 3 项）")
+	ErrIDCardMismatch     = errors.New("verify: 姓名/证件号与身份证照片识别结果不一致，请核对后重新提交")
+	ErrNoPermission       = errors.New("verify: 无审核权限")
+	ErrCertReasonRequired = errors.New("verify: 请填写撤销原因")
+	ErrCertNotPending     = errors.New("verify: 认证不在待审核状态")
+	ErrAffNotFound        = errors.New("verify: 归属记录不存在或已处理")
+	ErrAffNotVerified     = errors.New("verify: 仅已核验的归属可设为主单位")
+	ErrOrgAdminExists     = errors.New("verify: 该成员已是组织管理员")
+	ErrInviteNotFound     = errors.New("verify: 邀请不存在或已确认")
+	ErrOrgIDRequired      = errors.New("verify: 缺少目标组织")
+	ErrRealnameRequired   = errors.New("verify: 请先完成实名认证")
+	ErrOrgNotReady        = errors.New("verify: 组织不存在、已停用或尚未通过认证")
 	// ErrOnboardRequired 实名认证的前置：先完成身份核验（入驻）。
 	ErrOnboardRequired = errors.New("verify: 请先完成身份核验（入驻）后再实名认证")
 	// ErrRelationInvalid 组织关系认证入参不合法（主体组织/关联组织/关系描述/有效期）。
@@ -220,6 +221,67 @@ func (s *Service) certifyOrgRelation(ctx context.Context, userID int64, in contr
 		}
 	}
 	return toContract(rec), nil
+}
+
+// RevokeCert 撤销已通过的认证：回到「已驳回/未认证」，并撤下对应标识与组织管理员关系。
+func (s *Service) RevokeCert(ctx context.Context, certID, reviewerID int64, reason string) error {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return ErrCertReasonRequired
+	}
+	c, err := s.repo.GetCert(ctx, certID)
+	if err != nil {
+		return err
+	}
+	if c.Status != contract.CertApproved {
+		return ErrCertNotPending
+	}
+	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
+		if _, err := s.repo.RevokeCert(ctx, tx, certID, reviewerID, reason); err != nil {
+			return err
+		}
+		// 标识：实名 → realname；2~5 → verified（仅当该用户没有其它已通过认证时撤下）
+		if c.CertType == contract.CertRealname {
+			others, err := s.repo.HasOtherApprovedCert(ctx, c.UserID, certID, []int16{contract.CertRealname})
+			if err != nil {
+				return err
+			}
+			if !others {
+				if err := s.repo.SetBadgeGrant(ctx, tx, "user", c.UserID, contract.BadgeRealname, false); err != nil {
+					return err
+				}
+			}
+		} else {
+			subject := "user"
+			if c.CertType == contract.CertEnterprise || c.CertType == contract.CertInstitution {
+				subject = "org"
+			}
+			others, err := s.repo.HasOtherApprovedCert(ctx, c.UserID, certID,
+				[]int16{2, 3, 4, 5})
+			if err != nil {
+				return err
+			}
+			if !others {
+				if err := s.repo.SetBadgeGrant(ctx, tx, subject, c.UserID, contract.BadgeVerified, false); err != nil {
+					return err
+				}
+			}
+		}
+		// 企业/机构认证撤销：解除该账号的组织管理员在任状态（realname.org 随之为 false）
+		if c.CertType == contract.CertEnterprise || c.CertType == contract.CertInstitution {
+			if err := s.repo.DeactivateOrgAdmin(ctx, tx, c.UserID, c.UserID); err != nil {
+				return err
+			}
+		}
+		if s.bus == nil {
+			return nil
+		}
+		payload := contract.CertificationPayload{UserID: c.UserID, CertType: c.CertType, Reason: reason}
+		return s.bus.Publish(ctx, tx, contract.NewCertificationRejected(ids.New().String(), payload))
+	}); err != nil {
+		return err
+	}
+	return nil
 }
 
 // ReviewCert 审核认证：平台（1~5 类）或组织管理员（个人企业身份）。

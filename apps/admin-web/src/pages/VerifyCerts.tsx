@@ -50,6 +50,9 @@ export default function VerifyCerts({ fixedType = 0, group }: { fixedType?: numb
   const [rows, setRows] = useState<AdminCert[]>([])
   // 列表搜索：用户 ID / 姓名 / 企业名 / 机构名 / 证件号
   const [keyword, setKeyword] = useState('')
+  // 撤销已通过认证
+  const [revoke, setRevoke] = useState<AdminCert | null>(null)
+  const [revokeReason, setRevokeReason] = useState('')
   const [loading, setLoading] = useState(false)
   const [action, setAction] = useState<{ cert: AdminCert; pass: boolean } | null>(null)
   const [reason, setReason] = useState('')
@@ -89,6 +92,23 @@ export default function VerifyCerts({ fixedType = 0, group }: { fixedType?: numb
       message.success('已处理')
       setAction(null)
       setReason('')
+      void load()
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '操作失败')
+    }
+  }
+
+  const submitRevoke = async () => {
+    if (!revoke) return
+    if (!revokeReason.trim()) {
+      message.warning('撤销认证必须填写原因')
+      return
+    }
+    try {
+      await adminApi.revokeCert(revoke.id, revokeReason.trim())
+      message.success('已撤销认证，账号回到未认证状态')
+      setRevoke(null)
+      setRevokeReason('')
       void load()
     } catch (e) {
       message.error(e instanceof Error ? e.message : '操作失败')
@@ -192,6 +212,11 @@ export default function VerifyCerts({ fixedType = 0, group }: { fixedType?: numb
               </Button>
             </>
           ) : null}
+          {r.status === 1 ? (
+            <Button size="small" danger onClick={() => { setRevoke(r); setRevokeReason('') }}>
+              撤销认证
+            </Button>
+          ) : null}
         </Space>
       ),
     },
@@ -233,6 +258,28 @@ export default function VerifyCerts({ fixedType = 0, group }: { fixedType?: numb
         dataSource={visible}
         pagination={{ pageSize: 10, showSizeChanger: true, pageSizeOptions: [10, 20], showTotal: (t) => `共 ${t} 条` }}
       />
+      <Modal
+        title="撤销认证"
+        open={!!revoke}
+        onOk={() => void submitRevoke()}
+        onCancel={() => setRevoke(null)}
+        okText="确认撤销"
+        okButtonProps={{ danger: true }}
+      >
+        <p>
+          用户 {revoke?.user_id} · {revoke ? (CERT_TYPE[revoke.cert_type] ?? '认证') : ''}
+        </p>
+        <p style={{ color: '#cf1322' }}>
+          撤销后该账号回到「未认证」，对应标识与权限立即失效（实名撤销后将不能发布/建圈/建立方），可重新提交认证。
+        </p>
+        <Input.TextArea
+          rows={3}
+          placeholder="撤销原因（必填，用户可见）"
+          value={revokeReason}
+          onChange={(e) => setRevokeReason(e.target.value)}
+        />
+      </Modal>
+
       <Modal
         title={action?.pass ? '通过认证' : '驳回认证'}
         open={!!action}

@@ -355,4 +355,43 @@ func TestV26Acceptance(t *testing.T) {
 			t.Fatalf("撤销后关注应 403: %d", status)
 		}
 	})
+
+	t.Run("A13_撤销已通过认证", func(t *testing.T) {
+		uG, _ := loginUser(t, h)
+		seedRealname(uG)
+		_, env := h.do(http.MethodGet, "/api/admin/v1/certs?type=1&status=1&limit=200", adminTok, nil)
+		var list struct {
+			Items []struct {
+				ID     int64 `json:"id,string"`
+				UserID int64 `json:"user_id,string"`
+			} `json:"items"`
+		}
+		_ = json.Unmarshal(env.Data, &list)
+		var certID string
+		for _, it := range list.Items {
+			if it.UserID == uG {
+				certID = fmt.Sprintf("%d", it.ID)
+			}
+		}
+		if certID == "" {
+			t.Fatalf("未找到已通过实名认证: uid=%d", uG)
+		}
+		// 原因必填
+		if status, _ := h.do(http.MethodPost, fmt.Sprintf("/api/admin/v1/certs/%s/revoke", certID), adminTok,
+			map[string]any{"reason": ""}); status != http.StatusBadRequest {
+			t.Fatalf("空原因应 400: %d", status)
+		}
+		if status, env := h.do(http.MethodPost, fmt.Sprintf("/api/admin/v1/certs/%s/revoke", certID), adminTok,
+			map[string]any{"reason": "集成测试撤销认证"}); status != http.StatusOK || env.Code != 0 {
+			t.Fatalf("撤销认证失败: %d %+v", status, env)
+		}
+		// 撤销后不再出现在“已通过”列表
+		_, env = h.do(http.MethodGet, "/api/admin/v1/certs?type=1&status=1&limit=200", adminTok, nil)
+		_ = json.Unmarshal(env.Data, &list)
+		for _, it := range list.Items {
+			if it.ID != 0 && fmt.Sprintf("%d", it.ID) == certID {
+				t.Fatalf("撤销后仍出现在已通过列表")
+			}
+		}
+	})
 }

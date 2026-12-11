@@ -21,6 +21,23 @@ func (m *Module) handlePlatformReviewCert(w http.ResponseWriter, req *http.Reque
 	m.reviewCert(w, req, contract.ReviewerPlatform)
 }
 
+// handleAdminRevokeCert 撤销已通过的认证（回到未认证），必须填写原因。
+func (m *Module) handleAdminRevokeCert(w http.ResponseWriter, req *http.Request) {
+	certID, _ := strconv.ParseInt(req.PathValue("id"), 10, 64)
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	if certID == 0 || json.NewDecoder(req.Body).Decode(&body) != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	if err := m.svc.RevokeCert(req.Context(), certID, userIDFrom(req.Context()), body.Reason); err != nil {
+		writeVerifyErr(w, err)
+		return
+	}
+	writeData(w, map[string]any{"revoked": true})
+}
+
 func (m *Module) reviewCert(w http.ResponseWriter, req *http.Request, reviewerType int16) {
 	certID, _ := strconv.ParseInt(req.PathValue("id"), 10, 64)
 	var body struct {

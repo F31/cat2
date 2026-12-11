@@ -81,6 +81,7 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/certs/pending", Handler: m.auth(m.handlePendingOrgCerts)},
 		// 平台审核认证（全类型）
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/certs/{id}/review", Handler: m.handlePlatformReviewCert, Admin: true, Perm: rbac.PermCertReview},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/certs/{id}/revoke", Handler: m.handleAdminRevokeCert, Admin: true, Perm: rbac.PermCertReview},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/certs/pending", Handler: m.handlePendingCerts, Admin: true, Perm: rbac.PermCertReview},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/certs", Handler: m.handleAdminCerts, Admin: true, Perm: rbac.PermCertReview},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/certs/{id}/realname", Handler: m.handleAdminRealnameDetail, Admin: true, Perm: rbac.PermCertReview},
@@ -395,6 +396,8 @@ func writeVerifyErr(w http.ResponseWriter, err error) {
 		writeErr(w, codeRealnameNeeded, err.Error())
 	case errors.Is(err, app.ErrOrgNotReady):
 		writeErr(w, codeOrgNotReady, err.Error())
+	case errors.Is(err, app.ErrCertNotPending), errors.Is(err, app.ErrCertReasonRequired):
+		writeErr(w, codeCertInvalid, err.Error())
 	case errors.Is(err, app.ErrOnboardRequired):
 		writeErr(w, codeOnboardRequired, err.Error())
 	case errors.Is(err, app.ErrRelationInvalid):

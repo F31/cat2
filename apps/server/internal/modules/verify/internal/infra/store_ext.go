@@ -542,3 +542,32 @@ func (s *Store) SetBadgeGrant(ctx context.Context, tx db.Tx, subjectType string,
 		subjectType, subjectID, code)
 	return err
 }
+
+// RevokeCert 撤销已通过的认证（status 1→2）。
+func (s *Store) RevokeCert(ctx context.Context, tx db.Tx, certID, reviewerID int64, reason string) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		UPDATE vfy_certification SET status=2, reject_reason=$2, reviewer_id=$3, reviewed_at=now(), updated_at=now()
+		 WHERE id=$1 AND status=1`, certID, reason, reviewerID)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// HasOtherApprovedCert 除指定记录外，是否还有其它已通过的同类别认证。
+func (s *Store) HasOtherApprovedCert(ctx context.Context, userID, excludeID int64, types []int16) (bool, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `
+		SELECT count(1) FROM vfy_certification
+		 WHERE user_id=$1 AND id<>$2 AND status=1 AND cert_type = ANY($3)`,
+		userID, excludeID, types).Scan(&n)
+	return n > 0, err
+}
+
+// DeactivateOrgAdmin 解除组织管理员在任状态。
+func (s *Store) DeactivateOrgAdmin(ctx context.Context, tx db.Tx, orgID, userID int64) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE vfy_org_admin SET status=0, updated_at=now()
+		 WHERE org_id=$1 AND user_id=$2 AND status=1`, orgID, userID)
+	return err
+}

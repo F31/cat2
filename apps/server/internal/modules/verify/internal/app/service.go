@@ -65,6 +65,9 @@ type Repo interface {
 	LatestApprovedRealnames(ctx context.Context, userIDs []int64) ([]infra.Cert, error)
 	CertsOf(ctx context.Context, userID int64) ([]infra.Cert, error)
 	GrantBadge(ctx context.Context, tx db.Tx, subjectType string, subjectID int64, code string) error
+	RevokeCert(ctx context.Context, tx db.Tx, certID, reviewerID int64, reason string) (bool, error)
+	HasOtherApprovedCert(ctx context.Context, userID, excludeID int64, types []int16) (bool, error)
+	DeactivateOrgAdmin(ctx context.Context, tx db.Tx, orgID, userID int64) error
 	BadgesOf(ctx context.Context, subjectType string, subjectID int64) ([]contract.Badge, error)
 	BadgesOfMany(ctx context.Context, refs []entityref.Ref) (map[string][]contract.Badge, error)
 	BadgeDefs(ctx context.Context) ([]infra.BadgeDef, error)

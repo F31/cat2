@@ -45,6 +45,9 @@ export const verifyApi = {
   reviewCert(id: string, pass: boolean, reason: string) {
     return call<{ reviewed: boolean }>('POST', `/admin/v1/certs/${id}/review`, { pass, reason })
   },
+  revokeCert(id: string, reason: string) {
+    return call<{ revoked: boolean }>('POST', `/admin/v1/certs/${id}/revoke`, { reason })
+  },
   realnameDetail(certId: string) {
     return call<RealnameDetail>('GET', `/admin/v1/certs/${certId}/realname`)
   },
