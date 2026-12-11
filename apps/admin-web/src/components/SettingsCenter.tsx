@@ -18,14 +18,18 @@ const GROUP_LABEL: Record<string, string> = {
   dsc: '匹配参数',
   audit: '审计与告警',
   msg: '消息留存',
+  admin: '账号安全',
+  card: '名片设置',
+  notice: '通知设置',
+  quota: '权益限额',
 }
-const GROUP_ORDER = ['小程序设置', '登录安全', '密码策略', '短信网关', 'OCR 接入', '圈子', '猫立方', '运行环境', 'AI 网关', '复核策略', '渠道与佣金', '会员价格', '匹配参数', '审计与告警', '消息留存']
+const GROUP_ORDER = ['小程序设置', '账号安全', '登录安全', '密码策略', '短信网关', 'OCR 接入', '圈子', '猫立方', '名片设置', '权益限额', '通知设置', '运行环境', 'AI 网关', '复核策略', '渠道与佣金', '会员价格', '匹配参数', '审计与告警', '消息留存']
 
 function groupOf(key: string): string {
   if (key.startsWith('admin.security.password.')) return '密码策略'
   if (key.startsWith('admin.security.')) return '登录安全'
   const head = key.split('.')[0]
-  return GROUP_LABEL[head] ?? head
+  return GROUP_LABEL[head] ?? '其他配置'
 }
 
 /** 配置中心：完全由 SettingsSchema 驱动（§8.2）；新增配置项不写前端代码。 */
