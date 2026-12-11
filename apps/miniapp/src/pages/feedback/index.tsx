@@ -41,6 +41,8 @@ export default function Feedback() {
   const [undo, setUndo] = useState<string | null>(null)
   const [imgUrls, setImgUrls] = useState<Record<string, string>>({})
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // 语音识别可能在 onStop 后被重复回调：短时间内相同文本只插入一次
+  const lastVoice = useRef<{ text: string; at: number }>({ text: "", at: 0 })
 
   useEffect(() => {
     return () => {
@@ -49,6 +51,9 @@ export default function Feedback() {
   }, [])
 
   const insertVoiceText = (raw: string) => {
+    const now = Date.now()
+    if (lastVoice.current.text === raw && now - lastVoice.current.at < 1500) return
+    lastVoice.current = { text: raw, at: now }
     const text = content
     const pos = Math.max(0, Math.min(cursor || text.length, text.length))
     const chars = Array.from(raw)

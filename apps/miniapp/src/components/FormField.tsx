@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { useState } from 'react'
 import { View, Text, Input, Textarea } from '@tarojs/components'
 
 export interface FormFieldProps {
@@ -18,6 +17,9 @@ export interface FormFieldProps {
 }
 
 // 统一表单字段：必填标记 + 定位第一个未填项由页面在提交时处理。
+//
+// 注意：这里不传 `cursor` 受控属性。微信语音输入在“受控光标 + 受控 value”下
+// 会出现同一段文字被写入两次的问题；光标位置仍通过 onCursor 上报给需要的页面。
 export default function FormField({
   label,
   value,
@@ -30,10 +32,8 @@ export default function FormField({
   onCursor,
   labelExtra,
 }: FormFieldProps) {
-  const [cursor, setCursor] = useState<number | undefined>(undefined)
   const handleInput = (detail: { value: string; cursor?: number }) => {
     onChange(detail.value)
-    if (typeof detail.cursor === 'number') setCursor(detail.cursor)
     if (onCursor) onCursor(typeof detail.cursor === 'number' ? detail.cursor : detail.value.length)
   }
 
@@ -50,7 +50,6 @@ export default function FormField({
         <Textarea
           className={readOnly ? 'form-field__input form-field__input--area form-field__input--readonly' : 'form-field__input form-field__input--area'}
           value={value}
-          cursor={cursor}
           maxlength={maxLength}
           disabled={readOnly}
           placeholder={placeholder ?? `请输入${label}`}
@@ -60,7 +59,7 @@ export default function FormField({
         <Input
           className={readOnly ? 'form-field__input form-field__input--readonly' : 'form-field__input'}
           value={value}
-          cursor={cursor}
+          maxlength={maxLength}
           disabled={readOnly}
           placeholder={placeholder ?? `请输入${label}`}
           onInput={(e) => handleInput(e.detail)}
