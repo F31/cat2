@@ -1,7 +1,7 @@
 import { fontClass } from '../../services/font'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
-import { View, Text, Button } from '@tarojs/components'
+import { View, Text, Button, Picker } from '@tarojs/components'
 import type { Onboarding } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
@@ -9,6 +9,9 @@ import FormField from '../../components/FormField'
 import Uploader from '../../components/Uploader'
 import TagPicker from '../../components/TagPicker'
 import StateView from '../../components/StateView'
+
+// 组织类型固定 7 类（下拉选择，不允许自定义）
+const ORG_TYPES = ['企业', '商协会', '校友会', '高校', '科研机构', '服务机构', '其他']
 
 // 身份核验（入驻）：先明显的个人/组织二选一，再按身份填写不同资料。
 // 个人只核姓名与头像；组织核全称 + 营业执照（已通过企业/机构认证的组织免传）。
@@ -299,7 +302,22 @@ export default function OnboardingPage() {
             <FormField label="联系人姓名" required value={name} onChange={setName} placeholder="负责对接的人" />
             <TagPicker label="所属区域 *" dimension="region" multiple={false} value={region ? [region] : []} onChange={(v) => setRegion(v[0] ?? '')} />
             <TagPicker label="所属行业 *" dimension="industry" value={industry} onChange={setIndustry} />
-            <FormField label="组织类型" required value={orgType} onChange={setOrgType} placeholder="企业 / 商协会·校友会 / 高校·科研 / 服务机构 / 其他" />
+            <View className="form-field">
+              <View className="form-field__head">
+                <Text className="form-field__label">组织类型 *</Text>
+              </View>
+              <Picker
+                mode="selector"
+                range={ORG_TYPES}
+                value={Math.max(0, ORG_TYPES.indexOf(orgType))}
+                onChange={(e) => setOrgType(ORG_TYPES[Number(e.detail.value)] ?? '')}
+              >
+                <View className={orgType ? 'org-picker' : 'org-picker org-picker--placeholder'}>
+                  <Text>{orgType || '请选择组织类型'}</Text>
+                  <Text className="org-picker__arrow">›</Text>
+                </View>
+              </Picker>
+            </View>
             <FormField label="统一社会信用代码" value={creditCode} onChange={setCreditCode} placeholder="选填；填了会与营业执照识别结果比对" />
             <FormField label="主要交付" required value={mainDelivery} onChange={setMainDelivery} placeholder="对外提供的核心产品或服务" />
             <TagPicker label="合作需求 *" dimension="cooperation_demand" value={need} onChange={setNeed} />
