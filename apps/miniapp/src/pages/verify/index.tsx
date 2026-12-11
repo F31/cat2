@@ -412,6 +412,14 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
     return { text: '去认证', tone: '' }
   }
 
+  const reasonOf = (types: number[]) => {
+    for (const t of types) {
+      const c = certs.find((x) => x.cert_type === t && x.status === 2)
+      if (c?.reject_reason) return c.reject_reason
+    }
+    return ''
+  }
+
   const openCert = (path: string, type: number) => {
     if (type !== 1 && !passed) {
       Taro.showToast({ title: '请先完成实名认证', icon: 'none' })
@@ -476,6 +484,11 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
                   <Text className={`verify-card__status verify-card__status--${statusOf(r.type).tone}`}>{statusOf(r.type).text}</Text>
                 </View>
                 <Text className="verify-card__desc">{r.desc}</Text>
+                {reasonOf(r.types ?? [r.type]) ? (
+                  <Text className="verify-card__desc" style={{ color: '#cf1322', marginTop: 4 }}>
+                    驳回原因：{reasonOf(r.types ?? [r.type])}
+                  </Text>
+                ) : null}
               </View>
               <Text className="verify-card__arrow">›</Text>
             </View>
@@ -491,6 +504,11 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
                   <Text className={`verify-card__status verify-card__status--${statusOf(r.type).tone}`}>{statusOf(r.type).text}</Text>
                 </View>
                 <Text className="verify-card__desc">{r.desc}</Text>
+                {reasonOf(r.types ?? [r.type]) ? (
+                  <Text className="verify-card__desc" style={{ color: '#cf1322', marginTop: 4 }}>
+                    驳回原因：{reasonOf(r.types ?? [r.type])}
+                  </Text>
+                ) : null}
               </View>
               <Text className="verify-card__arrow">›</Text>
             </View>
@@ -517,6 +535,15 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
           <View className="detail-head">
             <Text className="detail-head__title">{CERT_LABELS[focusedKind] ?? '认证'}</Text>
             <Text className="detail-head__type">{CERT_HINT[focusedKind] ?? ''}</Text>
+          </View>
+        ) : null}
+        {focusedKind > 1 && reasonOf([focusedKind]) ? (
+          <View className="detail-block">
+            <Text className="detail-block__title">已驳回</Text>
+            <Text className="detail-block__body" style={{ color: '#cf1322' }}>
+              驳回原因：{reasonOf([focusedKind])}
+            </Text>
+            <Text className="form-field__label">可按原因修改材料后重新提交。</Text>
           </View>
         ) : null}
         {focusedKind === 4 || focusedKind === 5 ? (
