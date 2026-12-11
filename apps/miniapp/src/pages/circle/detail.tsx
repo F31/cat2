@@ -1,12 +1,13 @@
 import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow, useRouter, useShareAppMessage } from '@tarojs/taro'
-import { View, Text, Button, Canvas } from '@tarojs/components'
+import { View, Text, Button, Canvas, Image } from '@tarojs/components'
 import type { Circle, CircleDemand, CircleFeed, CircleMember, CircleMount } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { getToken } from '../../utils/token'
 import StateView from '../../components/StateView'
+import { useMediaURL } from '../../hooks/useMediaURL'
 
 const DEMAND_STATUS: Record<number, string> = { 0: '有效', 1: '已过期', 2: '已删除' }
 
@@ -15,6 +16,7 @@ export default function CircleDetail() {
   const router = useRouter()
   const id = router.params.id ?? ''
   const [circle, setCircle] = useState<Circle | null>(null)
+  const coverURL = useMediaURL(circle?.cover_file_id || '')
   const [feeds, setFeeds] = useState<CircleFeed[]>([])
   const [demands, setDemands] = useState<CircleDemand[]>([])
   const [mounts, setMounts] = useState<CircleMount[]>([])
@@ -307,7 +309,9 @@ export default function CircleDetail() {
     <View className={`page circle-detail ${fontClass()}`}>
       <View className="circle-hero">
         <View className="circle-hero__top">
-          <View className="circle-hero__icon"><Text>圈</Text></View>
+          <View className="circle-hero__icon">
+            {coverURL ? <Image src={coverURL} mode="aspectFill" style={{ width: 64, height: 64, borderRadius: 12 }} /> : <Text>圈</Text>}
+          </View>
           <View className="circle-hero__body">
             <Text className="circle-hero__title">{circle.name}</Text>
             <Text className="circle-hero__meta">

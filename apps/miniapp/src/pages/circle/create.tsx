@@ -4,6 +4,7 @@ import Taro from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
 import FormField from '../../components/FormField'
 import TagPicker from '../../components/TagPicker'
+import Uploader from '../../components/Uploader'
 import { api } from '../../services/request'
 import { requireActionReady } from '../../services/onboardGate'
 import { ensureLogin } from '../../services/auth'
@@ -14,6 +15,8 @@ export default function CircleCreate() {
   const [name, setName] = useState('')
   const [intro, setIntro] = useState('')
   const [region, setRegion] = useState('')
+  const [industry, setIndustry] = useState<string[]>([])
+  const [cover, setCover] = useState('')
   const [type, setType] = useState(1)
   const [vip, setVip] = useState(false)
   const [smallCount, setSmallCount] = useState(0)
@@ -75,10 +78,26 @@ export default function CircleCreate() {
       Taro.showToast({ title: '请填写圈名', icon: 'none' })
       return
     }
+    if (!region) {
+      Taro.showToast({ title: '请选择区域', icon: 'none' })
+      return
+    }
+    if (industry.length === 0) {
+      Taro.showToast({ title: '请选择行业', icon: 'none' })
+      return
+    }
     setSaving(true)
     try {
       await ensureLogin()
-      const c = await api.createCircle({ name, intro, region_code: region || undefined, type, duration_days: 0 })
+      const c = await api.createCircle({
+        name,
+        intro,
+        type,
+        duration_days: 0,
+        region_code: region,
+        industry_codes: industry,
+        cover_file_id: cover || undefined,
+      })
       Taro.showToast({ title: '创建成功', icon: 'success' })
       setTimeout(() => Taro.redirectTo({ url: `/pages/circle/detail?id=${c.id}` }), 600)
     } catch (e) {
@@ -168,7 +187,14 @@ export default function CircleCreate() {
       </Text>
       <FormField label="圈名" required value={name} onChange={setName} />
       <FormField label="简介" value={intro} onChange={setIntro} />
-      <TagPicker label="区域" dimension="region" multiple={false} value={region ? [region] : []} onChange={(v) => setRegion(v[0] ?? '')} />
+      <TagPicker label="区域（必填）" dimension="region" multiple={false} value={region ? [region] : []} onChange={(v) => setRegion(v[0] ?? '')} />
+      <TagPicker label="行业（必填）" dimension="industry" value={industry} onChange={setIndustry} />
+      <Uploader
+        label="圈子封面（选填）"
+        max={1}
+        value={cover ? [cover] : []}
+        onChange={(v) => setCover(v[0] ?? '')}
+      />
       <Button className="btn-primary" loading={saving} onClick={() => void submit()}>
         创建圈子
       </Button>

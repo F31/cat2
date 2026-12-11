@@ -608,6 +608,9 @@ export interface Circle {
   end_at?: string | null
   intro?: string
   region_code?: string
+  /** 圈子封面（媒体文件 id） */
+  cover_file_id?: string
+  industry_codes?: string[]
   my_role?: number
   joined?: boolean
   recommendable?: boolean
