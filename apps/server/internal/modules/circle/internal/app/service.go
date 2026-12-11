@@ -138,11 +138,19 @@ func (s *Service) Create(ctx context.Context, userID int64, in contract.CreateIn
 	if err := domain.ValidateCreate(in.Name, in.Type, in.DurationDays); err != nil {
 		return contract.CircleBrief{}, err
 	}
+
 	if err := s.requireRealname(ctx, userID); err != nil {
 		return contract.CircleBrief{}, err
 	}
 	if !s.hasCap(ctx, userID, "profile.onboarded") {
 		return contract.CircleBrief{}, domain.ErrNotOnboard
+	}
+	// V2.6：区域与行业为必填（服务端强制；放在门槛之后，保证未实名/未入驻提示优先）
+	if strings.TrimSpace(in.RegionCode) == "" {
+		return contract.CircleBrief{}, domain.ErrRegionRequired
+	}
+	if len(in.IndustryCodes) == 0 {
+		return contract.CircleBrief{}, domain.ErrIndustryRequired
 	}
 	// V2.6：建圈 = 已入驻 + 已实名；小猫圈 1 个（永久），大猫圈 VIP 5 / SVIP 10；均无期限
 	member := s.hasCap(ctx, userID, "member.active")

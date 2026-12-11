@@ -68,19 +68,23 @@ var MachineDemand = statemachine.Def{
 }
 
 var (
-	ErrNotRealname   = errors.New("circle: 需先完成实名认证")
-	ErrCircleLimit   = errors.New("circle: 建圈已达上限（每人每日 1 个 / 同时最多 3 个）")
-	ErrDuration      = errors.New("circle: 临时圈时长非法（7/30/90/180）")
-	ErrMemberOnly    = errors.New("circle: 普通用户仅支持 30 天内临时圈，请开通 VIP")
-	ErrNotFound      = errors.New("circle: 圈子不存在或不可见")
-	ErrNoPermission  = errors.New("circle: 无权操作该圈子")
-	ErrInviteInvalid = errors.New("circle: 邀请链接无效或已失效")
-	ErrInvalidInput  = errors.New("circle: 需求/动态字段校验失败")
-	ErrPostQuota     = errors.New("circle: 圈内发布每日额度已满（跨圈合计 3 条）")
-	ErrAnnounceQuota = errors.New("circle: 公告每日额度已满（每圈 3 条）")
-	ErrMountLimit    = errors.New("circle: 挂载数已达单圈上限")
-	ErrEnded         = errors.New("circle: 圈子已结束（只读）")
-	ErrInvalidState  = errors.New("circle: 当前状态不允许该操作")
+	// ErrRegionRequired 建圈必须选择区域（V2.6）
+	ErrRegionRequired = errors.New("circle: 请选择区域")
+	// ErrIndustryRequired 建圈必须选择行业（V2.6）
+	ErrIndustryRequired = errors.New("circle: 请选择行业")
+	ErrNotRealname      = errors.New("circle: 需先完成实名认证")
+	ErrCircleLimit      = errors.New("circle: 建圈已达上限（每人每日 1 个 / 同时最多 3 个）")
+	ErrDuration         = errors.New("circle: 临时圈时长非法（7/30/90/180）")
+	ErrMemberOnly       = errors.New("circle: 普通用户仅支持 30 天内临时圈，请开通 VIP")
+	ErrNotFound         = errors.New("circle: 圈子不存在或不可见")
+	ErrNoPermission     = errors.New("circle: 无权操作该圈子")
+	ErrInviteInvalid    = errors.New("circle: 邀请链接无效或已失效")
+	ErrInvalidInput     = errors.New("circle: 需求/动态字段校验失败")
+	ErrPostQuota        = errors.New("circle: 圈内发布每日额度已满（跨圈合计 3 条）")
+	ErrAnnounceQuota    = errors.New("circle: 公告每日额度已满（每圈 3 条）")
+	ErrMountLimit       = errors.New("circle: 挂载数已达单圈上限")
+	ErrEnded            = errors.New("circle: 圈子已结束（只读）")
+	ErrInvalidState     = errors.New("circle: 当前状态不允许该操作")
 	// ErrOwnerCannotLeave 圈主不能直接退出（需先解散或转让）。
 	ErrOwnerCannotLeave = errors.New("circle: 圈主不能退出圈子，请解散圈子或先转让")
 	// ErrNotMember 非该圈成员。

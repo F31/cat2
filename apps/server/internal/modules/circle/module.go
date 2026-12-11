@@ -1172,6 +1172,8 @@ func writeCircleErr(w http.ResponseWriter, err error) {
 		apperr.Write(w, apperr.TooManyRequests(codeAnnounceQuota, "公告额度已满"))
 	case errors.Is(err, domain.ErrMountLimit):
 		apperr.Write(w, apperr.TooManyRequests(codeMountLimit, "该圈挂载已满"))
+	case errors.Is(err, domain.ErrRegionRequired), errors.Is(err, domain.ErrIndustryRequired):
+		apperr.Write(w, apperr.BadRequest(codeInvalidInput, err.Error()))
 	case errors.Is(err, domain.ErrInvalidInput):
 		apperr.Write(w, apperr.BadRequest(codeInvalidInput, "参数错误"))
 	case errors.Is(err, domain.ErrNotMember):

@@ -3527,7 +3527,7 @@ func TestIntegrationCircleLifecycle(t *testing.T) {
 	}
 	// 建临时圈（30 天）
 	_, env := h.do(http.MethodPost, "/api/mp/v1/circles", aTok, map[string]any{
-		"name": "华东制造业圈", "type": 2, "duration_days": 30, "region_code": "310000",
+		"name": "华东制造业圈", "type": 2, "duration_days": 30, "region_code": "310000", "industry_codes": []string{"A01"},
 	})
 	var cobj struct {
 		ID     int64 `json:"id,string"`
@@ -3538,7 +3538,7 @@ func TestIntegrationCircleLifecycle(t *testing.T) {
 		t.Fatalf("建圈失败: %+v", env)
 	}
 	// 配额：当日再建被拒 140005/429
-	if s, e := h.do(http.MethodPost, "/api/mp/v1/circles", aTok, map[string]any{"name": "第二圈", "type": 2, "duration_days": 7}); s != http.StatusTooManyRequests || e.Code != 140005 {
+	if s, e := h.do(http.MethodPost, "/api/mp/v1/circles", aTok, map[string]any{"name": "第二圈", "type": 2, "duration_days": 7, "region_code": "310000", "industry_codes": []string{"A01"}}); s != http.StatusTooManyRequests || e.Code != 140005 {
 		t.Fatalf("建圈配额应 140005/429: %d %+v", s, e)
 	}
 	// 邀请链接加入
@@ -3708,7 +3708,7 @@ func TestIntegrationNotice(t *testing.T) {
 		"cert_type": 1, "real_name": "张三", "id_card_no": "110101199003070019", "agreed": true,
 	})
 	_, env = h.do(http.MethodPost, "/api/mp/v1/circles", aTok, map[string]any{
-		"name": "通知测试圈", "type": 2, "duration_days": 30,
+		"name": "通知测试圈", "type": 2, "duration_days": 30, "region_code": "310000", "industry_codes": []string{"A01"},
 	})
 	var cir struct {
 		ID int64 `json:"id,string"`
@@ -3743,7 +3743,7 @@ func TestIntegrationCircleMountToCube(t *testing.T) {
 	}
 	// A 建圈
 	_, admTok := loginAdmin(t, h)
-	_, env := h.do(http.MethodPost, "/api/mp/v1/circles", aTok, map[string]any{"name": "挂载圈", "type": 1})
+	_, env := h.do(http.MethodPost, "/api/mp/v1/circles", aTok, map[string]any{"name": "挂载圈", "type": 1, "region_code": "310000", "industry_codes": []string{"A01"}})
 	var cir struct {
 		ID int64 `json:"id,string"`
 	}
@@ -4023,7 +4023,7 @@ func TestIntegrationBFFCollaboration(t *testing.T) {
 	}
 
 	// 圈详情聚合：游客可看（非成员裁剪）
-	_, env = h.do(http.MethodPost, "/api/mp/v1/circles", aTok, map[string]any{"name": "聚合圈", "type": 1})
+	_, env = h.do(http.MethodPost, "/api/mp/v1/circles", aTok, map[string]any{"name": "聚合圈", "type": 1, "region_code": "310000", "industry_codes": []string{"A01"}})
 	var cir struct {
 		ID int64 `json:"id,string"`
 	}
@@ -4145,7 +4145,7 @@ func TestIntegrationCircleFeedDelete(t *testing.T) {
 			t.Fatalf("实名失败: %d %+v", s, env)
 		}
 	}
-	_, env := h.do(http.MethodPost, "/api/mp/v1/circles", aTok, map[string]any{"name": "动态删除圈", "type": 1})
+	_, env := h.do(http.MethodPost, "/api/mp/v1/circles", aTok, map[string]any{"name": "动态删除圈", "type": 1, "region_code": "310000", "industry_codes": []string{"A01"}})
 	var cir struct {
 		ID int64 `json:"id,string"`
 	}
@@ -4244,7 +4244,7 @@ func TestIntegrationQuotaGuards(t *testing.T) {
 	}
 
 	// 公告每日上限 3（圈主）
-	_, env = h.do(http.MethodPost, "/api/mp/v1/circles", aTok, map[string]any{"name": "公告圈", "type": 1})
+	_, env = h.do(http.MethodPost, "/api/mp/v1/circles", aTok, map[string]any{"name": "公告圈", "type": 1, "region_code": "310000", "industry_codes": []string{"A01"}})
 	var cir struct {
 		ID int64 `json:"id,string"`
 	}
@@ -4404,7 +4404,7 @@ func TestIntegrationP3ExitCriteria(t *testing.T) {
 	}
 
 	// 圈子生命周期：建圈 → 申请加入 → 发布 → 解散
-	_, env = h.do(http.MethodPost, "/api/mp/v1/circles", aTok, map[string]any{"name": "闭环圈", "type": 1})
+	_, env = h.do(http.MethodPost, "/api/mp/v1/circles", aTok, map[string]any{"name": "闭环圈", "type": 1, "region_code": "310000", "industry_codes": []string{"A01"}})
 	var cir struct {
 		ID int64 `json:"id,string"`
 	}

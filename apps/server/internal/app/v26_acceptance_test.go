@@ -170,10 +170,10 @@ func TestV26Acceptance(t *testing.T) {
 	})
 
 	t.Run("A8_第二小猫圈被拒", func(t *testing.T) {
-		if status, env := h.do(http.MethodPost, "/api/mp/v1/circles", tokB, map[string]any{"name": "小猫圈一", "type": 1}); status != http.StatusOK || env.Code != 0 {
+		if status, env := h.do(http.MethodPost, "/api/mp/v1/circles", tokB, map[string]any{"name": "小猫圈一", "type": 1, "region_code": "310000", "industry_codes": []string{"A01"}}); status != http.StatusOK || env.Code != 0 {
 			t.Fatalf("建首个圈子失败: %d %+v", status, env)
 		}
-		status, env := h.do(http.MethodPost, "/api/mp/v1/circles", tokB, map[string]any{"name": "小猫圈二", "type": 1})
+		status, env := h.do(http.MethodPost, "/api/mp/v1/circles", tokB, map[string]any{"name": "小猫圈二", "type": 1, "region_code": "310000", "industry_codes": []string{"A01"}})
 		if status != http.StatusTooManyRequests || env.Code != 140005 {
 			t.Fatalf("第二个小猫圈应 140005: %d %+v", status, env)
 		}
@@ -398,6 +398,30 @@ func TestV26Acceptance(t *testing.T) {
 			if it.ID != 0 && fmt.Sprintf("%d", it.ID) == certID {
 				t.Fatalf("撤销后仍出现在已通过列表")
 			}
+		}
+	})
+
+	t.Run("A14_建圈区域与行业服务端必填", func(t *testing.T) {
+		uH, tokH := loginUser(t, h)
+		onboardAndApprove(uH, tokH)
+		seedRealname(uH)
+		// 缺区域
+		if status, env := h.do(http.MethodPost, "/api/mp/v1/circles", tokH, map[string]any{
+			"name": "缺区域圈", "type": 1, "industry_codes": []string{"A01"},
+		}); status != http.StatusBadRequest || env.Code != 140007 {
+			t.Fatalf("缺区域应 140007/400: %d %+v", status, env)
+		}
+		// 缺行业
+		if status, env := h.do(http.MethodPost, "/api/mp/v1/circles", tokH, map[string]any{
+			"name": "缺行业圈", "type": 1, "region_code": "310000",
+		}); status != http.StatusBadRequest || env.Code != 140007 {
+			t.Fatalf("缺行业应 140007/400: %d %+v", status, env)
+		}
+		// 齐全可建
+		if status, env := h.do(http.MethodPost, "/api/mp/v1/circles", tokH, map[string]any{
+			"name": "齐全圈", "type": 1, "region_code": "310000", "industry_codes": []string{"A01"},
+		}); status != http.StatusOK || env.Code != 0 {
+			t.Fatalf("齐全应成功: %d %+v", status, env)
 		}
 	})
 }
