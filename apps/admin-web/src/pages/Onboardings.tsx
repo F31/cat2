@@ -48,6 +48,8 @@ export default function Onboardings() {
   const [loading, setLoading] = useState(false)
   const [status, setStatus] = useState(0)
   const [action, setAction] = useState<{ row: AdminOnboarding; pass: boolean } | null>(null)
+  const [revoke, setRevoke] = useState<{ row: AdminOnboarding } | null>(null)
+  const [revokeReason, setRevokeReason] = useState('')
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -66,6 +68,26 @@ export default function Onboardings() {
   useEffect(() => {
     void load(status)
   }, [load, status])
+
+  const submitRevoke = async () => {
+    if (!revoke) return
+    if (!revokeReason.trim()) {
+      message.warning('撤销入驻必须填写原因（用户可见）')
+      return
+    }
+    setSaving(true)
+    try {
+      await profileApi.revokeOnboarding(revoke.row.id, revokeReason.trim())
+      message.success('已撤销入驻，账号回到未入驻状态')
+      setRevoke(null)
+      setRevokeReason('')
+      void load(status)
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '操作失败')
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const submit = async () => {
     if (!action) return
@@ -142,6 +164,24 @@ export default function Onboardings() {
     },
   ]
 
+  columns.push({
+    title: '撤销',
+    width: 100,
+    render: (_, r) =>
+      r.status === 1 ? (
+        <Button
+          size="small"
+          danger
+          onClick={() => {
+            setRevoke({ row: r })
+            setRevokeReason('')
+          }}
+        >
+          撤销入驻
+        </Button>
+      ) : null,
+  })
+
   return (
     <Card
       title="入驻审核"
@@ -213,6 +253,30 @@ export default function Onboardings() {
           ),
         }}
       />
+
+      <Modal
+        open={Boolean(revoke)}
+        title="撤销入驻"
+        onCancel={() => setRevoke(null)}
+        onOk={() => void submitRevoke()}
+        confirmLoading={saving}
+        okText="确认撤销"
+        okButtonProps={{ danger: true }}
+      >
+        <Typography.Paragraph>
+          {revoke?.row.name || `用户 ${revoke?.row.user_id}`}
+          {revoke?.row.identity_type === 2 ? `（${revoke?.row.org_name || '组织'}）` : ''}
+        </Typography.Paragraph>
+        <Typography.Paragraph type="danger">
+          撤销后该账号回到「未入驻」：不能关注/收藏、不能发布/建圈/建立方，需要重新提交入驻审核。
+        </Typography.Paragraph>
+        <Input.TextArea
+          rows={3}
+          value={revokeReason}
+          onChange={(e) => setRevokeReason(e.target.value)}
+          placeholder="撤销原因（用户可见，必填）"
+        />
+      </Modal>
 
       <Modal
         open={Boolean(action)}

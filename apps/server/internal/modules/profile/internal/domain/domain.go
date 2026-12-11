@@ -9,6 +9,8 @@ import (
 
 // 领域错误（映射到错误码 06xxxx）。
 var (
+	// ErrNotRevocable 该入驻记录不是“已通过”状态，无法撤销
+	ErrNotRevocable    = errors.New("该账号当前不是“已入驻”状态，无需撤销")
 	ErrNotFound        = errors.New("profile: 名片不存在")
 	ErrNameRequired    = errors.New("profile: 名称必填")
 	ErrIntroTooLong    = errors.New("profile: 简介超长")

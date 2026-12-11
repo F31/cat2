@@ -150,6 +150,17 @@ func (s *Store) ListOnboardings(ctx context.Context, status int16, limit int) ([
 }
 
 // DecideOnboarding 审核入驻（仅待审可处理）。
+// RevokeOnboarding 撤销已通过的入驻（status 1→2），用户回到未入驻状态并可重新提交。
+func (s *Store) RevokeOnboarding(ctx context.Context, id, reviewerID int64, reason string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE prf_onboarding SET status=2, reject_reason=$2, reviewer_id=$3, reviewed_at=now(), updated_at=now()
+		 WHERE id=$1 AND status=1`, id, reason, reviewerID)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 func (s *Store) DecideOnboarding(ctx context.Context, id, reviewerID int64, status int16, reason string) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE prf_onboarding SET status=$2, reject_reason=$3, reviewer_id=$4, reviewed_at=now(), updated_at=now()

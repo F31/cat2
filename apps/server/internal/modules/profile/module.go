@@ -108,6 +108,7 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/onboarding/me", Handler: m.auth(m.handleMyOnboarding)},
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/onboardings", Handler: m.handleAdminOnboardings, Admin: true, Perm: "governance:user:restrict"},
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/onboardings/{id}/decide", Handler: m.handleAdminDecideOnboarding, Admin: true, Perm: "governance:user:restrict"},
+		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/onboardings/{id}/revoke", Handler: m.handleAdminRevokeOnboarding, Admin: true, Perm: "governance:user:restrict"},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/cards/{ref}", Handler: m.handlePublicCard},
 		// 后台：画像字段模板（字段池 + 各主体类型渲染结果；p4 §8.1）
 		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/profile-templates", Handler: m.handleAdminTemplates, Admin: true, Perm: "content:moderation:decide"},
@@ -405,6 +406,22 @@ func (m *Module) handleAdminOnboardings(w http.ResponseWriter, req *http.Request
 }
 
 // handleAdminDecideOnboarding 审核入驻（通过/驳回，驳回必须写原因）。
+func (m *Module) handleAdminRevokeOnboarding(w http.ResponseWriter, req *http.Request) {
+	id, _ := strconv.ParseInt(req.PathValue("id"), 10, 64)
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	if id == 0 || json.NewDecoder(req.Body).Decode(&body) != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	if err := m.svc.RevokeOnboarding(req.Context(), id, userIDFrom(req.Context()), body.Reason); err != nil {
+		writeCardErr(w, err)
+		return
+	}
+	writeData(w, map[string]any{"revoked": true})
+}
+
 func (m *Module) handleAdminDecideOnboarding(w http.ResponseWriter, req *http.Request) {
 	id, _ := strconv.ParseInt(req.PathValue("id"), 10, 64)
 	var body struct {
@@ -612,6 +629,8 @@ func writeCardErr(w http.ResponseWriter, err error) {
 		writeErr(w, codeCardNotFound, "名片不存在")
 	case errors.Is(err, domain.ErrNameRequired), errors.Is(err, domain.ErrIntroTooLong),
 		errors.Is(err, domain.ErrStrengthTooLong):
+		writeErr(w, codeCardInvalid, err.Error())
+	case errors.Is(err, domain.ErrNotRevocable):
 		writeErr(w, codeCardInvalid, err.Error())
 	case errors.Is(err, domain.ErrInvalidInput):
 		writeErr(w, codeCardInvalid, "请完整填写必填资料")

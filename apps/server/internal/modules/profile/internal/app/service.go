@@ -53,6 +53,8 @@ type Repo interface {
 	IsOnboarded(ctx context.Context, userID int64) (bool, error)
 	ListOnboardings(ctx context.Context, status int16, limit int) ([]infra.Onboarding, error)
 	DecideOnboarding(ctx context.Context, id, reviewerID int64, status int16, reason string) (bool, error)
+	// RevokeOnboarding 撤销已通过的入驻
+	RevokeOnboarding(ctx context.Context, id, reviewerID int64, reason string) (bool, error)
 	// SetOnboardingExtra 写入/合并 extra 子键（OCR 结果等）
 	SetOnboardingExtra(ctx context.Context, id int64, key string, value any) error
 	ListIdentityChanges(ctx context.Context, status int16, limit int) ([]infra.IdentityChange, error)

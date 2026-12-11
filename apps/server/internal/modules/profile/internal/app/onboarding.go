@@ -125,6 +125,22 @@ func (s *Service) IsOnboarded(ctx context.Context, userID int64) (bool, error) {
 	return s.repo.IsOnboarded(ctx, userID)
 }
 
+// RevokeOnboarding 撤销已通过的入驻：账号回到「未入驻」，需重新提交审核。
+func (s *Service) RevokeOnboarding(ctx context.Context, id, reviewerID int64, reason string) error {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return domain.ErrInvalidInput
+	}
+	ok, err := s.repo.RevokeOnboarding(ctx, id, reviewerID, reason)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return domain.ErrNotRevocable
+	}
+	return nil
+}
+
 // ListOnboardings 后台入驻审核列表。
 func (s *Service) ListOnboardings(ctx context.Context, status int16, limit int) ([]prfcontract.Onboarding, error) {
 	rows, err := s.repo.ListOnboardings(ctx, status, limit)

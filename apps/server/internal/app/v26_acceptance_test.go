@@ -316,4 +316,43 @@ func TestV26Acceptance(t *testing.T) {
 			t.Fatalf("删除后应为已下架(2): %+v", afterDelete)
 		}
 	})
+
+	t.Run("A12_管理员撤销入驻", func(t *testing.T) {
+		uF, tokF := loginUser(t, h)
+		onboardAndApprove(uF, tokF)
+		// 找到该用户已通过的入驻记录
+		_, env := h.do(http.MethodGet, "/api/admin/v1/onboardings?status=1&limit=100", adminTok, nil)
+		var list struct {
+			Items []struct {
+				ID     int64 `json:"id,string"`
+				UserID int64 `json:"user_id,string"`
+			} `json:"items"`
+		}
+		_ = json.Unmarshal(env.Data, &list)
+		var id int64
+		for _, it := range list.Items {
+			if it.UserID == uF {
+				id = it.ID
+			}
+		}
+		if id == 0 {
+			t.Fatalf("未找到已通过入驻记录: uid=%d", uF)
+		}
+		if status, env := h.do(http.MethodPost, fmt.Sprintf("/api/admin/v1/onboardings/%d/revoke", id), adminTok,
+			map[string]any{"reason": "集成测试撤销"}); status != http.StatusOK || env.Code != 0 {
+			t.Fatalf("撤销入驻失败: %d %+v", status, env)
+		}
+		_, env = h.do(http.MethodGet, "/api/mp/v1/onboarding/me", tokF, nil)
+		var me struct {
+			Status int16 `json:"status"`
+		}
+		_ = json.Unmarshal(env.Data, &me)
+		if me.Status != 2 {
+			t.Fatalf("撤销后状态应为驳回(2): %+v", me)
+		}
+		// 撤销后关注应回到“需先入驻”
+		if status, _ := h.do(http.MethodPost, "/api/mp/v1/follows", tokF, map[string]any{"target_ref": fmt.Sprintf("user:%d", uA)}); status != http.StatusForbidden {
+			t.Fatalf("撤销后关注应 403: %d", status)
+		}
+	})
 }

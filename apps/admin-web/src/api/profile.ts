@@ -49,6 +49,10 @@ export const profileApi = {
   onboardings(status = 0) {
     return call<{ items: AdminOnboarding[] }>('GET', `/admin/v1/onboardings?status=${status}&limit=100`)
   },
+  /** 撤销已通过的入驻：账号回到未入驻，需要重新提交 */
+  revokeOnboarding(id: string, reason: string) {
+    return call<{ revoked: boolean }>('POST', `/admin/v1/onboardings/${id}/revoke`, { reason })
+  },
   reviewOnboarding(id: string, pass: boolean, reason = '') {
     return call<{ reviewed: boolean }>('POST', `/admin/v1/onboardings/${id}/decide`, { pass, reason })
   },
