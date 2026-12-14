@@ -94,6 +94,8 @@ type Facade interface {
 	GetOrder(ctx context.Context, orderID int64) (Order, error)
 	// Refund 后台发起退款（原路退回，幂等键=payment_id+reason）。
 	Refund(ctx context.Context, operatorID, orderID int64, amountFen int64, reason string) (Refund, error)
+	// RefundApproved 带复核人记录的退款（双人复核时由后台传入 reviewerID）。
+	RefundApproved(ctx context.Context, operatorID, reviewerID, orderID int64, amountFen int64, reason string) (Refund, error)
 	// RegisterFulfiller 注册履约方（高阶模块启动时注册）。
 	RegisterFulfiller(f OrderFulfiller)
 	// CreateApportion 发起分摊（猫王设人数不设价；每人=per_fen）。

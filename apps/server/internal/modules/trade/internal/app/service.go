@@ -3,9 +3,11 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,6 +31,7 @@ type Repo interface {
 	GetOrderByIdem(ctx context.Context, buyerID int64, idem string) (infra.Order, error)
 	AdminListOrders(ctx context.Context, status int16, limit, offset int, buyerIDs []int64, regionFilter bool) ([]infra.Order, int, error)
 	ListExpired(ctx context.Context, limit int) ([]int64, error)
+	ListRefundedOrders(ctx context.Context, since time.Time, limit int) ([]infra.Order, error)
 	CloseOrder(ctx context.Context, id int64) error
 	MarkOrderPaid(ctx context.Context, tx db.Tx, id int64) (bool, error)
 	MarkOrderRefunded(ctx context.Context, id int64) error
@@ -46,6 +49,9 @@ type Repo interface {
 	PendingFulfillments(ctx context.Context, limit int) ([]infra.Fulfillment, error)
 	UpdateFulfillment(ctx context.Context, orderID int64, ok bool, lastErr string) error
 	UpsertRecon(ctx context.Context, date, channel string, orderCount int, amountFen int64, diff bool, detail []byte) error
+	ListPaymentsPaidOn(ctx context.Context, date string) ([]infra.Payment, error)
+	ListRefundsFinishedOn(ctx context.Context, date string) ([]infra.RefundOn, error)
+	ReconExists(ctx context.Context, date, channel string) (bool, error)
 	ResetFulfillment(ctx context.Context, orderID int64) (bool, error)
 	CountRetryExceeded(ctx context.Context, threshold int) (int64, error)
 	// 分摊认筹
@@ -227,7 +233,7 @@ func (s *Service) HandleNotify(ctx context.Context, headers map[string]string, b
 			if o.Status == contract.StatusClosed {
 				reason = fmt.Sprintf("notify:closed:%d", p.ID)
 			}
-			if _, rerr := s.refundPayment(ctx, p, p.AmountFen, reason, 0); rerr != nil {
+			if _, rerr := s.refundPayment(ctx, p, p.AmountFen, reason, 0, 0); rerr != nil {
 				slog.Error("trade 乱序/重复支付自动退款失败", "order", o.ID, "payment", p.ID, "err", rerr)
 			}
 		}
@@ -293,6 +299,11 @@ func (s *Service) HandleNotify(ctx context.Context, headers map[string]string, b
 
 // Refund 后台发起退款（幂等键=payment_id+reason，原路退回）。
 func (s *Service) Refund(ctx context.Context, operatorID, orderID, amountFen int64, reason string) (contract.Refund, error) {
+	return s.RefundApproved(ctx, operatorID, 0, orderID, amountFen, reason)
+}
+
+// RefundApproved 带复核人记录的退款（reviewerID=0 表示未启用双人复核）。
+func (s *Service) RefundApproved(ctx context.Context, operatorID, reviewerID, orderID, amountFen int64, reason string) (contract.Refund, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" || len([]rune(reason)) > 128 {
 		return contract.Refund{}, domain.ErrRefundReason
@@ -314,12 +325,12 @@ func (s *Service) Refund(ctx context.Context, operatorID, orderID, amountFen int
 	if amountFen == 0 {
 		amountFen = pay.AmountFen
 	}
-	return s.refundPayment(ctx, pay, amountFen, reason, operatorID)
+	return s.refundPayment(ctx, pay, amountFen, reason, operatorID, reviewerID)
 }
 
 // refundPayment 针对指定支付单发起退款：校验累计已退金额（处理中+成功），幂等键=支付单+原因。
 // 同时用于后台退款、乱序/重复支付自动退款。
-func (s *Service) refundPayment(ctx context.Context, pay infra.Payment, amountFen int64, reason string, operatorID int64) (contract.Refund, error) {
+func (s *Service) refundPayment(ctx context.Context, pay infra.Payment, amountFen int64, reason string, operatorID, reviewerID int64) (contract.Refund, error) {
 	if amountFen <= 0 || amountFen > pay.AmountFen {
 		return contract.Refund{}, domain.ErrRefundAmount
 	}
@@ -352,7 +363,7 @@ func (s *Service) refundPayment(ctx context.Context, pay infra.Payment, amountFe
 		r.Status = 0
 	} else {
 		r = infra.Refund{ID: int64(ids.New()), PaymentID: pay.ID, Reason: reason, AmountFen: amountFen,
-			Status: 0, RefundNo: fmt.Sprintf("RF%d", ids.New()), OperatorID: operatorID, IdemKey: idem}
+			Status: 0, RefundNo: fmt.Sprintf("RF%d", ids.New()), OperatorID: operatorID, ReviewerID: reviewerID, IdemKey: idem}
 		if err := s.pool.InTx(ctx, func(tx db.Tx) error {
 			return s.repo.InsertRefund(ctx, tx, r)
 		}); err != nil {
@@ -465,6 +476,26 @@ func (s *Service) SyncRefunds(ctx context.Context) error {
 				continue
 			}
 			slog.Warn("trade 退款失败（供应商最终态）", "refund", r.ID, "refund_no", r.RefundNo)
+		}
+	}
+	return nil
+}
+
+// ReapplyRefundHooks 重放最近已退款订单的业务联动，补偿同步 hook 失败/进程中断（幂等）。
+func (s *Service) ReapplyRefundHooks(ctx context.Context) error {
+	orders, err := s.repo.ListRefundedOrders(ctx, time.Now().UTC().Add(-7*24*time.Hour), 200)
+	if err != nil {
+		return err
+	}
+	for _, o := range orders {
+		s.mu.RLock()
+		hook := s.refundHooks[o.BizType]
+		s.mu.RUnlock()
+		if hook == nil {
+			continue
+		}
+		if err := hook.OnOrderRefunded(ctx, toOrder(o)); err != nil {
+			slog.Warn("trade 退款联动补偿失败", "order", o.ID, "biz", o.BizType, "err", err)
 		}
 	}
 	return nil
@@ -583,16 +614,105 @@ func (s *Service) CountStuckFulfillments(ctx context.Context, threshold int) (in
 	return s.repo.CountRetryExceeded(ctx, threshold)
 }
 
-// RunRecon 每日对账（dev 以订单侧汇总为准，差异需对接渠道账单）。
+// RunRecon 真实对账：下载微信前一日交易账单，与本地支付/退款逐笔比对；差异写入 trd_recon。
 func (s *Service) RunRecon(ctx context.Context) error {
-	date := time.Now().UTC().Format("2006-01-02")
-	var cnt int
-	var amt int64
-	if err := s.pool.QueryRow(ctx,
-		`SELECT count(1), COALESCE(sum(amount_fen),0) FROM trd_order WHERE status=1 AND paid_at::date=$1::date`, date).Scan(&cnt, &amt); err != nil {
+	if s.pay == nil {
+		return nil
+	}
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		loc = time.UTC
+	}
+	date := time.Now().In(loc).AddDate(0, 0, -1).Format("2006-01-02")
+	if done, err := s.repo.ReconExists(ctx, date, "wechat"); err == nil && done {
+		return nil
+	}
+	bill, err := s.pay.TradeBill(ctx, date)
+	if err != nil {
+		// 支付通道未接入/开发态无账单：跳过而不是制造“一致”假象
+		if strings.Contains(err.Error(), "支付通道未开通") || strings.Contains(err.Error(), "开发态不提供") {
+			slog.Info("trade 对账跳过（支付账单不可用）", "date", date, "err", err)
+			return nil
+		}
 		return err
 	}
-	return s.repo.UpsertRecon(ctx, date, "wechat", cnt, amt, false, nil)
+	type agg struct {
+		amount int64
+		refund int64
+	}
+	billMap := map[string]agg{}
+	for _, r := range bill {
+		a := billMap[r.OutTradeNo]
+		if r.OrderAmountFen > a.amount {
+			a.amount = r.OrderAmountFen
+		}
+		a.refund += r.RefundFen
+		billMap[r.OutTradeNo] = a
+	}
+	pays, err := s.repo.ListPaymentsPaidOn(ctx, date)
+	if err != nil {
+		return err
+	}
+	dbMap := map[string]int64{}
+	for _, p := range pays {
+		dbMap[p.OutTradeNo] = p.AmountFen
+	}
+	refunds, err := s.repo.ListRefundsFinishedOn(ctx, date)
+	if err != nil {
+		return err
+	}
+	dbRefund := map[string]int64{}
+	for _, r := range refunds {
+		dbRefund[r.OutTradeNo] += r.AmountFen
+	}
+	var missingLocal, missingProvider, amountDiff, refundDiff []string
+	for out, a := range billMap {
+		amt, ok := dbMap[out]
+		if !ok {
+			missingLocal = append(missingLocal, out)
+			continue
+		}
+		if amt != a.amount {
+			amountDiff = append(amountDiff, fmt.Sprintf("%s: bill=%d db=%d", out, a.amount, amt))
+		}
+		if a.refund != dbRefund[out] {
+			refundDiff = append(refundDiff, fmt.Sprintf("%s: bill=%d db=%d", out, a.refund, dbRefund[out]))
+		}
+	}
+	for out := range dbMap {
+		if _, ok := billMap[out]; !ok {
+			missingProvider = append(missingProvider, out)
+		}
+	}
+	for out, amt := range dbRefund {
+		if _, ok := billMap[out]; !ok && amt > 0 {
+			refundDiff = append(refundDiff, fmt.Sprintf("%s: dbRefund=%d bill=0", out, amt))
+		}
+	}
+	sort.Strings(missingLocal)
+	sort.Strings(missingProvider)
+	sort.Strings(amountDiff)
+	sort.Strings(refundDiff)
+	diff := len(missingLocal)+len(missingProvider)+len(amountDiff)+len(refundDiff) > 0
+	var cnt int
+	var total int64
+	for _, a := range billMap {
+		cnt++
+		total += a.amount
+	}
+	detail, _ := json.Marshal(map[string]any{
+		"bill_date":        date,
+		"bill_orders":      len(billMap),
+		"db_payments":      len(dbMap),
+		"missing_local":    missingLocal,
+		"missing_provider": missingProvider,
+		"amount_diff":      amountDiff,
+		"refund_diff":      refundDiff,
+	})
+	if diff {
+		slog.Warn("trade 对账存在差异", "date", date, "detail", string(detail))
+	}
+	return s.repo.UpsertRecon(ctx, date, "wechat", cnt, total, diff, detail)
 }
 
 // ---- 内部 ----

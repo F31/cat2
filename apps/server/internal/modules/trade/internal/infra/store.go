@@ -57,6 +57,7 @@ type Refund struct {
 	Status     int16
 	RefundNo   string
 	OperatorID int64
+	ReviewerID int64
 	IdemKey    string
 }
 
@@ -113,6 +114,29 @@ func (s *Store) GetOrder(ctx context.Context, id int64) (Order, error) {
 func (s *Store) GetOrderByIdem(ctx context.Context, buyerID int64, idem string) (Order, error) {
 	return scanOrder(s.pool.QueryRow(ctx,
 		`SELECT `+orderCols+` FROM trd_order WHERE buyer_id=$1 AND idempotency_key=$2`, buyerID, idem))
+}
+
+// ListRefundedOrders 最近已退款订单（供退款联动补偿重放，幂等）。
+func (s *Store) ListRefundedOrders(ctx context.Context, since time.Time, limit int) ([]Order, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := s.pool.Query(ctx,
+		`SELECT `+orderCols+` FROM trd_order WHERE status=3 AND updated_at > $1 ORDER BY updated_at DESC LIMIT $2`,
+		since, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Order
+	for rows.Next() {
+		o, err := scanOrder(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
 }
 
 // AdminListOrders 后台订单列表（status<0 表示全部；regionFilter=true 时按 buyerIDs 过滤）。
@@ -230,9 +254,9 @@ func (s *Store) LatestPaidPayment(ctx context.Context, orderID int64) (Payment, 
 // InsertRefund 写退款单（幂等键唯一）。
 func (s *Store) InsertRefund(ctx context.Context, tx db.Tx, r Refund) error {
 	_, err := tx.Exec(ctx, `
-		INSERT INTO trd_refund (id, payment_id, reason, amount_fen, status, refund_no, operator_id, idem_key, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now())`,
-		r.ID, r.PaymentID, r.Reason, r.AmountFen, r.Status, r.RefundNo, r.OperatorID, r.IdemKey)
+		INSERT INTO trd_refund (id, payment_id, reason, amount_fen, status, refund_no, operator_id, reviewer_id, idem_key, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,now())`,
+		r.ID, r.PaymentID, r.Reason, r.AmountFen, r.Status, r.RefundNo, r.OperatorID, r.ReviewerID, r.IdemKey)
 	return err
 }
 
@@ -240,8 +264,8 @@ func (s *Store) InsertRefund(ctx context.Context, tx db.Tx, r Refund) error {
 func (s *Store) GetRefundByIdem(ctx context.Context, idem string) (Refund, error) {
 	var r Refund
 	err := s.pool.QueryRow(ctx,
-		`SELECT id, payment_id, reason, amount_fen, status, refund_no, operator_id, idem_key FROM trd_refund WHERE idem_key=$1`, idem).
-		Scan(&r.ID, &r.PaymentID, &r.Reason, &r.AmountFen, &r.Status, &r.RefundNo, &r.OperatorID, &r.IdemKey)
+		`SELECT id, payment_id, reason, amount_fen, status, refund_no, operator_id, reviewer_id, idem_key FROM trd_refund WHERE idem_key=$1`, idem).
+		Scan(&r.ID, &r.PaymentID, &r.Reason, &r.AmountFen, &r.Status, &r.RefundNo, &r.OperatorID, &r.ReviewerID, &r.IdemKey)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotFound
 	}
@@ -250,7 +274,7 @@ func (s *Store) GetRefundByIdem(ctx context.Context, idem string) (Refund, error
 
 // MarkRefundStatus 条件更新退款状态：仅处理中的退款单可被终结，返回是否抢占成功。
 func (s *Store) MarkRefundStatus(ctx context.Context, tx db.Tx, id int64, status int16) (bool, error) {
-	tag, err := tx.Exec(ctx, `UPDATE trd_refund SET status=$2 WHERE id=$1 AND status=0`, id, status)
+	tag, err := tx.Exec(ctx, `UPDATE trd_refund SET status=$2::smallint, finished_at=CASE WHEN $2::smallint IN (1,2) THEN now() ELSE finished_at END WHERE id=$1 AND status=0`, id, status)
 	if err != nil {
 		return false, err
 	}
@@ -278,7 +302,7 @@ func (s *Store) ListProcessingRefunds(ctx context.Context, olderThan time.Durati
 		limit = 100
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, payment_id, reason, amount_fen, status, refund_no, operator_id, idem_key
+		SELECT id, payment_id, reason, amount_fen, status, refund_no, operator_id, reviewer_id, idem_key
 		  FROM trd_refund
 		 WHERE status=0 AND created_at < now() - make_interval(secs => $1)
 		 ORDER BY id LIMIT $2`, olderThan.Seconds(), limit)
@@ -290,7 +314,7 @@ func (s *Store) ListProcessingRefunds(ctx context.Context, olderThan time.Durati
 	for rows.Next() {
 		var r Refund
 		if err := rows.Scan(&r.ID, &r.PaymentID, &r.Reason, &r.AmountFen, &r.Status,
-			&r.RefundNo, &r.OperatorID, &r.IdemKey); err != nil {
+			&r.RefundNo, &r.OperatorID, &r.ReviewerID, &r.IdemKey); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -355,6 +379,64 @@ func (s *Store) ResetFulfillment(ctx context.Context, orderID int64) (bool, erro
 		return false, err
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+// ListPaymentsPaidOn 北京时间某日已支付的支付单（对账用）。
+func (s *Store) ListPaymentsPaidOn(ctx context.Context, date string) ([]Payment, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, order_id, out_trade_no, channel, amount_fen, status, paid_at
+		  FROM trd_payment
+		 WHERE status=1 AND (paid_at AT TIME ZONE 'Asia/Shanghai')::date = $1::date
+		 ORDER BY id`, date)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Payment
+	for rows.Next() {
+		var p Payment
+		if err := rows.Scan(&p.ID, &p.OrderID, &p.OutTradeNo, &p.Channel, &p.AmountFen, &p.Status, &p.PaidAt); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// RefundOn 某日完成的成功退款（对账用，带商户单号）。
+type RefundOn struct {
+	OutTradeNo string
+	AmountFen  int64
+}
+
+// ListRefundsFinishedOn 北京时间某日完成的成功退款。
+func (s *Store) ListRefundsFinishedOn(ctx context.Context, date string) ([]RefundOn, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT p.out_trade_no, r.amount_fen
+		  FROM trd_refund r JOIN trd_payment p ON p.id=r.payment_id
+		 WHERE r.status=1 AND (r.finished_at AT TIME ZONE 'Asia/Shanghai')::date = $1::date
+		 ORDER BY r.id`, date)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RefundOn
+	for rows.Next() {
+		var r RefundOn
+		if err := rows.Scan(&r.OutTradeNo, &r.AmountFen); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ReconExists 该日期是否已完成对账（避免重复下载账单）。
+func (s *Store) ReconExists(ctx context.Context, date, channel string) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM trd_recon WHERE recon_date=$1::date AND channel=$2)`,
+		date, channel).Scan(&ok)
+	return ok, err
 }
 
 // UpsertRecon 写对账记录。

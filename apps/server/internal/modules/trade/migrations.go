@@ -53,6 +53,9 @@ CREATE TABLE IF NOT EXISTS trd_refund (
 	idem_key varchar(160) NOT NULL UNIQUE,   -- payment_id + reason
 	created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE trd_refund ADD COLUMN IF NOT EXISTS reviewer_id bigint;
+ALTER TABLE trd_refund ADD COLUMN IF NOT EXISTS reviewed_at timestamptz;
+ALTER TABLE trd_refund ADD COLUMN IF NOT EXISTS finished_at timestamptz;
 
 CREATE TABLE IF NOT EXISTS trd_recon (
 	recon_date date NOT NULL,

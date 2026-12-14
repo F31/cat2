@@ -478,8 +478,10 @@ func (s *Service) RevokeOnRefund(ctx context.Context, orderID, buyerID int64) er
 	if o.BizType != "member" {
 		return nil
 	}
+	// 仅当被退款的订单就是当前会员期对应的最后一笔订单时才收回；
+	// 若用户退款后已重新购买（last_order_id 已变），不能误伤新会员期。
 	_, err = s.pool.Exec(ctx, `
 		UPDATE mbr_member SET status=2, expires_at=LEAST(expires_at, now()), updated_at=now()
-		 WHERE user_id=$1`, buyerID)
+		 WHERE user_id=$1 AND last_order_id=$2`, buyerID, orderID)
 	return err
 }

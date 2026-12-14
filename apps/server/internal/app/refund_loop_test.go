@@ -81,11 +81,26 @@ func TestRefundClosesLoop(t *testing.T) {
 	}
 
 	// 后台退款（金额传 0 = 全额）
-	_, reviewerTok := loginAdmin(t, h) // 复核人：另一个管理员
+	reviewerID, reviewerTok := loginAdmin(t, h) // 复核人：另一个管理员
 	if status, env := h.doH(http.MethodPost, "/api/admin/v1/refunds", adminTok, map[string]any{
 		"order_id": fmt.Sprintf("%d", opened.OrderID), "amount_fen": 0, "reason": "退款闭环测试",
 	}, map[string]string{"X-Review-Token": reviewerTok}); status != http.StatusOK || env.Code != 0 {
 		t.Fatalf("退款失败: %d %+v", status, env)
+	}
+	// 复核人应落库留痕
+	var gotReviewer int64
+	if err := h.app.Pool.QueryRow(ctx,
+		`SELECT reviewer_id FROM trd_refund WHERE reason='退款闭环测试' ORDER BY created_at DESC LIMIT 1`).Scan(&gotReviewer); err != nil {
+		t.Fatalf("查询退款复核人失败: %v", err)
+	}
+	if gotReviewer != reviewerID {
+		t.Fatalf("退款复核人应记录为 %d，实际 %d", reviewerID, gotReviewer)
+	}
+	// 已退款订单再次退款（不同原因）必须拒绝
+	if status, env := h.doH(http.MethodPost, "/api/admin/v1/refunds", adminTok, map[string]any{
+		"order_id": fmt.Sprintf("%d", opened.OrderID), "amount_fen": 0, "reason": "再次退款",
+	}, map[string]string{"X-Review-Token": reviewerTok}); status == http.StatusOK && env.Code == 0 {
+		t.Fatal("已退款订单不应再次退款成功")
 	}
 
 	// 等事件分发后：会员应失效（最多 5 秒）

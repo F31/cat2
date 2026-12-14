@@ -48,4 +48,9 @@ func (d *DevClient) QueryRefund(_ context.Context, refundNo string) (string, str
 	return ports.RefundStatusSuccess, "dev-" + refundNo, nil
 }
 
+// TradeBill 开发态不提供真实账单，对账任务会明确报错而不是伪造一致。
+func (d *DevClient) TradeBill(context.Context, string) ([]ports.BillRecord, error) {
+	return nil, errors.New("pay: 开发态不提供交易账单")
+}
+
 var _ ports.Pay = (*DevClient)(nil)

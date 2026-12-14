@@ -29,4 +29,8 @@ func (d *DisabledClient) QueryRefund(context.Context, string) (string, string, e
 	return "", "", errors.New("pay: 支付通道未开通")
 }
 
+func (d *DisabledClient) TradeBill(context.Context, string) ([]ports.BillRecord, error) {
+	return nil, errors.New("pay: 支付通道未开通")
+}
+
 var _ ports.Pay = (*DisabledClient)(nil)

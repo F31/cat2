@@ -108,6 +108,7 @@ func (m *Module) Register(r *module.Registry) error {
 		module.JobDef{Name: "trade.apportion_expire", Interval: 5 * time.Minute, Run: m.svc.ExpireApportions},
 		// 退款受理 ≠ 到账：处理中的退款定期查询供应商最终态（每 2 分钟）
 		module.JobDef{Name: "trade.refund_sync", Interval: 2 * time.Minute, Run: m.svc.SyncRefunds},
+		module.JobDef{Name: "trade.refund_compensate", Interval: 5 * time.Minute, Run: m.svc.ReapplyRefundHooks},
 	)
 	r.AuditPoints = append(r.AuditPoints,
 		audit.Point{Action: "trade:refund:execute", Path: "/api/admin/v1/refunds", Required: true, LogFailed: true, Module: "trade"},
@@ -166,6 +167,11 @@ func (m *Module) GetOrder(ctx context.Context, orderID int64) (contract.Order, e
 }
 func (m *Module) Refund(ctx context.Context, operatorID, orderID, amountFen int64, reason string) (contract.Refund, error) {
 	return m.svc.Refund(ctx, operatorID, orderID, amountFen, reason)
+}
+
+// RefundApproved 带复核人记录的退款（Facade）。
+func (m *Module) RefundApproved(ctx context.Context, operatorID, reviewerID, orderID, amountFen int64, reason string) (contract.Refund, error) {
+	return m.svc.RefundApproved(ctx, operatorID, reviewerID, orderID, amountFen, reason)
 }
 func (m *Module) RegisterFulfiller(f contract.OrderFulfiller) { m.svc.RegisterFulfiller(f) }
 
@@ -289,24 +295,27 @@ func (m *Module) handleRefund(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	actorID := userIDFrom(req.Context())
+	reviewerID := int64(0)
 	if m.deps.Policy != nil && m.deps.Policy.DualControlEnabled(req.Context(), "trade:refund") {
-		reviewerID, rerr := m.reviewerID(req, rbac.PermRefundApprove)
+		rid, rerr := m.reviewerID(req, rbac.PermRefundApprove)
 		if rerr != nil {
 			writeErr(w, codeForbidden, "退款需复核人令牌（X-Review-Token，且与操作人不同）")
 			return
 		}
-		if rerr := m.deps.Policy.EnforceDualControl(req.Context(), "trade:refund", actorID, reviewerID, 0); rerr != nil {
+		if rerr := m.deps.Policy.EnforceDualControl(req.Context(), "trade:refund", actorID, rid, 0); rerr != nil {
 			writeErr(w, codeForbidden, rerr.Error())
 			return
 		}
+		reviewerID = rid
 	}
-	r, err := m.svc.Refund(req.Context(), actorID, body.OrderID, body.AmountFen, body.Reason)
+	r, err := m.svc.RefundApproved(req.Context(), actorID, reviewerID, body.OrderID, body.AmountFen, body.Reason)
 	if err != nil {
 		writeTradeErr(w, err)
 		return
 	}
 	m.auditAdmin(req, "trade:refund:execute", fmt.Sprintf(`{"type":"order","id":"%d"}`, body.OrderID),
-		map[string]any{"reason": body.Reason, "amount_fen": body.AmountFen, "refund_id": strconv.FormatInt(r.ID, 10)})
+		map[string]any{"reason": body.Reason, "amount_fen": body.AmountFen, "refund_id": strconv.FormatInt(r.ID, 10),
+			"reviewer_id": strconv.FormatInt(reviewerID, 10)})
 	writeData(w, r)
 }
 

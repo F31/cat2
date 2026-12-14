@@ -2,6 +2,7 @@ package wechat
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto"
 	"crypto/aes"
@@ -11,6 +12,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -385,6 +387,146 @@ func (p *PayClient) QueryRefund(ctx context.Context, refundNo string) (string, s
 	default:
 		return ports.RefundStatusProcessing, resp.RefundID, nil
 	}
+}
+
+// TradeBill 下载微信交易账单（V3：先取下载地址，再下载 GZIP 账单并解析）。
+func (p *PayClient) TradeBill(ctx context.Context, billDate string) ([]ports.BillRecord, error) {
+	if _, err := time.Parse("2006-01-02", billDate); err != nil {
+		return nil, fmt.Errorf("wechat pay: 账单日期非法 %q", billDate)
+	}
+	q := url.Values{}
+	q.Set("bill_date", billDate)
+	q.Set("bill_type", "ALL")
+	q.Set("tar_type", "GZIP")
+	raw, err := p.doV3(ctx, http.MethodGet, "/v3/bill/tradebill?"+q.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	var meta struct {
+		HashType    string `json:"hash_type"`
+		HashValue   string `json:"hash_value"`
+		DownloadURL string `json:"download_url"`
+	}
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return nil, fmt.Errorf("wechat pay: 账单摘要报文非法: %w", err)
+	}
+	if meta.DownloadURL == "" {
+		return nil, errors.New("wechat pay: 账单下载地址为空")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, meta.DownloadURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := p.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("wechat pay: 账单下载失败 HTTP %d", resp.StatusCode)
+	}
+	if len(body) > 1 && body[0] == 0x1f && body[1] == 0x8b {
+		zr, err := gzip.NewReader(bytes.NewReader(body))
+		if err != nil {
+			return nil, fmt.Errorf("wechat pay: 账单解压失败: %w", err)
+		}
+		defer zr.Close()
+		body, err = io.ReadAll(io.LimitReader(zr, 64<<20))
+		if err != nil {
+			return nil, fmt.Errorf("wechat pay: 账单解压失败: %w", err)
+		}
+	}
+	return parseBillCSV(body)
+}
+
+// parseBillCSV 解析微信交易账单 CSV。
+// 列顺序（V3 tradebill）：
+// 0交易时间 1公众账号ID 2商户号 3特约商户号 4设备号 5微信订单号 6商户订单号
+// 7用户标识 8交易类型 9交易状态 10付款银行 11货币种类 12应结订单金额 13代金券金额
+// 14微信退款单号 15商户退款单号 16退款金额 17充值券退款金额 18退款类型 19退款状态
+// 20商品名称 21商户数据包 22手续费 23费率 24订单金额 25申请退款金额 26费率备注
+// 金额单位为元（两位小数），这里转为分。
+func parseBillCSV(raw []byte) ([]ports.BillRecord, error) {
+	text := strings.TrimPrefix(string(raw), "\ufeff")
+	r := csv.NewReader(strings.NewReader(text))
+	r.FieldsPerRecord = -1
+	rows, err := r.ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("wechat pay: 账单 CSV 解析失败: %w", err)
+	}
+	if len(rows) < 2 {
+		return nil, nil
+	}
+	out := make([]ports.BillRecord, 0, len(rows)-1)
+	for _, rec := range rows[1:] {
+		if len(rec) < 26 {
+			continue
+		}
+		trim := func(i int) string {
+			return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rec[i]), "`"))
+		}
+		state := trim(9)
+		if state != "" && state != "SUCCESS" {
+			continue
+		}
+		outNo := trim(6)
+		if outNo == "" {
+			continue
+		}
+		orderFen, err := parseYuanFen(trim(24))
+		if err != nil {
+			return nil, fmt.Errorf("wechat pay: 账单订单金额非法 %q: %w", trim(24), err)
+		}
+		refundFen, err := parseYuanFen(trim(16))
+		if err != nil {
+			return nil, fmt.Errorf("wechat pay: 账单退款金额非法 %q: %w", trim(16), err)
+		}
+		out = append(out, ports.BillRecord{
+			OutTradeNo: outNo, TransactionID: trim(5), TradeState: state,
+			OrderAmountFen: orderFen, RefundFen: refundFen,
+		})
+	}
+	return out, nil
+}
+
+// parseYuanFen 解析元为分（最多两位小数，四舍五入到分）。
+func parseYuanFen(s string) (int64, error) {
+	s = strings.TrimSpace(s)
+	if s == "" || s == "0" || s == "0.00" {
+		return 0, nil
+	}
+	neg := false
+	if strings.HasPrefix(s, "-") {
+		neg = true
+		s = s[1:]
+	}
+	parts := strings.SplitN(s, ".", 2)
+	intPart := parts[0]
+	if intPart == "" {
+		intPart = "0"
+	}
+	frac := ""
+	if len(parts) == 2 {
+		frac = parts[1]
+	}
+	if len(frac) > 2 {
+		frac = frac[:2]
+	}
+	for len(frac) < 2 {
+		frac += "0"
+	}
+	v, err := strconv.ParseInt(intPart+frac, 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	if neg {
+		v = -v
+	}
+	return v, nil
 }
 
 var _ ports.Pay = (*PayClient)(nil)

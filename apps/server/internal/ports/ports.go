@@ -113,6 +113,15 @@ const (
 	RefundStatusFailed     = "FAILED"
 )
 
+// BillRecord 渠道交易账单中的一笔记录（金额单位：分；仅保留成功交易）。
+type BillRecord struct {
+	OutTradeNo     string
+	TransactionID  string
+	TradeState     string
+	OrderAmountFen int64
+	RefundFen      int64
+}
+
 // Pay 支付端口（微信）。
 type Pay interface {
 	Prepay(ctx context.Context, req PayRequest) (PayPrepay, error)
@@ -122,6 +131,9 @@ type Pay interface {
 	Refund(ctx context.Context, outTradeNo, refundNo string, amountFen, totalFen int64) (providerRefundID string, err error)
 	// QueryRefund 查询退款最终状态（PROCESSING/SUCCESS/FAILED）。
 	QueryRefund(ctx context.Context, refundNo string) (status string, providerRefundID string, err error)
+	// TradeBill 下载指定日期（北京时间 YYYY-MM-DD）的交易账单用于对账。
+	// 未接入真实支付通道的实现返回错误。
+	TradeBill(ctx context.Context, billDate string) ([]BillRecord, error)
 }
 
 // ModerationRequest 内容检测请求。
