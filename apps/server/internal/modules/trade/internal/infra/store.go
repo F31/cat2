@@ -251,6 +251,24 @@ func (s *Store) LatestPaidPayment(ctx context.Context, orderID int64) (Payment, 
 	return p, err
 }
 
+// LatestPendingPayment 最近一笔未支付支付单（用于复用，避免同订单重复预支付）。
+func (s *Store) LatestPendingPayment(ctx context.Context, orderID int64) (Payment, error) {
+	var p Payment
+	err := s.pool.QueryRow(ctx,
+		`SELECT id, order_id, out_trade_no, channel, amount_fen, status, paid_at FROM trd_payment WHERE order_id=$1 AND status=0 ORDER BY created_at DESC LIMIT 1`, orderID).
+		Scan(&p.ID, &p.OrderID, &p.OutTradeNo, &p.Channel, &p.AmountFen, &p.Status, &p.PaidAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return p, ErrNotFound
+	}
+	return p, err
+}
+
+// CancelPayment 关闭本地未支付支付单（渠道侧预支付已失效时重建）。
+func (s *Store) CancelPayment(ctx context.Context, id int64) error {
+	_, err := s.pool.Exec(ctx, `UPDATE trd_payment SET status=2 WHERE id=$1 AND status=0`, id)
+	return err
+}
+
 // InsertRefund 写退款单（幂等键唯一）。
 func (s *Store) InsertRefund(ctx context.Context, tx db.Tx, r Refund) error {
 	_, err := tx.Exec(ctx, `

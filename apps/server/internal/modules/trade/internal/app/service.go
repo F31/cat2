@@ -39,6 +39,8 @@ type Repo interface {
 	GetPaymentByOutTradeNo(ctx context.Context, no string) (infra.Payment, error)
 	MarkPaymentPaid(ctx context.Context, tx db.Tx, id int64, rawNotify []byte) (bool, error)
 	LatestPaidPayment(ctx context.Context, orderID int64) (infra.Payment, error)
+	LatestPendingPayment(ctx context.Context, orderID int64) (infra.Payment, error)
+	CancelPayment(ctx context.Context, id int64) error
 	InsertRefund(ctx context.Context, tx db.Tx, r infra.Refund) error
 	GetRefundByIdem(ctx context.Context, idem string) (infra.Refund, error)
 	MarkRefundStatus(ctx context.Context, tx db.Tx, id int64, status int16) (bool, error)
@@ -163,12 +165,28 @@ func (s *Service) Pay(ctx context.Context, buyerID, orderID int64) (contract.Pay
 	if o.Status != contract.StatusPending {
 		return contract.PayParams{}, domain.ErrNotPayable
 	}
-	out := fmt.Sprintf("CC%d%d", o.ID, ids.New())
-	p := infra.Payment{ID: int64(ids.New()), OrderID: o.ID, OutTradeNo: out, Channel: "wechat", AmountFen: o.AmountFen}
-	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
-		return s.repo.InsertPayment(ctx, tx, p)
-	}); err != nil {
-		return contract.PayParams{}, err
+	// 复用未支付的支付单，避免同一订单多次预支付导致用户重复扣款
+	reused := false
+	out := ""
+	var p infra.Payment
+	if existing, e := s.repo.LatestPendingPayment(ctx, orderID); e == nil {
+		p = existing
+		out = existing.OutTradeNo
+		reused = true
+	} else if !errors.Is(e, infra.ErrNotFound) {
+		return contract.PayParams{}, e
+	}
+	createPayment := func() error {
+		out = fmt.Sprintf("CC%d%d", o.ID, ids.New())
+		p = infra.Payment{ID: int64(ids.New()), OrderID: o.ID, OutTradeNo: out, Channel: "wechat", AmountFen: o.AmountFen}
+		return s.pool.InTx(ctx, func(tx db.Tx) error {
+			return s.repo.InsertPayment(ctx, tx, p)
+		})
+	}
+	if p.ID == 0 {
+		if err := createPayment(); err != nil {
+			return contract.PayParams{}, err
+		}
 	}
 	openID := ""
 	if s.openID != nil {
@@ -183,6 +201,16 @@ func (s *Service) Pay(ctx context.Context, buyerID, orderID int64) (contract.Pay
 	prepay, err := s.pay.Prepay(ctx, ports.PayRequest{
 		OutTradeNo: out, AmountFen: o.AmountFen, Subject: "猫平方订单", OpenID: openID,
 	})
+	if err != nil && reused {
+		// 旧支付单在渠道侧可能已失效：关闭本地旧单并重新开一笔，再试一次
+		if cerr := s.repo.CancelPayment(ctx, p.ID); cerr == nil {
+			if cerr := createPayment(); cerr == nil {
+				prepay, err = s.pay.Prepay(ctx, ports.PayRequest{
+					OutTradeNo: out, AmountFen: o.AmountFen, Subject: "猫平方订单", OpenID: openID,
+				})
+			}
+		}
+	}
 	if err != nil {
 		return contract.PayParams{}, err
 	}

@@ -35,6 +35,15 @@ func TestLateNotifyAfterCloseAutoRefunds(t *testing.T) {
 	if pp.OutTradeNo == "" {
 		t.Fatalf("取支付参数失败: %+v", env)
 	}
+	// 同一订单再次发起支付应复用同一支付单号（避免重复扣款）
+	_, env = h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/orders/%d/pay", order.ID), tok, nil)
+	var ppAgain struct {
+		OutTradeNo string `json:"out_trade_no"`
+	}
+	_ = json.Unmarshal(env.Data, &ppAgain)
+	if ppAgain.OutTradeNo != pp.OutTradeNo {
+		t.Fatalf("重复发起支付应复用同一支付单号: 首次=%s 再次=%s", pp.OutTradeNo, ppAgain.OutTradeNo)
+	}
 	// 模拟超时关单后用户才完成支付
 	if _, err := h.app.Pool.Exec(context.Background(),
 		`UPDATE trd_order SET status=2, closed_at=now() WHERE id=$1`, order.ID); err != nil {
