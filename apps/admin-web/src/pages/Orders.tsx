@@ -12,6 +12,7 @@ const STATUS: Record<number, { text: string; color: string }> = {
   0: { text: '待支付', color: 'orange' },
   1: { text: '已支付', color: 'green' },
   2: { text: '已关闭', color: 'default' },
+  3: { text: '已退款', color: 'red' },
 }
 
 const BIZ: Record<string, string> = {
@@ -40,11 +41,20 @@ export default function Orders() {
   // 归属人摘要独立拉取（不阻塞列表；旧请求 abort 后不再写状态）
   const ownerInfo = useOwnerBriefs(rows.map((o) => o.buyer_id))
 
-  const openRefund = (o: AdminOrder) => {
+  const openRefund = async (o: AdminOrder) => {
     setRefunding(o)
     setAmount(o.amount_fen)
     setReason('')
     setReviewToken('')
+    // 会员订单：按「剩余完整年数×年费×折扣」自动试算，仍允许人工调整
+    if (o.biz_type === 'member') {
+      try {
+        const q = await adminApi.membershipRefundQuote(o.id)
+        if (q.amount_fen >= 0) setAmount(q.amount_fen)
+      } catch {
+        /* 试算失败时保留原订单金额，人工填写 */
+      }
+    }
   }
 
   const confirmRefund = async () => {
@@ -148,6 +158,7 @@ export default function Orders() {
             { value: 0, label: '待支付' },
             { value: 1, label: '已支付' },
             { value: 2, label: '已关闭' },
+            { value: 3, label: '已退款' },
           ]}
         />
         <Button onClick={() => void reload()}>刷新</Button>

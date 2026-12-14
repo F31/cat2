@@ -179,6 +179,12 @@ func (s *Store) CloseOrder(ctx context.Context, id int64) error {
 	return err
 }
 
+// MarkOrderRefunded 标记订单已退款（退款成功后回写，便于对账与列表展示）。
+func (s *Store) MarkOrderRefunded(ctx context.Context, id int64) error {
+	_, err := s.pool.Exec(ctx, `UPDATE trd_order SET status=3, version=version+1, updated_at=now() WHERE id=$1 AND status=1`, id)
+	return err
+}
+
 // InsertPayment 写支付单。
 func (s *Store) InsertPayment(ctx context.Context, tx db.Tx, p Payment) error {
 	_, err := tx.Exec(ctx, `

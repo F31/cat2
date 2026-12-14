@@ -514,6 +514,8 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 	// 履约能力注册（装配根唯一装配扩展点）：会员开通/续期由 trade 支付成功回调触发
 	tradeMod.RegisterFulfiller(membershipMod)
 	tradeMod.RegisterFulfiller(cubeMod)
+	// 退款成功后的权益收回（与履约对称）：目前会员订单退款即终止会员期
+	tradeMod.RegisterRefundHook(membershipMod)
 
 	// 敏感词库加载（后台可维护）：启动后周期刷新，保证机检词库生效
 	_ = trustMod.LoadWords(context.Background())

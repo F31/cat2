@@ -10,9 +10,10 @@ import (
 
 // 订单状态（状态机 #15：待支付→已支付/已关闭）。
 const (
-	StatusPending int16 = 0 // 待支付
-	StatusPaid    int16 = 1 // 已支付
-	StatusClosed  int16 = 2 // 已关闭
+	StatusPending  int16 = 0 // 待支付
+	StatusPaid     int16 = 1 // 已支付
+	StatusClosed   int16 = 2 // 已关闭
+	StatusRefunded int16 = 3 // 已退款
 )
 
 // Order 订单。
@@ -74,6 +75,13 @@ type Refund struct {
 type OrderFulfiller interface {
 	BizType() string
 	Fulfill(ctx context.Context, order Order) error
+}
+
+// OrderRefundHook 退款成功后的业务联动（如会员权益收回）。
+// 必须幂等；返回错误只记录日志，不影响退款结果。
+type OrderRefundHook interface {
+	BizType() string
+	OnOrderRefunded(ctx context.Context, order Order) error
 }
 
 // Facade trade 对外接口（只管钱）。

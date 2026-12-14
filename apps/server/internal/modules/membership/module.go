@@ -74,6 +74,7 @@ func (m *Module) Register(r *module.Registry) error {
 		// 代操作（p4 §4.4；前后值快照入审计；双人复核待 RBAC #13）
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/memberships/{id}/transfer-master", Handler: m.handleTransferMaster, Admin: true, Perm: "membership:member:adjust"},
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/memberships/sub-accounts/remove", Handler: m.handleForceRemoveSub, Admin: true, Perm: "membership:member:adjust"},
+		module.Route{Method: http.MethodGet, Path: "/api/admin/v1/membership/refund-quote", Handler: m.handleRefundQuote, Admin: true, Perm: "trade:refund:approve"},
 		module.Route{Method: http.MethodPost, Path: "/api/admin/v1/memberships/{id}/adjust", Handler: m.handleAdjustMember, Admin: true, Perm: "membership:member:adjust"},
 	)
 	r.AuditPoints = append(r.AuditPoints,
@@ -84,6 +85,15 @@ func (m *Module) Register(r *module.Registry) error {
 		audit.Point{Action: "membership:price:set", Path: "/api/admin/v1/settings/{key}", Required: true, LogFailed: true, Module: "membership"},
 		audit.Point{Action: "membership:enterprise:denied", Path: "/api/mp/v1/membership/orders", Required: true, LogFailed: true, Module: "membership"},
 	)
+	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
+		Topic: tradecontract.EventRefundSucceeded, Handler: func(ctx context.Context, e eventbus.Event) error {
+			var p tradecontract.RefundPayload
+			if err := json.Unmarshal(e.Payload, &p); err != nil {
+				return nil
+			}
+			return m.svc.RevokeOnRefund(ctx, p.OrderID, p.BuyerID)
+		},
+	})
 	r.Settings = append(r.Settings, app.Schemas...)
 	r.StateMachines = append(r.StateMachines, domain.Machine)
 	r.CapProviders = append(r.CapProviders, capProvider{m})
@@ -169,6 +179,11 @@ func (m *Module) Fulfill(ctx context.Context, order tradecontract.Order) error {
 	return nil
 }
 
+// OnOrderRefunded 会员订单退款成功后收回权益（trade.OrderRefundHook）。
+func (m *Module) OnOrderRefunded(ctx context.Context, order tradecontract.Order) error {
+	return m.svc.RevokeOnRefund(ctx, order.ID, order.BuyerID)
+}
+
 // ---- HTTP 层 ----
 
 // membership 错误码（contracts/errors/README.md 12 段）。
@@ -239,6 +254,21 @@ func (m *Module) handleMe(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	writeData(w, map[string]any{"member": mem, "active": active})
+}
+
+// handleRefundQuote 会员退款金额试算：剩余完整年数×年费×订单折扣（取订单快照）。
+func (m *Module) handleRefundQuote(w http.ResponseWriter, req *http.Request) {
+	orderID, _ := strconv.ParseInt(req.URL.Query().Get("order_id"), 10, 64)
+	if orderID == 0 {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	amount, err := m.svc.RefundQuote(req.Context(), orderID)
+	if err != nil {
+		writeMemErr(w, err)
+		return
+	}
+	writeData(w, map[string]any{"amount_fen": amount})
 }
 
 func (m *Module) handleSubs(w http.ResponseWriter, req *http.Request) {

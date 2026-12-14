@@ -169,6 +169,9 @@ func (m *Module) Refund(ctx context.Context, operatorID, orderID, amountFen int6
 }
 func (m *Module) RegisterFulfiller(f contract.OrderFulfiller) { m.svc.RegisterFulfiller(f) }
 
+// RegisterRefundHook 注册退款成功后的业务联动（会员收回等）。
+func (m *Module) RegisterRefundHook(h contract.OrderRefundHook) { m.svc.RegisterRefundHook(h) }
+
 // ---- 分摊认筹 Facade ----
 
 func (m *Module) CreateApportion(ctx context.Context, in contract.ApportionInput) (contract.ApportionGroup, error) {

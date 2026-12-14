@@ -225,7 +225,8 @@ func (s *Service) Me(ctx context.Context, userID int64) (memcontract.Member, boo
 	if err != nil {
 		return memcontract.Member{}, false, err
 	}
-	return memcontract.Member{UserID: m.UserID, Level: m.Level, Status: m.Status, ExpiresAt: m.ExpiresAt}, true, nil
+	active := m.Status == 1 && m.ExpiresAt.After(time.Now().UTC())
+	return memcontract.Member{UserID: m.UserID, Level: m.Level, Status: m.Status, ExpiresAt: m.ExpiresAt}, active, nil
 }
 
 // ExpiringMembers 窗口内到期的生效会员（通知扫描；只读投影）。
@@ -459,4 +460,23 @@ func (s *Service) emit(ctx context.Context, e eventbus.Event) error {
 	return s.pool.InTx(ctx, func(tx db.Tx) error {
 		return s.bus.Publish(ctx, tx, e)
 	})
+}
+
+// RevokeOnRefund 退款成功后撤回会员权益：会员订单全额/部分退款均视为终止当前会员期。
+// 通过订单业务类型判断，非会员订单（如立方/活动）不受影响。
+func (s *Service) RevokeOnRefund(ctx context.Context, orderID, buyerID int64) error {
+	if s.trade == nil {
+		return nil
+	}
+	o, err := s.trade.GetOrder(ctx, orderID)
+	if err != nil {
+		return nil
+	}
+	if o.BizType != "member" {
+		return nil
+	}
+	_, err = s.pool.Exec(ctx, `
+		UPDATE mbr_member SET status=2, expires_at=LEAST(expires_at, now()), updated_at=now()
+		 WHERE user_id=$1`, buyerID)
+	return err
 }

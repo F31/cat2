@@ -25,6 +25,10 @@ export const ordersApi = {
   deleteOrder(id: string) {
     return call<{ deleted: boolean }>('DELETE', `/admin/v1/orders/${id}`)
   },
+  /** 会员退款金额试算（剩余完整年数×年费×折扣） */
+  membershipRefundQuote(orderId: string) {
+    return call<{ amount_fen: number }>('GET', `/admin/v1/membership/refund-quote?order_id=${orderId}`)
+  },
   refund(orderId: string, amountFen: number, reason: string, reviewToken?: string) {
     return call<{ id: string }>(
       'POST',

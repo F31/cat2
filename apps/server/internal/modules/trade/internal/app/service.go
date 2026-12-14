@@ -31,6 +31,7 @@ type Repo interface {
 	ListExpired(ctx context.Context, limit int) ([]int64, error)
 	CloseOrder(ctx context.Context, id int64) error
 	MarkOrderPaid(ctx context.Context, tx db.Tx, id int64) (bool, error)
+	MarkOrderRefunded(ctx context.Context, id int64) error
 	InsertPayment(ctx context.Context, tx db.Tx, p infra.Payment) error
 	GetPaymentByOutTradeNo(ctx context.Context, no string) (infra.Payment, error)
 	MarkPaymentPaid(ctx context.Context, tx db.Tx, id int64, rawNotify []byte) (bool, error)
@@ -80,13 +81,22 @@ type Service struct {
 	openID   func(ctx context.Context, userID int64) (string, error)
 	identity idcontract.Facade
 
-	mu         sync.RWMutex
-	fulfillers map[string]contract.OrderFulfiller
+	mu          sync.RWMutex
+	fulfillers  map[string]contract.OrderFulfiller
+	refundHooks map[string]contract.OrderRefundHook
 }
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, pay: o.Pay, openID: o.OpenID, identity: o.Identity,
-		fulfillers: map[string]contract.OrderFulfiller{}}
+		fulfillers:  map[string]contract.OrderFulfiller{},
+		refundHooks: map[string]contract.OrderRefundHook{}}
+}
+
+// RegisterRefundHook 注册退款成功后的业务联动（同业务类型覆盖）。
+func (s *Service) RegisterRefundHook(h contract.OrderRefundHook) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refundHooks[h.BizType()] = h
 }
 
 // RegisterFulfiller 注册履约方。
@@ -314,11 +324,24 @@ func (s *Service) Refund(ctx context.Context, operatorID, orderID, amountFen int
 	if err := s.applyRefundResult(ctx, r, status); err != nil {
 		return contract.Refund{}, err
 	}
+	// 退款成功：同步通知业务方收回权益（如会员），不依赖异步事件，避免权益残留
+	if status == 1 {
+		if o, err := s.repo.GetOrder(ctx, orderID); err == nil {
+			s.mu.RLock()
+			hook := s.refundHooks[o.BizType]
+			s.mu.RUnlock()
+			if hook != nil {
+				if err := hook.OnOrderRefunded(ctx, toOrder(o)); err != nil {
+					slog.Warn("trade 退款联动失败", "order", o.ID, "biz", o.BizType, "err", err)
+				}
+			}
+		}
+	}
 	r.Status = status
 	return toRefund(r), nil
 }
 
-// applyRefundResult 回写退款最终状态；成功时发布 RefundSucceeded。
+// applyRefundResult 回写退款最终状态；成功时标记订单已退款并发布 RefundSucceeded。
 func (s *Service) applyRefundResult(ctx context.Context, r infra.Refund, status int16) error {
 	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
 		return s.repo.MarkRefundStatus(ctx, tx, r.ID, status)
@@ -335,6 +358,10 @@ func (s *Service) applyRefundResult(ctx context.Context, r infra.Refund, status 
 	o, err := s.repo.GetOrder(ctx, pay.OrderID)
 	if err != nil {
 		return nil
+	}
+	// 订单状态回写为已退款（对账与后台列表使用）
+	if err := s.repo.MarkOrderRefunded(ctx, o.ID); err != nil {
+		return err
 	}
 	return s.pool.InTx(ctx, func(tx db.Tx) error {
 		if s.bus == nil {
