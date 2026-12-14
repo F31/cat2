@@ -248,10 +248,27 @@ func (s *Store) GetRefundByIdem(ctx context.Context, idem string) (Refund, error
 	return r, err
 }
 
-// MarkRefundStatus 更新退款状态。
-// MarkRefundStatus 更新退款状态。
-func (s *Store) MarkRefundStatus(ctx context.Context, tx db.Tx, id int64, status int16) error {
-	_, err := tx.Exec(ctx, `UPDATE trd_refund SET status=$2 WHERE id=$1`, id, status)
+// MarkRefundStatus 条件更新退款状态：仅处理中的退款单可被终结，返回是否抢占成功。
+func (s *Store) MarkRefundStatus(ctx context.Context, tx db.Tx, id int64, status int16) (bool, error) {
+	tag, err := tx.Exec(ctx, `UPDATE trd_refund SET status=$2 WHERE id=$1 AND status=0`, id, status)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// RefundUsedFen 该支付单已占用退款额度（处理中+成功），排除指定退款单。
+func (s *Store) RefundUsedFen(ctx context.Context, paymentID, excludeID int64) (int64, error) {
+	var sum int64
+	err := s.pool.QueryRow(ctx, `
+		SELECT COALESCE(SUM(amount_fen),0) FROM trd_refund
+		 WHERE payment_id=$1 AND status IN (0,1) AND id<>$2`, paymentID, excludeID).Scan(&sum)
+	return sum, err
+}
+
+// ReopenRefund 失败的退款单重置为处理中，用于同单号重试。
+func (s *Store) ReopenRefund(ctx context.Context, tx db.Tx, id int64) error {
+	_, err := tx.Exec(ctx, `UPDATE trd_refund SET status=0 WHERE id=$1 AND status=2`, id)
 	return err
 }
 

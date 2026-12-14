@@ -18,6 +18,8 @@ var (
 	ErrNotifyInvalid     = errors.New("trade: 支付回调验签失败")
 	ErrNotifyAmount      = errors.New("trade: 回调金额不一致")
 	ErrNotifyOutOfOrder  = errors.New("trade: 回调乱序（订单非待支付态）")
+	ErrOrderRefunded     = errors.New("trade: 订单已退款")
+	ErrRefundReason      = errors.New("trade: 退款原因不能为空且不超过 128 字")
 	ErrRefundAmount      = errors.New("trade: 退款金额非法")
 	ErrAlreadyFulfilled  = errors.New("trade: 订单已履约")
 	ErrFulfillNoProvider = errors.New("trade: 未注册履约方")
@@ -27,9 +29,10 @@ var (
 
 // 状态机 #15 状态。
 const (
-	StatePending = "pending_pay" // 待支付
-	StatePaid    = "paid"        // 已支付
-	StateClosed  = "closed"      // 已关闭
+	StatePending  = "pending_pay" // 待支付
+	StatePaid     = "paid"        // 已支付
+	StateClosed   = "closed"      // 已关闭
+	StateRefunded = "refunded"    // 已退款
 )
 
 // 状态机 #15 事件。
@@ -75,6 +78,8 @@ func StateOf(status int16) string {
 		return StatePaid
 	case 2:
 		return StateClosed
+	case 3:
+		return StateRefunded
 	default:
 		return StatePending
 	}

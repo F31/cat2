@@ -75,33 +75,36 @@ type Repo interface {
 
 // Options 构造参数。
 type Options struct {
-	Repo     Repo
-	Pool     *db.Pool
-	Bus      *eventbus.Bus
-	Trade    tradecontract.Facade
-	Verify   verifycontract.Facade
-	Identity idcontract.Facade
-	Settings *settings.Registry
-	Policy   *policy.Engine
-	Entities *entityref.Registry
+	Repo            Repo
+	Pool            *db.Pool
+	Bus             *eventbus.Bus
+	Trade           tradecontract.Facade
+	Verify          verifycontract.Facade
+	Identity        idcontract.Facade
+	Settings        *settings.Registry
+	Policy          *policy.Engine
+	Entities        *entityref.Registry
+	TestModeAllowed bool
 }
 
 // Service membership 应用服务。
 type Service struct {
-	repo     Repo
-	pool     *db.Pool
-	bus      *eventbus.Bus
-	trade    tradecontract.Facade
-	verify   verifycontract.Facade
-	identity idcontract.Facade
-	settings *settings.Registry
-	policy   *policy.Engine
-	entities *entityref.Registry
+	repo            Repo
+	pool            *db.Pool
+	bus             *eventbus.Bus
+	trade           tradecontract.Facade
+	verify          verifycontract.Facade
+	identity        idcontract.Facade
+	settings        *settings.Registry
+	policy          *policy.Engine
+	entities        *entityref.Registry
+	testModeAllowed bool
 }
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, trade: o.Trade, verify: o.Verify,
-		identity: o.Identity, settings: o.Settings, policy: o.Policy, entities: o.Entities}
+		identity: o.Identity, settings: o.Settings, policy: o.Policy, entities: o.Entities,
+		testModeAllowed: o.TestModeAllowed}
 }
 
 // Quote 报价（多年价=年费×年限×系数）。
@@ -120,7 +123,7 @@ func (s *Service) Quote(ctx context.Context, level int16, years int) (memcontrac
 }
 
 func (s *Service) testMode(ctx context.Context) bool {
-	if s.settings == nil {
+	if !s.testModeAllowed || s.settings == nil {
 		return false
 	}
 	v, err := s.settings.Get(ctx, 1, "system.test_mode")

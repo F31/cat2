@@ -74,7 +74,7 @@ func newTestAppCfg(t *testing.T, mut func(*config.Config)) *testApp {
 		t.Skip("未设置 CATCUBE_TEST_DATABASE_URL，跳过集成测试")
 	}
 	ctx := context.Background()
-	cfg := config.Config{DatabaseURL: url, HTTPAddr: ":0", Roles: []string{"api"}, DevSMSCode: "123456", Moderation: "dev"}
+	cfg := config.Config{DatabaseURL: url, HTTPAddr: ":0", Roles: []string{"api"}, DevSMSCode: "123456", Moderation: "dev", PayDev: true}
 	if mut != nil {
 		mut(&cfg)
 	}

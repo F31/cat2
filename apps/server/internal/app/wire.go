@@ -129,6 +129,15 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		if cfg.Moderation != "wechat" {
 			return nil, fmt.Errorf("生产环境必须配置 CATCUBE_MODERATION=wechat（禁止空/开发态内容安全）")
 		}
+		if cfg.PayDev {
+			return nil, fmt.Errorf("生产环境禁止 CATCUBE_PAY_DEV=1（开发态模拟支付）")
+		}
+		if cfg.AllowTestMode {
+			return nil, fmt.Errorf("生产环境禁止 CATCUBE_ALLOW_TEST_MODE=1（会员免支付测试模式）")
+		}
+		if !cfg.RealnameManualReview {
+			return nil, fmt.Errorf("生产环境必须开启实名人工审核（CATCUBE_REALNAME_MANUAL_REVIEW=true）")
+		}
 	}
 	// 连接池与连接级超时：pgx 默认只有 max(4, NumCPU) 条连接且无语句超时，
 	// 首屏聚合 + 后台鉴权会迅速排队；慢 SQL 也会长期占住连接。
@@ -273,9 +282,9 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		}
 		payClient = pc
 		slog.Info("微信支付启用 V3 适配器", "mchid", cfg.WeChatPayMchID)
-	} else if cfg.IsProduction() {
+	} else if cfg.IsProduction() || !cfg.PayDev {
 		payClient = pay.NewDisabledClient()
-		slog.Warn("微信支付未开通（生产），支付接口将明确失败")
+		slog.Warn("微信支付未开通（未配置商户号且未显式开启开发态支付），支付接口将明确失败")
 	} else {
 		slog.Warn("微信支付未配置商户号，使用开发态实现（仅限开发/测试）")
 	}
@@ -373,7 +382,7 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 	membershipMod := membership.New(membership.Deps{
 		Pool: pool, Bus: bus, Trade: tradeMod.Facade(), Verify: verifyMod.Facade(),
 		Identity: identityMod.Facade(), Settings: settingsReg, Policy: policyEngine, Audit: auditRec, RBAC: rbacStore,
-		Entities: entityReg,
+		Entities: entityReg, TestModeAllowed: cfg.AllowTestMode && !cfg.IsProduction(),
 	})
 	cubeMod := cube.New(cube.Deps{
 		Pool: pool, Bus: bus, Identity: identityMod.Facade(), Policy: policyEngine, Entities: entityReg,

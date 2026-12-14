@@ -89,7 +89,8 @@ func (s *Store) UpsertMember(ctx context.Context, tx db.Tx, m Member) error {
 		VALUES ($1,$2,1,now(),$3,$4,$5,now(),now())
 		ON CONFLICT (user_id) DO UPDATE SET
 			level=EXCLUDED.level, status=1, expires_at=EXCLUDED.expires_at,
-			last_order_id=EXCLUDED.last_order_id, price_snapshot=EXCLUDED.price_snapshot, updated_at=now()`,
+			last_order_id=EXCLUDED.last_order_id, price_snapshot=EXCLUDED.price_snapshot, updated_at=now()
+		WHERE mbr_member.last_order_id IS DISTINCT FROM EXCLUDED.last_order_id`,
 		m.UserID, m.Level, m.ExpiresAt, nullID(m.LastOrderID), snap(m.PriceSnapshot))
 	return err
 }

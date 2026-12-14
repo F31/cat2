@@ -266,6 +266,11 @@ func (m *Module) handleNotify(w http.ResponseWriter, req *http.Request) {
 	}
 	res, err := m.svc.HandleNotify(req.Context(), headers, body)
 	m.auditNotify(req, res, err)
+	// 乱序/重复回调：已落账并自动退款，返回成功让微信停止重试（审计仍记为 out_of_order）
+	if errors.Is(err, domain.ErrNotifyOutOfOrder) {
+		writeData(w, res)
+		return
+	}
 	if err != nil {
 		writeTradeErr(w, err)
 		return
@@ -513,10 +518,12 @@ func writeTradeErr(w http.ResponseWriter, err error) {
 		writeErr(w, codeOrderNotFound, "订单不存在")
 	case errors.Is(err, domain.ErrForbidden):
 		writeErr(w, codeForbidden, "无权操作该订单")
-	case errors.Is(err, domain.ErrAmountInvalid), errors.Is(err, domain.ErrBizTypeRequired), errors.Is(err, domain.ErrRefundAmount):
+	case errors.Is(err, domain.ErrAmountInvalid), errors.Is(err, domain.ErrBizTypeRequired), errors.Is(err, domain.ErrRefundAmount), errors.Is(err, domain.ErrRefundReason), errors.Is(err, domain.ErrOrderRefunded):
 		writeErr(w, codeAmountInvalid, err.Error())
 	case errors.Is(err, domain.ErrNotPayable):
 		writeErr(w, codeNotPayable, "订单当前状态不可支付")
+	case strings.Contains(err.Error(), "支付通道未开通"):
+		writeErr(w, codeNotPayable, "支付暂未开通，请联系平台")
 	case errors.Is(err, domain.ErrNotifyInvalid):
 		writeErr(w, codeNotifyInvalid, "支付回调验签失败")
 	case errors.Is(err, domain.ErrPaymentNotFound):

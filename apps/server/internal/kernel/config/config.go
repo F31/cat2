@@ -104,6 +104,11 @@ type Config struct {
 	// RealnameManualReview true=实名认证走「证件材料 + 运营审核」；false=开发态二要素直通
 	RealnameManualReview bool
 
+	// PayDev 显式允许开发态模拟支付（CATCUBE_PAY_DEV=1）；未配置商户号且未显式开启时支付关闭。
+	PayDev bool
+	// AllowTestMode 显式允许会员测试模式（免支付开通，CATCUBE_ALLOW_TEST_MODE=1）。
+	AllowTestMode bool
+
 	// 腾讯云身份证 OCR 预检（未配置则跳过 OCR，仍走人工审核）
 	TencentOCRSecretID  string
 	TencentOCRSecretKey string
@@ -155,6 +160,8 @@ func FromEnv() Config {
 		JWTPrivateKey:           getenvOrFile("CATCUBE_JWT_KEY", "CATCUBE_JWT_KEY_FILE"),
 		DevSMSCode:              getenv("CATCUBE_SMS_DEV_CODE", ""),
 		RealnameManualReview:    getenvBool("CATCUBE_REALNAME_MANUAL_REVIEW", true),
+		PayDev:                  getenvBool("CATCUBE_PAY_DEV", false),
+		AllowTestMode:           getenvBool("CATCUBE_ALLOW_TEST_MODE", false),
 		TencentOCRSecretID:      getenv("CATCUBE_OCR_SECRET_ID", ""),
 		TencentOCRSecretKey:     getenv("CATCUBE_OCR_SECRET_KEY", ""),
 		TencentOCRRegion:        getenv("CATCUBE_OCR_REGION", "ap-beijing"),

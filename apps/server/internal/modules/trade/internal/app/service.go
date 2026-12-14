@@ -38,7 +38,9 @@ type Repo interface {
 	LatestPaidPayment(ctx context.Context, orderID int64) (infra.Payment, error)
 	InsertRefund(ctx context.Context, tx db.Tx, r infra.Refund) error
 	GetRefundByIdem(ctx context.Context, idem string) (infra.Refund, error)
-	MarkRefundStatus(ctx context.Context, tx db.Tx, id int64, status int16) error
+	MarkRefundStatus(ctx context.Context, tx db.Tx, id int64, status int16) (bool, error)
+	RefundUsedFen(ctx context.Context, paymentID, excludeID int64) (int64, error)
+	ReopenRefund(ctx context.Context, tx db.Tx, id int64) error
 	ListProcessingRefunds(ctx context.Context, olderThan time.Duration, limit int) ([]infra.Refund, error)
 	InsertFulfillment(ctx context.Context, tx db.Tx, orderID int64, bizType string) error
 	PendingFulfillments(ctx context.Context, limit int) ([]infra.Fulfillment, error)
@@ -210,7 +212,25 @@ func (s *Service) HandleNotify(ctx context.Context, headers map[string]string, b
 		return contract.NotifyResult{}, domain.ErrNotifyAmount
 	}
 	if o.Status != contract.StatusPending {
-		// 订单已关闭/已支付（乱序回调）：仅补齐支付单状态，不再发 OrderPaid
+		// 订单已关闭/已支付（乱序或重复支付）：钱已到账，先落库支付成功，再原路退回这笔支付。
+		if p.Status != contract.StatusPaid {
+			_ = s.pool.InTx(ctx, func(tx db.Tx) error {
+				_, err := s.repo.MarkPaymentPaid(ctx, tx, p.ID, body)
+				return err
+			})
+			if np, e := s.repo.GetPaymentByOutTradeNo(ctx, outNo); e == nil {
+				p = np
+			}
+		}
+		if p.Status == contract.StatusPaid {
+			reason := fmt.Sprintf("notify:duplicate:%d", p.ID)
+			if o.Status == contract.StatusClosed {
+				reason = fmt.Sprintf("notify:closed:%d", p.ID)
+			}
+			if _, rerr := s.refundPayment(ctx, p, p.AmountFen, reason, 0); rerr != nil {
+				slog.Error("trade 乱序/重复支付自动退款失败", "order", o.ID, "payment", p.ID, "err", rerr)
+			}
+		}
 		return contract.NotifyResult{OrderID: o.ID, AlreadyPaid: o.Status == contract.StatusPaid}, domain.ErrNotifyOutOfOrder
 	}
 	var overRefund bool
@@ -273,11 +293,19 @@ func (s *Service) HandleNotify(ctx context.Context, headers map[string]string, b
 
 // Refund 后台发起退款（幂等键=payment_id+reason，原路退回）。
 func (s *Service) Refund(ctx context.Context, operatorID, orderID, amountFen int64, reason string) (contract.Refund, error) {
-	if strings.TrimSpace(reason) == "" {
-		return contract.Refund{}, domain.ErrRefundAmount
+	reason = strings.TrimSpace(reason)
+	if reason == "" || len([]rune(reason)) > 128 {
+		return contract.Refund{}, domain.ErrRefundReason
 	}
-	if _, err := s.repo.GetOrder(ctx, orderID); err != nil {
+	o, err := s.repo.GetOrder(ctx, orderID)
+	if err != nil {
 		return contract.Refund{}, mapNotFound(err)
+	}
+	if o.Status == contract.StatusRefunded {
+		return contract.Refund{}, domain.ErrOrderRefunded
+	}
+	if o.Status != contract.StatusPaid {
+		return contract.Refund{}, domain.ErrNotPayable
 	}
 	pay, err := s.repo.LatestPaidPayment(ctx, orderID)
 	if err != nil {
@@ -286,22 +314,53 @@ func (s *Service) Refund(ctx context.Context, operatorID, orderID, amountFen int
 	if amountFen == 0 {
 		amountFen = pay.AmountFen
 	}
-	if err := domain.ValidateRefund(amountFen, pay.AmountFen); err != nil {
-		return contract.Refund{}, err
+	return s.refundPayment(ctx, pay, amountFen, reason, operatorID)
+}
+
+// refundPayment 针对指定支付单发起退款：校验累计已退金额（处理中+成功），幂等键=支付单+原因。
+// 同时用于后台退款、乱序/重复支付自动退款。
+func (s *Service) refundPayment(ctx context.Context, pay infra.Payment, amountFen int64, reason string, operatorID int64) (contract.Refund, error) {
+	if amountFen <= 0 || amountFen > pay.AmountFen {
+		return contract.Refund{}, domain.ErrRefundAmount
 	}
 	idem := fmt.Sprintf("%d:%s", pay.ID, reason)
-	if existing, err := s.repo.GetRefundByIdem(ctx, idem); err == nil {
+	existing, exErr := s.repo.GetRefundByIdem(ctx, idem)
+	if exErr == nil && existing.AmountFen != amountFen {
+		return contract.Refund{}, domain.ErrRefundAmount
+	}
+	retryExisting := exErr == nil && existing.Status == 2
+	if exErr == nil && !retryExisting {
 		return toRefund(existing), nil
 	}
-	r := infra.Refund{ID: int64(ids.New()), PaymentID: pay.ID, Reason: reason, AmountFen: amountFen,
-		Status: 0, RefundNo: fmt.Sprintf("RF%d", ids.New()), OperatorID: operatorID, IdemKey: idem}
-	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
-		return s.repo.InsertRefund(ctx, tx, r)
-	}); err != nil {
-		if existing, e := s.repo.GetRefundByIdem(ctx, idem); e == nil {
-			return toRefund(existing), nil
-		}
+	// 累计已退（处理中+成功）不得超过支付金额，排除本次重试的退款单
+	used, err := s.repo.RefundUsedFen(ctx, pay.ID, existing.ID)
+	if err != nil {
 		return contract.Refund{}, err
+	}
+	if used+amountFen > pay.AmountFen {
+		return contract.Refund{}, domain.ErrRefundAmount
+	}
+	var r infra.Refund
+	if retryExisting {
+		// 上次失败：沿用同一退款单号重试（供应商按退款单号幂等）
+		if err := s.pool.InTx(ctx, func(tx db.Tx) error {
+			return s.repo.ReopenRefund(ctx, tx, existing.ID)
+		}); err != nil {
+			return contract.Refund{}, err
+		}
+		r = existing
+		r.Status = 0
+	} else {
+		r = infra.Refund{ID: int64(ids.New()), PaymentID: pay.ID, Reason: reason, AmountFen: amountFen,
+			Status: 0, RefundNo: fmt.Sprintf("RF%d", ids.New()), OperatorID: operatorID, IdemKey: idem}
+		if err := s.pool.InTx(ctx, func(tx db.Tx) error {
+			return s.repo.InsertRefund(ctx, tx, r)
+		}); err != nil {
+			if exist, e := s.repo.GetRefundByIdem(ctx, idem); e == nil && exist.AmountFen == amountFen {
+				return toRefund(exist), nil
+			}
+			return contract.Refund{}, err
+		}
 	}
 	status := int16(1)
 	if s.pay != nil {
@@ -326,7 +385,7 @@ func (s *Service) Refund(ctx context.Context, operatorID, orderID, amountFen int
 	}
 	// 退款成功：同步通知业务方收回权益（如会员），不依赖异步事件，避免权益残留
 	if status == 1 {
-		if o, err := s.repo.GetOrder(ctx, orderID); err == nil {
+		if o, err := s.repo.GetOrder(ctx, pay.OrderID); err == nil {
 			s.mu.RLock()
 			hook := s.refundHooks[o.BizType]
 			s.mu.RUnlock()
@@ -343,10 +402,17 @@ func (s *Service) Refund(ctx context.Context, operatorID, orderID, amountFen int
 
 // applyRefundResult 回写退款最终状态；成功时标记订单已退款并发布 RefundSucceeded。
 func (s *Service) applyRefundResult(ctx context.Context, r infra.Refund, status int16) error {
+	var claimed bool
 	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
-		return s.repo.MarkRefundStatus(ctx, tx, r.ID, status)
+		ok, err := s.repo.MarkRefundStatus(ctx, tx, r.ID, status)
+		claimed = ok
+		return err
 	}); err != nil {
 		return err
+	}
+	if !claimed {
+		// 已被其他链路终结（并发兜底查询/重试），不重复回写订单与事件
+		return nil
 	}
 	if status != 1 {
 		return nil
