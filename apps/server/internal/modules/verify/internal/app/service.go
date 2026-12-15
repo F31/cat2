@@ -466,25 +466,6 @@ func (s *Service) BadgesOfMany(ctx context.Context, refs []entityref.Ref) (map[s
 	return s.repo.BadgesOfMany(ctx, refs)
 }
 
-// certLabel 认证类型 → 名片/广场展示标签。
-func certLabel(t int16) string {
-	switch t {
-	case contract.CertRealname:
-		return "实名认证"
-	case contract.CertPersonal:
-		return "个人认证"
-	case contract.CertPersonEnterprise:
-		return "个人组织认证"
-	case contract.CertEnterprise:
-		return "企业认证"
-	case contract.CertInstitution:
-		return "机构认证"
-	case contract.CertOrgRelation:
-		return "组织关系认证"
-	}
-	return ""
-}
-
 // CertLabelsOf 某账号已通过的认证展示标签（按类型升序）。
 func (s *Service) CertLabelsOf(ctx context.Context, userID int64) ([]string, error) {
 	m, err := s.repo.LatestCertTypes(ctx, []int64{userID})
@@ -521,51 +502,53 @@ func (s *Service) CertLabelsOfMany(ctx context.Context, userIDs []int64) (map[in
 	return out, nil
 }
 
-// certDetail 认证的展示明细（个人认证：身份/行业；个人组织认证：组织+职务等）。
+// certDetail 按认证展示定义拼接明细（字段来自 cert.extra；组织名称来自实体解析）。
+// 展示哪些字段完全由 certDisplay 决定，不在页面/接口里针对具体账号写死。
 func (s *Service) certDetail(ctx context.Context, c infra.Cert) string {
-	parts := make([]string, 0, 3)
-	orgName := func(id int64) string {
-		if id == 0 || s.entities == nil {
+	def, ok := certDisplay[c.CertType]
+	if !ok {
+		return ""
+	}
+	orgName := func(src certOrgSource) string {
+		if s.entities == nil || src == certOrgNone {
 			return ""
 		}
-		info, err := s.entities.Resolve(ctx, entityref.Ref{Type: "org", ID: id})
+		var orgID int64
+		switch src {
+		case certOrgTarget:
+			orgID = c.TargetOrgID
+		case certOrgSelf:
+			orgID = c.UserID
+		case certOrgAnchor:
+			if v := strings.TrimSpace(c.Extra["anchor_org_id"]); v != "" {
+				orgID, _ = strconv.ParseInt(v, 10, 64)
+			}
+		}
+		if orgID == 0 {
+			return ""
+		}
+		info, err := s.entities.Resolve(ctx, entityref.Ref{Type: "org", ID: orgID})
 		if err != nil {
 			return ""
 		}
 		return strings.TrimSpace(info.Title)
 	}
-	switch c.CertType {
-	case contract.CertPersonal:
-		if v := strings.TrimSpace(c.Extra["identity_label"]); v != "" {
-			parts = append(parts, "身份："+v)
+	parts := make([]string, 0, len(def.fields))
+	for _, f := range def.fields {
+		v := ""
+		if f.key != "" {
+			v = strings.TrimSpace(c.Extra[f.key])
 		}
-		if v := strings.TrimSpace(c.Extra["industry"]); v != "" {
-			parts = append(parts, "行业："+v)
-		}
-	case contract.CertPersonEnterprise:
-		if v := orgName(c.TargetOrgID); v != "" {
-			parts = append(parts, v)
-		}
-		if v := strings.TrimSpace(c.Extra["position"]); v != "" {
-			parts = append(parts, "职务："+v)
-		}
-	case contract.CertEnterprise, contract.CertInstitution:
-		v := strings.TrimSpace(c.Extra["org_name"])
-		if v == "" {
-			v = strings.TrimSpace(c.Extra["company_name"])
+		if v == "" && f.org != certOrgNone {
+			v = orgName(f.org)
 		}
 		if v == "" {
-			v = orgName(c.TargetOrgID)
+			continue
 		}
-		if v != "" {
+		if f.label == "" {
 			parts = append(parts, v)
-		}
-	case contract.CertOrgRelation:
-		if v := strings.TrimSpace(c.Extra["relation_label"]); v != "" {
-			parts = append(parts, v)
-		}
-		if v := orgName(c.TargetOrgID); v != "" {
-			parts = append(parts, v)
+		} else {
+			parts = append(parts, f.label+"："+v)
 		}
 	}
 	return strings.Join(parts, " · ")

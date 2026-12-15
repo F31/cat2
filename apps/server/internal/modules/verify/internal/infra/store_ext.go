@@ -490,7 +490,7 @@ func (s *Store) LatestCertTypes(ctx context.Context, userIDs []int64) (map[int64
 	rows, err := s.pool.Query(ctx, `
 		SELECT DISTINCT ON (user_id, cert_type) user_id, cert_type, status
 		  FROM vfy_certification
-		 WHERE user_id = ANY($1)
+		 WHERE user_id = ANY($1) AND status=1
 		 ORDER BY user_id, cert_type, submitted_at DESC, id DESC`, userIDs)
 	if err != nil {
 		return nil, err
@@ -518,7 +518,7 @@ func (s *Store) LatestApprovedCerts(ctx context.Context, userIDs []int64) (map[i
 	rows, err := s.pool.Query(ctx, `
 		SELECT DISTINCT ON (user_id, cert_type) `+certCols+`
 		  FROM vfy_certification
-		 WHERE user_id = ANY($1)
+		 WHERE user_id = ANY($1) AND status=1
 		 ORDER BY user_id, cert_type, submitted_at DESC, id DESC`, userIDs)
 	if err != nil {
 		return nil, err

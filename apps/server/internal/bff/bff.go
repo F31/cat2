@@ -392,12 +392,8 @@ func (a *Aggregator) handleHomeFeed(w http.ResponseWriter, req *http.Request) {
 	if latest == nil {
 		latest = []discoverycontract.Card{}
 	}
-	a.enrichCardOwners(req.Context(), rec)
-	a.enrichCardOwners(req.Context(), latest)
-	a.enrichCardCertLabels(req.Context(), rec)
-	a.enrichCardCertLabels(req.Context(), latest)
-	a.enrichCardCertMarks(req.Context(), rec)
-	a.enrichCardCertMarks(req.Context(), latest)
+	a.enrichCards(req.Context(), rec)
+	a.enrichCards(req.Context(), latest)
 	rec = withoutSelf(rec, uid)
 	latest = withoutSelf(latest, uid)
 	var progress profilecontract.Completion
@@ -473,8 +469,8 @@ func (a *Aggregator) handleSearch(w http.ResponseWriter, req *http.Request) {
 		writeErrCode(w, http.StatusInternalServerError, 9, "服务错误")
 		return
 	}
-	// 搜索直接读投影，缺发布者资料；在 BFF 统一补名片名/头像。
-	a.enrichCardOwners(req.Context(), items)
+	// 搜索直接读投影，缺发布者资料与认证信息；在 BFF 统一补全。
+	a.enrichCards(req.Context(), items)
 	if items == nil {
 		items = []discoverycontract.Card{}
 	}
@@ -543,6 +539,14 @@ func (a *Aggregator) enrichCardCertMarks(ctx context.Context, cards []discoveryc
 	}
 }
 
+// enrichCards 统一补全卡片展示信息：发布者/头像 + 认证标签 + 认证内容。
+// 所有返回 discoverycontract.Card 列表的接口都走这里，避免某个入口漏掉认证信息。
+func (a *Aggregator) enrichCards(ctx context.Context, cards []discoverycontract.Card) {
+	a.enrichCardOwners(ctx, cards)
+	a.enrichCardCertLabels(ctx, cards)
+	a.enrichCardCertMarks(ctx, cards)
+}
+
 // enrichCardCertLabels 给用户/企业卡片补认证标签（批量，避免 N+1）。
 func (a *Aggregator) enrichCardCertLabels(ctx context.Context, cards []discoverycontract.Card) {
 	ids := make([]int64, 0, len(cards))
@@ -594,8 +598,7 @@ func (a *Aggregator) handleFeed(w http.ResponseWriter, req *http.Request) {
 		writeErr(w, 9, "服务错误")
 		return
 	}
-	a.enrichCardCertLabels(req.Context(), cards)
-	a.enrichCardCertMarks(req.Context(), cards)
+	a.enrichCards(req.Context(), cards)
 	// 认证标识以 verify 为准：投影里的 verified 可能因「先认证、后建画像」或事件时序缺失，
 	// 这里按 ref 批量补齐，避免列表页逐条查询（N+1）。
 	refs := make([]entityref.Ref, 0, len(cards))
@@ -690,6 +693,8 @@ type ObjectDetailData struct {
 	Status      int16                        `json:"status"`
 	PublishedAt *time.Time                   `json:"published_at,omitempty"`
 	Badges      []verifycontract.Badge       `json:"badges,omitempty"`
+	CertLabels  []string                     `json:"cert_labels,omitempty"`
+	CertMarks   []string                     `json:"cert_marks,omitempty"`
 	Member      *membershipcontract.Member   `json:"member,omitempty"`
 	Following   bool                         `json:"following"`
 	Actions     []string                     `json:"actions"`
@@ -730,6 +735,7 @@ func (a *Aggregator) handleObjects(w http.ResponseWriter, r *http.Request) {
 		writeErrCode(w, http.StatusInternalServerError, 1, "对象列表加载失败")
 		return
 	}
+	a.enrichCards(r.Context(), cards)
 	writeData(w, map[string]any{"items": cards, "limit": limit, "offset": offset})
 }
 
@@ -790,6 +796,12 @@ func (a *Aggregator) handleObjectDetail(w http.ResponseWriter, req *http.Request
 		out.Permissions["can_edit"] = uid == id
 		if badges, err := a.deps.Verify.BadgesOf(req.Context(), entityref.Ref{Type: legacyType, ID: id}); err == nil {
 			out.Badges = badges
+		}
+		if labels, err := a.deps.Verify.CertLabelsOf(req.Context(), id); err == nil {
+			out.CertLabels = labels
+		}
+		if marks, err := a.deps.Verify.CertMarksOf(req.Context(), id); err == nil {
+			out.CertMarks = certMarkStrings(marks)
 		}
 		if m, active, err := a.deps.Membership.Me(req.Context(), id); err == nil && active {
 			out.Member = &m
