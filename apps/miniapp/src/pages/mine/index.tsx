@@ -50,7 +50,7 @@ export default function Mine() {
   const phoneDisplay = contactPhone ? maskPhone(contactPhone) : phoneMasked
   const regionName = useRegionName(card?.region_code)
   const avatarURL = useMediaURL(card?.avatar_file_id || '')
-  const primaryOrg = personalOrgs.find((o) => o.status === 1 || o.status === 3) ?? personalOrgs[0]
+  const primaryOrg = personalOrgs[0]
   const shareCover = useShareCover('mineShareCover', {
     avatarURL,
     name: displayName || '猫平方名片',

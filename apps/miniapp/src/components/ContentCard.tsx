@@ -77,7 +77,7 @@ export default function ContentCard({ card, showScore: forceScore, onClick }: Co
   const kind = type.startsWith('content.') ? type.slice('content.'.length) : type
   const ownerOrgs = Array.isArray(card.owner_orgs) ? card.owner_orgs : []
   const primaryOwnerOrg = ownerOrgs[0]
-  const primaryOwnerColor = primaryOwnerOrg?.verified ? '#2563EB' : '#9CA3AF'
+  const primaryOwnerColor = primaryOwnerOrg?.verified ? '#1D4ED8' : '#9CA3AF'
   const isPerson = type === 'user' || type === 'org'
   const isEvent = type === 'content.event' || type === 'content.meeting'
   const isCommerce = kind === 'project' || kind === 'product'

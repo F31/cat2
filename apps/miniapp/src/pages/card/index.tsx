@@ -328,7 +328,7 @@ export default function CardShow() {
                 </Text>
               </View>
             ) : personalOrgs.length > 0 ? (
-              <PersonalOrgList entries={personalOrgs} title="组织与职务" showStatus />
+              <PersonalOrgList entries={personalOrgs} title="组织与职务" showStatus publicView />
             ) : null}
 
             {card.intro ? (

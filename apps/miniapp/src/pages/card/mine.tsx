@@ -51,7 +51,7 @@ export default function MyPersonCard() {
   const [saving, setSaving] = useState(false)
 
   // 分享封面：姓名 + 认证标识 + 身份信息 + 手机号（不再单独写"个人/企业"，由认证标识表达）
-  const primaryOrg = personalOrgs.find((o) => o.status === 1 || o.status === 3) ?? personalOrgs[0]
+  const primaryOrg = personalOrgs[0]
   const shareIdentity = [primaryOrg?.org_name, primaryOrg?.position].filter(Boolean).join(' · ')
   const shareCover = useShareCover('cardShareCover', {
     avatarURL,

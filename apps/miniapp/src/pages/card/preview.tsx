@@ -65,7 +65,7 @@ export default function MyCardPreview() {
       ])
       setPhone(mc.phone || '')
       setCerts(cs.items ?? [])
-      setPersonalOrgs((orgsRes.items ?? []).filter((o) => o.status === 1 || o.status === 3))
+      setPersonalOrgs(orgsRes.items ?? [])
       const link = await api.myShareLink().catch(() => null)
       if (link?.share_path) setSharePath(link.share_path)
       setError(false)
@@ -95,7 +95,6 @@ export default function MyCardPreview() {
   const badgeText = (t: number) =>
     t === 1 ? '已实名' : t === 2 ? '个人认证' : t === 3 ? '个人组织认证' : t === 4 ? '企业认证' : t === 5 ? '机构认证' : t === 6 ? '组织关系' : '认证'
   const isOrg = card?.identity_type === 2
-  const visibleOrgs = personalOrgs.filter((o) => o.status === 1 || o.status === 3)
 
   return (
     <View className={`page ${fontClass()}`}>
@@ -134,8 +133,8 @@ export default function MyCardPreview() {
                   主体类型：{ORG_KIND[card.org_type_code ?? ''] ?? '企业/机构'}
                 </Text>
               </View>
-            ) : visibleOrgs.length > 0 ? (
-              <PersonalOrgList entries={visibleOrgs} title="组织与职务" showStatus />
+            ) : personalOrgs.length > 0 ? (
+              <PersonalOrgList entries={personalOrgs} title="组织与职务" showStatus publicView />
             ) : null}
 
             {card.industry_codes && card.industry_codes.length > 0 ? (

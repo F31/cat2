@@ -25,7 +25,7 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
   const level = Number(card.member_level) || 0
   const ownerOrgs = Array.isArray(card.owner_orgs) ? card.owner_orgs : []
   const primaryOrg = ownerOrgs[0]
-  const primaryColor = primaryOrg?.verified ? '#2563EB' : '#9CA3AF'
+  const primaryColor = primaryOrg?.verified ? '#1D4ED8' : '#9CA3AF'
   const visibleMarks = (card.cert_marks ?? []).filter((m) => !m.startsWith('个人组织认证'))
 
   return (
@@ -41,7 +41,13 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
               <>
                 <Text className="person-card__company" style={{ color: primaryColor }}>{primaryOrg.org_name}</Text>
                 {primaryOrg.position ? <Text className="person-card__job" style={{ color: primaryColor }}>{primaryOrg.position}</Text> : null}
-                <Text style={{ fontSize: '11px', color: primaryColor, whiteSpace: 'nowrap' }}>
+                <Text
+                  style={{
+                    fontSize: '11px', color: primaryColor, whiteSpace: 'nowrap', marginLeft: '4px',
+                    padding: '1px 6px', borderRadius: '999px',
+                    background: primaryOrg.verified ? '#DBEAFE' : '#F3F4F6',
+                  }}
+                >
                   {primaryOrg.verified ? '已认证' : '未认证'}
                 </Text>
               </>
@@ -53,11 +59,18 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
             )}
           </View>
           {ownerOrgs.slice(1).map((o) => {
-            const color = o.verified ? '#2563EB' : '#9CA3AF'
+            const color = o.verified ? '#1D4ED8' : '#9CA3AF'
             return (
               <View className="person-card__meta-row" key={`extra-org-${o.id ?? o.org_name}`}>
                 <Text style={{ fontSize: '12px', color }}>{o.org_name}{o.position ? ` · ${o.position}` : ''}</Text>
-                <Text style={{ fontSize: '11px', color }}>{o.verified ? '已认证' : '未认证'}</Text>
+                <Text
+                  style={{
+                    fontSize: '11px', color, padding: '1px 6px', borderRadius: '999px',
+                    background: o.verified ? '#DBEAFE' : '#F3F4F6',
+                  }}
+                >
+                  {o.verified ? '已认证' : '未认证'}
+                </Text>
               </View>
             )
           })}

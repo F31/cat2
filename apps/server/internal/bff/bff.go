@@ -318,13 +318,11 @@ func (a *Aggregator) enrichCardOwners(ctx context.Context, cards []discoverycont
 	}
 }
 
-// publicOwnerOrgs 公开广场展示的个人组织信息：已认证（status=1）与未认证（status=3）。
+// publicOwnerOrgs 公开广场展示的个人组织信息：所有条目都展示，
+// 已认证（status=1）标识为主色，其余（未认证/审核中/未通过）统一置灰。
 func publicOwnerOrgs(entries []verifycontract.PersonalOrgEntry) []discoverycontract.OwnerOrg {
 	out := make([]discoverycontract.OwnerOrg, 0, len(entries))
 	for _, e := range entries {
-		if e.Status != verifycontract.CertApproved && e.Status != verifycontract.CertUnverified {
-			continue
-		}
 		out = append(out, discoverycontract.OwnerOrg{
 			ID: e.ID, OrgName: e.OrgName, Position: e.Position, Verified: e.Status == verifycontract.CertApproved,
 		})
@@ -332,13 +330,14 @@ func publicOwnerOrgs(entries []verifycontract.PersonalOrgEntry) []discoverycontr
 	return out
 }
 
-// publicPersonalOrgs 对外名片展示的个人组织信息：已认证与未认证。
+// publicPersonalOrgs 对外名片展示的个人组织信息：所有条目都展示，修剪公开不需要的审核/材料字段。
 func publicPersonalOrgs(entries []verifycontract.PersonalOrgEntry) []verifycontract.PersonalOrgEntry {
 	out := make([]verifycontract.PersonalOrgEntry, 0, len(entries))
 	for _, e := range entries {
-		if e.Status == verifycontract.CertApproved || e.Status == verifycontract.CertUnverified {
-			out = append(out, e)
-		}
+		out = append(out, verifycontract.PersonalOrgEntry{
+			ID: e.ID, OrgID: e.OrgID, OrgName: e.OrgName, Position: e.Position,
+			Status: e.Status, SortOrder: e.SortOrder, SubmittedAt: e.SubmittedAt, ReviewedAt: e.ReviewedAt,
+		})
 	}
 	return out
 }
