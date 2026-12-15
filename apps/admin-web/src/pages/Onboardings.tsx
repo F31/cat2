@@ -26,7 +26,7 @@ function LicensePreview({ ids, label }: { ids?: string[]; label: string }) {
 export default function Onboardings() {
   const [rows, setRows] = useState<AdminOnboarding[]>([])
   const [loading, setLoading] = useState(false)
-  const [status, setStatus] = useState(0)
+  const [status, setStatus] = useState(-1) // 默认展示全部，避免已通过记录在待审列表里查不到
   const [action, setAction] = useState<{ row: AdminOnboarding; pass: boolean } | null>(null)
   const [revoke, setRevoke] = useState<{ row: AdminOnboarding } | null>(null)
   const [revokeReason, setRevokeReason] = useState('')
@@ -187,6 +187,9 @@ export default function Onboardings() {
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
           />
+          <Button type={status === -1 ? 'primary' : 'default'} onClick={() => setStatus(-1)}>
+            全部
+          </Button>
           <Button type={status === 0 ? 'primary' : 'default'} onClick={() => setStatus(0)}>
             待审
           </Button>
