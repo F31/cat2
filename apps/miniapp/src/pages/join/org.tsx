@@ -130,7 +130,7 @@ export default function JoinOrg() {
 
       {step === 1 ? (
         <>
-          <FormField label="组织名称" required value={name} onChange={setName} placeholder="组织全称" />
+          <FormField label="组织名称" required value={name} onChange={setName} placeholder="与营业执照或官方资质文件一致" />
           <TagPicker label="所属区域" dimension="region" multiple={false} required value={region ? [region] : []} onChange={(v) => setRegion(v[0] ?? '')} />
           <TagPicker label="所属行业" dimension="industry" required value={industry} onChange={setIndustry} />
           <View className="form-field">

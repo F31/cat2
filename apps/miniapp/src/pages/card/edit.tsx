@@ -79,6 +79,11 @@ export default function CardEdit() {
       try {
         await ensureLogin()
         const c: Card = await api.getMyCard()
+        // 组织身份统一走组织名片编辑页（字段与个人不同，不能混用个人表单）
+        if (c.subject_type_code === 'organ' || c.identity_type === 2) {
+          await Taro.redirectTo({ url: '/pages/card/org' })
+          return
+        }
         setPendingName(c.pending_name ?? '')
         setCardName(c.name ?? '')
         // 本人可查看并编辑自己的手机号（接口仅本人可取；不回显给他人）

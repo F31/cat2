@@ -17,7 +17,7 @@ interface Visibility {
 }
 
 const DEFAULT_VISIBILITY: Visibility = { realname: true, tags: true, follow: true }
-const ORG_TYPES = ['企业', '商协会', '校友会', '高校科研', '服务机构']
+const ORG_TYPES = ['企业', '商协会', '校友会', '高校', '科研机构', '服务机构', '其他']
 
 // 我的名片·组织：组织入驻保存后展示/编辑。
 export default function MyOrgCard() {
@@ -152,7 +152,7 @@ export default function MyOrgCard() {
       </View>
 
       <StateView loading={loading} error={error} onRetry={() => void load()}>
-        <Uploader label="企业 Logo（上传后展示在广场卡片与名片详情）" square max={1} value={avatar ? [avatar] : []} onChange={(v) => setAvatar(v[0] ?? '')} />
+        <Uploader label="组织 Logo（上传后展示在广场卡片与名片详情）" square max={1} value={avatar ? [avatar] : []} onChange={(v) => setAvatar(v[0] ?? '')} />
       <Button
         className="btn-secondary"
         openType="chooseAvatar"
@@ -162,7 +162,7 @@ export default function MyOrgCard() {
       >
         使用微信头像作为 Logo
       </Button>
-        <FormField label="组织名称" required value={name} onChange={setName} placeholder="组织全称" />
+        <FormField label="组织名称" required value={name} onChange={setName} placeholder="与营业执照或官方资质文件一致" />
         <FormField label="手机号" value={phone} onChange={setPhone} placeholder="联系方式，仅会员可查看" />
         <TagPicker label="所在区域" dimension="region" multiple={false} value={region ? [region] : []} onChange={(v) => setRegion(v[0] ?? '')} />
         <TagPicker label="所属行业" dimension="industry" value={industry} onChange={setIndustry} />

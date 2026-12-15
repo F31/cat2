@@ -74,7 +74,7 @@ export default function MyPersonCard() {
       await ensureLogin()
       const c = await api.getMyCard()
       if (c.subject_type_code === 'organ' || c.identity_type === 2) {
-        await Taro.redirectTo({ url: '/pages/card/edit' })
+        await Taro.redirectTo({ url: '/pages/card/org' })
         return
       }
       const contact = await api.myContact().then((r) => r.phone || '').catch(() => '')

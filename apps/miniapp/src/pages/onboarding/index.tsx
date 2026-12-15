@@ -14,7 +14,7 @@ import StateView from '../../components/StateView'
 const ORG_TYPES = ['企业', '商协会', '校友会', '高校', '科研机构', '服务机构', '其他']
 
 // 身份核验（入驻）：先明显的个人/组织二选一，再按身份填写不同资料。
-// 个人只核姓名与头像；组织核全称 + 营业执照（已通过企业/机构认证的组织免传）。
+// 个人只核姓名与头像；组织核全称 + 营业执照或官方资质文件（已通过企业/机构认证的组织免传）。
 export default function OnboardingPage() {
   const router = useRouter()
   const typeParam = Number(router.params.type || 0)
@@ -130,7 +130,7 @@ export default function OnboardingPage() {
         return
       }
       if (!orgCertified && licenses.length === 0) {
-        Taro.showToast({ title: '请上传营业执照或相关资质', icon: 'none' })
+        Taro.showToast({ title: '请上传营业执照或官方资质文件', icon: 'none' })
         return
       }
     }
@@ -305,7 +305,7 @@ export default function OnboardingPage() {
                 <Text className="verify-card__status">去核验</Text>
               </View>
               <Text className="verify-card__desc">
-                填写全称 + 营业执照（已通过企业/机构认证的免传），用于组织名片与组织认证。
+                填写全称 + 营业执照或官方资质文件（已通过企业/机构认证的免传），用于组织名片与组织认证。
               </Text>
             </View>
             <Text className="verify-card__arrow">›</Text>
@@ -331,7 +331,7 @@ export default function OnboardingPage() {
 
         {identityType === 2 ? (
           <>
-            <FormField label="组织名称" required value={orgName} onChange={setOrgName} placeholder="与营业执照一致" />
+            <FormField label="组织名称" required value={orgName} onChange={setOrgName} placeholder="与营业执照或官方资质文件一致" />
             <FormField label="联系人姓名" required value={name} onChange={setName} placeholder="负责对接的人" />
             <TagPicker label="所属区域 *" dimension="region" multiple={false} value={region ? [region] : []} onChange={(v) => setRegion(v[0] ?? '')} />
             <TagPicker label="所属行业 *" dimension="industry" value={industry} onChange={setIndustry} />
@@ -359,7 +359,7 @@ export default function OnboardingPage() {
               <Text className="form-field__hint">已通过企业/机构认证：免传营业执照，提交后直接通过。</Text>
             ) : (
               <Uploader
-                label="资质证明（营业执照等，必传）"
+                label="资质证明（营业执照或官方资质文件，必传）"
                 required
                 max={3}
                 value={licenses}
