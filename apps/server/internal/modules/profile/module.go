@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"catcube/internal/kernel/apperr"
 	"catcube/internal/kernel/audit"
@@ -144,6 +145,10 @@ func (m *Module) Register(r *module.Registry) error {
 		m.deps.EntityRegistry.Register("user", m)
 		m.deps.EntityRegistry.Register("org", m)
 	}
+	r.Jobs = append(r.Jobs, module.JobDef{Name: "profile.sync_onboarding_cards", Interval: 10 * time.Minute, Run: func(ctx context.Context) error {
+		_, err := m.svc.SyncOnboardingCards(ctx)
+		return err
+	}})
 	return nil
 }
 
@@ -189,6 +194,11 @@ func (m *Module) IsOnboarded(ctx context.Context, userID int64) (bool, error) {
 // CardsOfMany 批量取对外名片（BFF 列表补全作者信息）。
 func (m *Module) CardsOfMany(ctx context.Context, userIDs []int64) (map[int64]contract.Card, error) {
 	return m.svc.PublicCardsOf(ctx, userIDs)
+}
+
+// SyncOnboardingCards 修复入驻通过但名片身份未同步的账号（启动补偿）。
+func (m *Module) SyncOnboardingCards(ctx context.Context) (int, error) {
+	return m.svc.SyncOnboardingCards(ctx)
 }
 
 func (m *Module) CompletionOf(ctx context.Context, userID int64) (contract.Completion, error) {

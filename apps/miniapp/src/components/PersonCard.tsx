@@ -36,6 +36,16 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
             <Text className="person-card__company">{company || (isOrg ? card.owner_sub : '')}</Text>
             {jobTitle ? <Text className="person-card__job">{jobTitle}</Text> : null}
           </View>
+          {Array.isArray(card.cert_labels) && card.cert_labels.length > 0 ? (
+            <View className="person-card__meta-row">
+              {/* 已通过认证：个人认证 / 个人组织认证 / 企业认证等 */}
+              {card.cert_labels.slice(0, 4).map((l) => (
+                <Text key={`cert-${l}`} className="person-card__member person-card__cert">
+                  {l}
+                </Text>
+              ))}
+            </View>
+          ) : null}
           {card.owner_association || level > 0 ? (
             <View className="person-card__meta-row">
               {card.owner_association ? <Text className="person-card__assoc">{card.owner_association}</Text> : null}

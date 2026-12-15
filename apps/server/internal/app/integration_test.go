@@ -425,8 +425,8 @@ func TestIntegrationProfileFlow(t *testing.T) {
 	if err := json.Unmarshal(env.Data, &pub); err != nil {
 		t.Fatal(err)
 	}
-	if pub.Intro != "" || pub.CoreStrength != "" || !pub.HasContact {
-		t.Fatalf("游客名片应只保留摘要与联系方式占位: %+v", pub)
+	if pub.Intro != "" || pub.CoreStrength != "" || pub.HasContact {
+		t.Fatalf("无分享令牌的游客只能看名片预览（姓名+简介），不下发完整资料/联系方式: %+v", pub)
 	}
 
 	// 事件已入 Outbox（同事务）
@@ -6002,6 +6002,16 @@ func TestIntegrationVerifyCertTypesAndOrgAdmin(t *testing.T) {
 	_, admTok := loginAdmin(t, h)
 	ctx := context.Background()
 	_ = member
+	// V2.6：先入驻后实名
+	seedOnboarding := func(uid int64, name string) {
+		if _, err := h.app.Pool.Exec(ctx, `
+			INSERT INTO prf_onboarding (id, user_id, identity_type, name, status, created_at)
+			VALUES ($1,$2,1,$3,1,now())`, int64(ids.New()), uid, name); err != nil {
+			t.Fatalf("seed onboarding: %v", err)
+		}
+	}
+	seedOnboarding(member, "组织成员")
+	seedOnboarding(applicant, "申请人")
 
 	// 0) 加入组织要求成员已实名
 	if _, env := h.do(http.MethodPost, "/api/mp/v1/certs", memberTok, map[string]any{

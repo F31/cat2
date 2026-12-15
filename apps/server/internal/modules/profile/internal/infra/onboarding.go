@@ -118,6 +118,45 @@ func (s *Store) LatestOnboarding(ctx context.Context, userID int64) (Onboarding,
 	return o, err
 }
 
+// OnboardingByID 按 ID 取入驻记录。
+func (s *Store) OnboardingByID(ctx context.Context, id int64) (Onboarding, error) {
+	o, err := scanOnboarding(s.pool.QueryRow(ctx, `
+		SELECT `+onboardingCols+` FROM prf_onboarding WHERE id=$1`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return o, ErrNotFound
+	}
+	return o, err
+}
+
+// ListOnboardingCardMismatches 已通过入驻但名片身份类型不一致的记录（补偿同步用）。
+func (s *Store) ListOnboardingCardMismatches(ctx context.Context, limit int) ([]Onboarding, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+onboardingCols+` FROM prf_onboarding o
+		 WHERE o.id IN (
+			SELECT DISTINCT ON (user_id) id FROM prf_onboarding
+			 ORDER BY user_id, created_at DESC, id DESC
+		 )
+		 AND o.status=1
+		 AND EXISTS (SELECT 1 FROM prf_card c WHERE c.user_id=o.user_id AND c.identity_type <> o.identity_type)
+		 ORDER BY o.created_at DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Onboarding
+	for rows.Next() {
+		o, err := scanOnboarding(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
 // IsOnboarded 是否已通过入驻审核。
 func (s *Store) IsOnboarded(ctx context.Context, userID int64) (bool, error) {
 	// 以最近一次入驻记录的状态为准：撤销后即使历史记录仍是“通过”，也算未入驻

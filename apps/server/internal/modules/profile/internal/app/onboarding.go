@@ -2,10 +2,14 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
+	"catcube/internal/kernel/db"
+	"catcube/internal/kernel/eventbus"
 	prfcontract "catcube/internal/modules/profile/contract"
 	"catcube/internal/modules/profile/internal/domain"
 	"catcube/internal/modules/profile/internal/infra"
@@ -178,7 +182,107 @@ func (s *Service) DecideOnboarding(ctx context.Context, id, reviewerID int64, pa
 	if !ok {
 		return domain.ErrFieldLocked
 	}
+	if pass {
+		if o, oerr := s.repo.OnboardingByID(ctx, id); oerr == nil {
+			if aerr := s.applyOnboardingToCard(ctx, o); aerr != nil {
+				return aerr
+			}
+		}
+	}
 	return nil
+}
+
+// applyOnboardingToCard 入驻通过后把身份/资料同步到名片，并通知检索层：
+// 组织入驻 → 名片切换为企业/机构（名称=组织全称）；个人入驻 → 个人名片。
+func (s *Service) applyOnboardingToCard(ctx context.Context, o infra.Onboarding) error {
+	if o.UserID == 0 {
+		return nil
+	}
+	// 注意：不调用 identity.SetIdentityType（它会递增授权版本让用户被迫重新登录）；
+	// 名片身份为展示与检索的事实源，idn_user.identity_type 保持注册时值。
+	cur, err := s.repo.GetByUserID(ctx, o.UserID)
+	if errors.Is(err, infra.ErrNotFound) {
+		if _, e := s.EnsureCard(ctx, o.UserID); e != nil {
+			return e
+		}
+		cur, err = s.repo.GetByUserID(ctx, o.UserID)
+	}
+	if err != nil {
+		return err
+	}
+	extra := o.Extra
+	region, _ := extra["region_code"].(string)
+	orgType, _ := extra["org_type_code"].(string)
+	intro, _ := extra["intro"].(string)
+	industry := toStrings(extra["industry_codes"])
+	need := toStrings(extra["need_codes"])
+	cur.IdentityType = o.IdentityType
+	if o.IdentityType == 2 {
+		cur.SubjectTypeCode = "organ"
+		if strings.TrimSpace(o.OrgName) != "" {
+			cur.Name = strings.TrimSpace(o.OrgName)
+		}
+		if orgType != "" {
+			cur.OrgTypeCode = orgType
+		}
+	} else {
+		cur.SubjectTypeCode = "person"
+		if strings.TrimSpace(o.Name) != "" {
+			cur.Name = strings.TrimSpace(o.Name)
+		}
+	}
+	if region != "" {
+		cur.RegionCode = region
+	}
+	if len(industry) > 0 {
+		cur.IndustryCodes = industry
+	}
+	if len(need) > 0 {
+		cur.NeedCodes = need
+	}
+	if intro != "" {
+		cur.Intro = intro
+	}
+	if o.AvatarFileID > 0 {
+		cur.AvatarFileID = o.AvatarFileID
+	}
+	cur.SearchDocVersion++
+	return s.pool.InTx(ctx, func(tx db.Tx) error {
+		if err := s.repo.Save(ctx, tx, cur); err != nil {
+			return err
+		}
+		if s.bus == nil {
+			return nil
+		}
+		if err := s.bus.Publish(ctx, tx, buildEvent(cur)); err != nil {
+			return err
+		}
+		// 通知检索层：旧身份文档（user:/org:）下线
+		payload, _ := json.Marshal(map[string]any{
+			"user_id": strconv.FormatInt(o.UserID, 10), "identity_type": o.IdentityType,
+		})
+		ev := eventbus.Event{
+			ID: ids.New().String(), Topic: "identity.IdentityTypeChanged.v1",
+			OccurredAt: time.Now().UTC(), SpaceID: 1, Payload: payload,
+		}
+		return s.bus.Publish(ctx, tx, ev)
+	})
+}
+
+// SyncOnboardingCards 补偿同步：已通过入驻但名片身份类型不一致的账号（幂等）。
+func (s *Service) SyncOnboardingCards(ctx context.Context) (int, error) {
+	list, err := s.repo.ListOnboardingCardMismatches(ctx, 200)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, o := range list {
+		if err := s.applyOnboardingToCard(ctx, o); err != nil {
+			continue
+		}
+		n++
+	}
+	return n, nil
 }
 
 func toStrings(v any) []string {

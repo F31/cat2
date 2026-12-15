@@ -29,6 +29,8 @@ type Deps struct {
 	Resolver *entityref.Registry
 	// Policy 关注/收藏要求 `profile.onboarded`
 	Policy *policy.Engine
+	// CardIdentity 取名片当前身份类型（1 个人 / 2 组织）
+	CardIdentity func(ctx context.Context, userID int64) (int16, error)
 }
 
 // Module social 模块。
@@ -44,7 +46,7 @@ func (m *Module) Rank() module.Rank   { return module.RankR1 }
 func (m *Module) DependsOn() []string { return []string{"identity"} }
 
 func (m *Module) Register(r *module.Registry) error {
-	m.svc = app.New(app.Options{Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus, Resolver: m.deps.Resolver, Identity: m.deps.Identity, Policy: m.deps.Policy})
+	m.svc = app.New(app.Options{Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus, Resolver: m.deps.Resolver, Identity: m.deps.Identity, Policy: m.deps.Policy, CardIdentity: m.deps.CardIdentity})
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/follows", Handler: m.auth(m.handleFollow)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/follows", Handler: m.auth(m.handleFollowing)},

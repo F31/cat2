@@ -482,6 +482,34 @@ func (s *Store) LatestOfType(ctx context.Context, userID int64, certType int16) 
 		WHERE user_id=$1 AND cert_type=$2 ORDER BY submitted_at DESC LIMIT 1`, userID, certType))
 }
 
+// LatestCertTypes 每个用户每类认证的最新状态（仅返回已通过的类型，按类型升序）。
+func (s *Store) LatestCertTypes(ctx context.Context, userIDs []int64) (map[int64][]int16, error) {
+	if len(userIDs) == 0 {
+		return map[int64][]int16{}, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT ON (user_id, cert_type) user_id, cert_type, status
+		  FROM vfy_certification
+		 WHERE user_id = ANY($1)
+		 ORDER BY user_id, cert_type, submitted_at DESC, id DESC`, userIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]int16{}
+	for rows.Next() {
+		var uid int64
+		var ct, st int16
+		if err := rows.Scan(&uid, &ct, &st); err != nil {
+			return nil, err
+		}
+		if st == 1 {
+			out[uid] = append(out[uid], ct)
+		}
+	}
+	return out, rows.Err()
+}
+
 // GetAffiliationByUserOrg 按 user+org 取归属。
 func (s *Store) GetAffiliationByUserOrg(ctx context.Context, userID, orgID int64) (Affiliation, error) {
 	return scanAff(s.pool.QueryRow(ctx, `SELECT `+affCols+` FROM vfy_affiliation WHERE user_id=$1 AND org_id=$2`, userID, orgID))

@@ -394,6 +394,8 @@ func (a *Aggregator) handleHomeFeed(w http.ResponseWriter, req *http.Request) {
 	}
 	a.enrichCardOwners(req.Context(), rec)
 	a.enrichCardOwners(req.Context(), latest)
+	a.enrichCardCertLabels(req.Context(), rec)
+	a.enrichCardCertLabels(req.Context(), latest)
 	rec = withoutSelf(rec, uid)
 	latest = withoutSelf(latest, uid)
 	var progress profilecontract.Completion
@@ -424,14 +426,16 @@ type UnreadData struct {
 
 // DetailData 详情页聚合。
 type DetailData struct {
-	Ref     string                     `json:"ref"`
-	Type    string                     `json:"type"`
-	Card    *profilecontract.Card      `json:"card,omitempty"`
-	Content *contentcontract.Item      `json:"content,omitempty"`
-	Owner   *profilecontract.Card      `json:"owner,omitempty"`
-	Works   []contentcontract.Item     `json:"works,omitempty"`
-	Badges  []verifycontract.Badge     `json:"badges,omitempty"`
-	Member  *membershipcontract.Member `json:"member,omitempty"`
+	Ref     string                 `json:"ref"`
+	Type    string                 `json:"type"`
+	Card    *profilecontract.Card  `json:"card,omitempty"`
+	Content *contentcontract.Item  `json:"content,omitempty"`
+	Owner   *profilecontract.Card  `json:"owner,omitempty"`
+	Works   []contentcontract.Item `json:"works,omitempty"`
+	Badges  []verifycontract.Badge `json:"badges,omitempty"`
+	// CertLabels 已通过认证的展示标签（个人认证/个人组织认证/企业认证…）
+	CertLabels []string                   `json:"cert_labels,omitempty"`
+	Member     *membershipcontract.Member `json:"member,omitempty"`
 	// VipLevel 名片主体的会员等级（公开展示：VIP 标识；0=非会员）
 	VipLevel  int16 `json:"vip_level,omitempty"`
 	Following bool  `json:"following"`
@@ -487,6 +491,38 @@ func csv(s string) []string {
 	return out
 }
 
+// enrichCardCertLabels 给用户/企业卡片补认证标签（批量，避免 N+1）。
+func (a *Aggregator) enrichCardCertLabels(ctx context.Context, cards []discoverycontract.Card) {
+	ids := make([]int64, 0, len(cards))
+	for i := range cards {
+		if cards[i].Type != "user" && cards[i].Type != "org" {
+			continue
+		}
+		if sep := strings.LastIndex(cards[i].Ref, ":"); sep >= 0 {
+			if id, err := strconv.ParseInt(cards[i].Ref[sep+1:], 10, 64); err == nil && id != 0 {
+				ids = append(ids, id)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	labels, err := a.deps.Verify.CertLabelsOfMany(ctx, ids)
+	if err != nil {
+		return
+	}
+	for i := range cards {
+		if cards[i].Type != "user" && cards[i].Type != "org" {
+			continue
+		}
+		if sep := strings.LastIndex(cards[i].Ref, ":"); sep >= 0 {
+			if id, err := strconv.ParseInt(cards[i].Ref[sep+1:], 10, 64); err == nil {
+				cards[i].CertLabels = labels[id]
+			}
+		}
+	}
+}
+
 func (a *Aggregator) handleFeed(w http.ResponseWriter, req *http.Request) {
 	uid := userIDFrom(req.Context())
 	limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
@@ -506,6 +542,7 @@ func (a *Aggregator) handleFeed(w http.ResponseWriter, req *http.Request) {
 		writeErr(w, 9, "服务错误")
 		return
 	}
+	a.enrichCardCertLabels(req.Context(), cards)
 	// 认证标识以 verify 为准：投影里的 verified 可能因「先认证、后建画像」或事件时序缺失，
 	// 这里按 ref 批量补齐，避免列表页逐条查询（N+1）。
 	refs := make([]entityref.Ref, 0, len(cards))
@@ -831,6 +868,9 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 		// 认证标识是公开信任信息，游客也应看到（不必登录）
 		if badges, err := a.deps.Verify.BadgesOf(req.Context(), entityref.Ref{Type: typ, ID: id}); err == nil {
 			out.Badges = badges
+		}
+		if labels, err := a.deps.Verify.CertLabelsOf(req.Context(), id); err == nil {
+			out.CertLabels = labels
 		}
 		if uid > 0 {
 			if m, active, err := a.deps.Membership.Me(req.Context(), id); err == nil && active {

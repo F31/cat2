@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -44,20 +45,47 @@ type Options struct {
 	Identity idcontract.Facade
 	// Policy 能力判定（关注/收藏要求 `profile.onboarded`）
 	Policy *policy.Engine
+	// CardIdentity 取名片当前身份类型（1 个人 / 2 组织）；用于关注对象类型归一化
+	CardIdentity func(ctx context.Context, userID int64) (int16, error)
 }
 
 // Service social 应用服务。
 type Service struct {
-	repo     Repo
-	pool     *db.Pool
-	bus      *eventbus.Bus
-	resolver *entityref.Registry
-	identity idcontract.Facade
-	policy   *policy.Engine
+	repo         Repo
+	pool         *db.Pool
+	bus          *eventbus.Bus
+	resolver     *entityref.Registry
+	identity     idcontract.Facade
+	policy       *policy.Engine
+	cardIdentity func(ctx context.Context, userID int64) (int16, error)
 }
 
 func New(o Options) *Service {
-	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, resolver: o.Resolver, identity: o.Identity, policy: o.Policy}
+	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, resolver: o.Resolver, identity: o.Identity, policy: o.Policy, cardIdentity: o.CardIdentity}
+}
+
+// canonicalRef 按名片当前身份类型归一化关注对象类型（个人 user / 企业 org）。
+func (s *Service) canonicalRef(ctx context.Context, ref domain.Ref) domain.Ref {
+	if ref.Type != "user" && ref.Type != "org" {
+		return ref
+	}
+	if s.cardIdentity != nil {
+		if t, err := s.cardIdentity(ctx, ref.ID); err == nil {
+			if t == 2 {
+				ref.Type = "org"
+			} else if t == 1 {
+				ref.Type = "user"
+			}
+		}
+	}
+	return ref
+}
+
+func otherRefType(t string) string {
+	if t == "org" {
+		return "user"
+	}
+	return "org"
 }
 
 // requireOnboarded 关注/收藏要求已入驻（设计：注册用户无此权益，入驻用户才有）。
@@ -102,10 +130,16 @@ func (s *Service) Follow(ctx context.Context, followerID int64, target string) e
 	if ref.Type != "user" && ref.Type != "org" {
 		return domain.ErrInvalidTarget
 	}
-	if ref.Type == "user" && ref.ID == followerID {
+	if ref.ID == followerID {
 		return errors.New("social: 不能关注自己")
 	}
+	ref = s.canonicalRef(ctx, ref)
 	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
+		// 清理旧身份类型的重复关注（例如账号由个人升级为企业后遗留的 user:ID 记录）
+		if _, err := tx.Exec(ctx, `DELETE FROM soc_follow WHERE follower_id=$1 AND followee_id=$2 AND followee_type=$3`,
+			followerID, ref.ID, otherRefType(ref.Type)); err != nil {
+			return err
+		}
 		return s.repo.InsertFollow(ctx, tx, followerID, ref, int64(ids.New()))
 	}); err != nil {
 		return err
@@ -142,9 +176,14 @@ func (s *Service) Unfollow(ctx context.Context, followerID int64, target string)
 	if err != nil {
 		return err
 	}
+	ref = s.canonicalRef(ctx, ref)
 	removed, err := s.repo.DeleteFollow(ctx, followerID, ref)
 	if err != nil {
 		return err
+	}
+	// 兼容旧数据：同时清理另一身份类型的记录
+	if alt, aerr := s.repo.DeleteFollow(ctx, followerID, domain.Ref{Type: otherRefType(ref.Type), ID: ref.ID}); aerr == nil && alt {
+		removed = true
 	}
 	if removed {
 		return s.emit(ctx, contract.NewUnfollowed(ids.New().String(), contract.FollowPayload{
@@ -160,7 +199,13 @@ func (s *Service) IsFollowing(ctx context.Context, followerID int64, target stri
 	if err != nil {
 		return false, err
 	}
-	return s.repo.IsFollowing(ctx, followerID, ref)
+	ref = s.canonicalRef(ctx, ref)
+	ok, err := s.repo.IsFollowing(ctx, followerID, ref)
+	if err != nil || ok {
+		return ok, err
+	}
+	// 兼容旧身份类型记录
+	return s.repo.IsFollowing(ctx, followerID, domain.Ref{Type: otherRefType(ref.Type), ID: ref.ID})
 }
 
 // Following 我关注的。
@@ -170,15 +215,24 @@ func (s *Service) Following(ctx context.Context, userID int64) ([]contract.Follo
 		return nil, err
 	}
 	out := make([]contract.FollowItem, 0, len(rows))
+	seen := make(map[string]bool, len(rows))
 	for _, f := range rows {
+		ref := s.canonicalRef(ctx, f.Ref)
+		if ref.Type == "user" || ref.Type == "org" {
+			key := fmt.Sprintf("%s:%d", ref.Type, ref.ID)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+		}
 		item := contract.FollowItem{
 			FollowerID: f.FollowerID,
-			Target:     contract.Target{Type: f.Ref.Type, ID: f.Ref.ID},
+			Target:     contract.Target{Type: ref.Type, ID: ref.ID},
 			CreatedAt:  f.CreatedAt,
 		}
-		item.Title, item.Cover = s.backfill(ctx, f.Ref)
-		if f.Ref.Type == "user" || f.Ref.Type == "org" {
-			item.Title, item.PhoneMasked = s.personLabel(ctx, item.Title, f.Ref.ID)
+		item.Title, item.Cover = s.backfill(ctx, ref)
+		if ref.Type == "user" || ref.Type == "org" {
+			item.Title, item.PhoneMasked = s.personLabel(ctx, item.Title, ref.ID)
 		}
 		out = append(out, item)
 	}
@@ -209,7 +263,8 @@ func (s *Service) Followers(ctx context.Context, userID int64) ([]contract.Follo
 	ids_ = unique
 	out := make([]contract.FollowItem, 0, len(ids_))
 	for _, fid := range ids_ {
-		ref := domain.Ref{Type: "user", ID: fid}
+		// 粉丝的类型以其名片当前身份为准（企业账号显示为企业，不按关注记录里的 user/org 猜测）
+		ref := s.canonicalRef(ctx, domain.Ref{Type: "user", ID: fid})
 		title, cover := s.backfill(ctx, ref)
 		title, phone := s.personLabel(ctx, title, fid)
 		out = append(out, contract.FollowItem{FollowerID: fid, Target: contract.Target{Type: ref.Type, ID: ref.ID}, Title: title, PhoneMasked: phone, Cover: cover})

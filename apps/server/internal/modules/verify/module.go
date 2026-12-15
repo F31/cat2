@@ -238,6 +238,16 @@ func (m *Module) BadgesOf(ctx context.Context, ref entityref.Ref) ([]contract.Ba
 func (m *Module) BadgesOfMany(ctx context.Context, refs []entityref.Ref) (map[string][]contract.Badge, error) {
 	return m.svc.BadgesOfMany(ctx, refs)
 }
+
+// CertLabelsOf 已通过认证的展示标签。
+func (m *Module) CertLabelsOf(ctx context.Context, userID int64) ([]string, error) {
+	return m.svc.CertLabelsOf(ctx, userID)
+}
+
+// CertLabelsOfMany 批量取已通过认证的展示标签。
+func (m *Module) CertLabelsOfMany(ctx context.Context, userIDs []int64) (map[int64][]string, error) {
+	return m.svc.CertLabelsOfMany(ctx, userIDs)
+}
 func (m *Module) IsRealname(ctx context.Context, userID int64) (bool, error) {
 	return m.svc.IsRealname(ctx, userID)
 }

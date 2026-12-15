@@ -33,6 +33,7 @@ type Card struct {
 	Score            float64        `json:"score"`
 	MemberLevel      int16          `json:"member_level"`
 	Verified         bool           `json:"verified"`
+	CertLabels       []string       `json:"cert_labels,omitempty"`
 	Need             []string       `json:"need,omitempty"`
 	Offer            []string       `json:"offer,omitempty"`
 	Reason           []Reason       `json:"reason,omitempty"`

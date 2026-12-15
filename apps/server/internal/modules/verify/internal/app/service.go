@@ -31,6 +31,8 @@ type Repo interface {
 	Insert(ctx context.Context, tx db.Tx, c infra.Cert) error
 	GetCert(ctx context.Context, id int64) (infra.Cert, error)
 	LatestOfType(ctx context.Context, userID int64, certType int16) (infra.Cert, error)
+	// LatestCertTypes 每个用户每类认证的最新状态（仅返回已通过的类型）。
+	LatestCertTypes(ctx context.Context, userIDs []int64) (map[int64][]int16, error)
 	InsertPending(ctx context.Context, tx db.Tx, c infra.Cert, reviewerType int16, extra []byte) error
 	DecideCert(ctx context.Context, tx db.Tx, id, reviewerID int64, status int16, reason string) (bool, error)
 	// SetCertExtraKey 往认证 extra 写键（认证通过时快照企业名称）。
@@ -460,6 +462,61 @@ func (s *Service) BadgesOf(ctx context.Context, ref entityref.Ref) ([]contract.B
 }
 func (s *Service) BadgesOfMany(ctx context.Context, refs []entityref.Ref) (map[string][]contract.Badge, error) {
 	return s.repo.BadgesOfMany(ctx, refs)
+}
+
+// certLabel 认证类型 → 名片/广场展示标签。
+func certLabel(t int16) string {
+	switch t {
+	case contract.CertRealname:
+		return "实名认证"
+	case contract.CertPersonal:
+		return "个人认证"
+	case contract.CertPersonEnterprise:
+		return "个人组织认证"
+	case contract.CertEnterprise:
+		return "企业认证"
+	case contract.CertInstitution:
+		return "机构认证"
+	case contract.CertOrgRelation:
+		return "组织关系认证"
+	}
+	return ""
+}
+
+// CertLabelsOf 某账号已通过的认证展示标签（按类型升序）。
+func (s *Service) CertLabelsOf(ctx context.Context, userID int64) ([]string, error) {
+	m, err := s.repo.LatestCertTypes(ctx, []int64{userID})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(m[userID]))
+	for _, t := range m[userID] {
+		if l := certLabel(t); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}
+
+// CertLabelsOfMany 批量取认证展示标签（列表页避免 N+1）。
+func (s *Service) CertLabelsOfMany(ctx context.Context, userIDs []int64) (map[int64][]string, error) {
+	m, err := s.repo.LatestCertTypes(ctx, userIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64][]string, len(m))
+	for uid, types := range m {
+		labels := make([]string, 0, len(types))
+		for _, t := range types {
+			if l := certLabel(t); l != "" {
+				labels = append(labels, l)
+			}
+		}
+		if len(labels) > 0 {
+			out[uid] = labels
+		}
+	}
+	return out, nil
 }
 
 // BadgeDefs 标识定义列表（后台配置）。

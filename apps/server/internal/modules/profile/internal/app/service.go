@@ -50,6 +50,8 @@ type Repo interface {
 	// SubmitApprovedOnboarding 已认证组织直接入驻（状态=1）
 	SubmitApprovedOnboarding(ctx context.Context, o infra.Onboarding) error
 	LatestOnboarding(ctx context.Context, userID int64) (infra.Onboarding, error)
+	OnboardingByID(ctx context.Context, id int64) (infra.Onboarding, error)
+	ListOnboardingCardMismatches(ctx context.Context, limit int) ([]infra.Onboarding, error)
 	IsOnboarded(ctx context.Context, userID int64) (bool, error)
 	ListOnboardings(ctx context.Context, status int16, limit int) ([]infra.Onboarding, error)
 	DecideOnboarding(ctx context.Context, id, reviewerID int64, status int16, reason string) (bool, error)
@@ -929,7 +931,10 @@ func (s *Service) HandleCertificationApproved(ctx context.Context, e eventbus.Ev
 			"need_codes": []string{}, "intro": "",
 		},
 	}
-	return s.repo.SubmitApprovedOnboarding(ctx, rec)
+	if err := s.repo.SubmitApprovedOnboarding(ctx, rec); err != nil {
+		return err
+	}
+	return s.applyOnboardingToCard(ctx, rec)
 }
 
 // lockedFieldsFor 认证类型 → 锁定字段集合（一期实名 cert_type=1）。

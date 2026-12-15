@@ -44,6 +44,8 @@ export default function CardShow() {
   const [works, setWorks] = useState<Array<{ id: string; kind: string; title: string }>>([])
   // 认证标识（已实名/企业认证…），分享封面优先展示
   const [badges, setBadges] = useState<string[]>([])
+  // 已通过认证标签（个人认证/个人组织认证/企业认证…）
+  const [certLabels, setCertLabels] = useState<string[]>([])
   // VIP 等级（公开展示；0=非会员）
   const [vipLevel, setVipLevel] = useState(0)
   const avatarURL = useMediaURL(card?.avatar_file_id || '')
@@ -111,6 +113,7 @@ export default function CardShow() {
       setFollowing(Boolean(d.following))
       setWorks((d.works ?? []).map((w) => ({ id: w.id, kind: w.kind, title: w.title })))
       setBadges((d.badges ?? []).map((b) => b.label))
+      setCertLabels(d.cert_labels ?? [])
       setVipLevel(Number(d.vip_level) || 0)
       setError(false)
       void resolveNames('region', c.region_code ? [c.region_code] : [])
@@ -279,6 +282,15 @@ export default function CardShow() {
                 {IDENTITY[card.identity_type] ?? '用户'}
                 {regionName ? ` · ${regionName}` : ''}
               </Text>
+              {certLabels.length > 0 ? (
+                <View className="card-hero__tags">
+                  {certLabels.map((l) => (
+                    <Text key={`cert-${l}`} className="card-hero__tag card-hero__tag--cert">
+                      {l}
+                    </Text>
+                  ))}
+                </View>
+              ) : null}
               {tags.length > 0 ? (
                 <View className="card-hero__tags">
                   {tags.map((c) => (

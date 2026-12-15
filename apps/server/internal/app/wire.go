@@ -351,6 +351,13 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 	})
 	socialMod := social.New(social.Deps{
 		Pool: pool, Bus: bus, Identity: identityMod.Facade(), Resolver: entityReg, Policy: policyEngine,
+		CardIdentity: func(ctx context.Context, userID int64) (int16, error) {
+			c, err := profileMod.Facade().CardOf(ctx, userID)
+			if err != nil {
+				return 0, err
+			}
+			return c.IdentityType, nil
+		},
 	})
 	msgMod := msg.New(msg.Deps{
 		Pool: pool, Bus: bus, Identity: identityMod.Facade(), Policy: policyEngine,
@@ -526,6 +533,13 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 	tradeMod.RegisterFulfiller(cubeMod)
 	// 退款成功后的权益收回（与履约对称）：目前会员订单退款即终止会员期
 	tradeMod.RegisterRefundHook(membershipMod)
+
+	// 入驻通过但名片身份未同步的账号：启动时补偿同步一次（幂等）
+	if n, err := profileMod.SyncOnboardingCards(context.Background()); err != nil {
+		slog.Warn("profile 入驻身份补偿同步失败", "err", err)
+	} else if n > 0 {
+		slog.Info("profile 入驻身份补偿同步完成", "count", n)
+	}
 
 	// 敏感词库加载（后台可维护）：启动后周期刷新，保证机检词库生效
 	_ = trustMod.LoadWords(context.Background())

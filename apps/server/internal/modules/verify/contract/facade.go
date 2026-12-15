@@ -190,6 +190,10 @@ type Facade interface {
 	BadgesOf(ctx context.Context, ref entityref.Ref) ([]Badge, error)
 	// BadgesOfMany 批量取标识（列表页避免 N+1）；key 为 "type:id"。
 	BadgesOfMany(ctx context.Context, refs []entityref.Ref) (map[string][]Badge, error)
+	// CertLabelsOf 已通过认证的展示标签（实名认证/个人认证/个人组织认证/企业认证/机构认证/组织关系认证）。
+	CertLabelsOf(ctx context.Context, userID int64) ([]string, error)
+	// CertLabelsOfMany 批量取已通过认证标签（列表页避免 N+1）。
+	CertLabelsOfMany(ctx context.Context, userIDs []int64) (map[int64][]string, error)
 	// IsRealname 是否已实名（能力查询）。
 	IsRealname(ctx context.Context, userID int64) (bool, error)
 	// IsOrgCertified 是否已通过企业/机构认证（决定企业改名是否需审核）。
