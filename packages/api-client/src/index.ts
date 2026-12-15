@@ -429,6 +429,7 @@ export interface MembershipQuote {
   discount_rate: number
   total_fen: number
   test_mode?: boolean
+  pay_enabled?: boolean
 }
 
 export interface Member {

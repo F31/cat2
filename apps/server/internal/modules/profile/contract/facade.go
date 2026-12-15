@@ -61,13 +61,13 @@ type IdentityChange struct {
 // Onboarding 入驻申请/审核结果。
 // 个人：name 必填、avatar 建议但不强制；组织：org_name + 营业执照/资质文件必填。
 type Onboarding struct {
-	ID             int64   `json:"id,string"`
-	UserID         int64   `json:"user_id,string"`
-	IdentityType   Int16   `json:"identity_type"`
-	Name           string  `json:"name,omitempty"`
-	AvatarFileID   int64   `json:"avatar_file_id,string,omitempty"`
-	OrgName        string  `json:"org_name,omitempty"`
-	LicenseFileIDs []int64 `json:"license_file_ids,omitempty"`
+	ID             int64      `json:"id,string"`
+	UserID         int64      `json:"user_id,string"`
+	IdentityType   Int16      `json:"identity_type"`
+	Name           string     `json:"name,omitempty"`
+	AvatarFileID   int64      `json:"avatar_file_id,string,omitempty"`
+	OrgName        string     `json:"org_name,omitempty"`
+	LicenseFileIDs FileIDList `json:"license_file_ids,omitempty"`
 	// V2.6 类型差异化字段
 	RegionCode    string   `json:"region_code,omitempty"`
 	IndustryCodes []string `json:"industry_codes,omitempty"`

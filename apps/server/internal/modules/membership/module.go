@@ -43,6 +43,8 @@ type Deps struct {
 	RBAC     *rbac.Store
 	// TestModeAllowed 是否允许会员测试模式（免支付开通）；默认关闭，需显式开启。
 	TestModeAllowed bool
+	// PayEnabled 支付渠道是否已开通（用于前端提示与禁用支付按钮）。
+	PayEnabled bool
 	// Entities 实体解析注册表（子账号姓名等只读引用，避免跨模块查画像表）
 	Entities *entityref.Registry
 }
@@ -64,7 +66,7 @@ func (m *Module) Register(r *module.Registry) error {
 		Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus,
 		Trade: m.deps.Trade, Verify: m.deps.Verify, Identity: m.deps.Identity,
 		Settings: m.deps.Settings, Policy: m.deps.Policy, Entities: m.deps.Entities,
-		TestModeAllowed: m.deps.TestModeAllowed,
+		TestModeAllowed: m.deps.TestModeAllowed, PayEnabled: m.deps.PayEnabled,
 	})
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/membership/quote", Handler: m.handleQuote},

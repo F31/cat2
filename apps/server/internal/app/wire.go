@@ -383,6 +383,7 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		Pool: pool, Bus: bus, Trade: tradeMod.Facade(), Verify: verifyMod.Facade(),
 		Identity: identityMod.Facade(), Settings: settingsReg, Policy: policyEngine, Audit: auditRec, RBAC: rbacStore,
 		Entities: entityReg, TestModeAllowed: cfg.AllowTestMode && !cfg.IsProduction(),
+		PayEnabled: cfg.WeChatPayMchID != "" || (cfg.PayDev && !cfg.IsProduction()),
 	})
 	cubeMod := cube.New(cube.Deps{
 		Pool: pool, Bus: bus, Identity: identityMod.Facade(), Policy: policyEngine, Entities: entityReg,

@@ -231,20 +231,7 @@ export default function CardEdit() {
       <StateView loading={loading} error={error} onRetry={() => load()} />
       {!loading && !error ? (
         <>
-      <View className="tabs">
-        <Text
-          className={form.subject_type_code === 'person' ? 'tabs__item tabs__item--active' : 'tabs__item'}
-          onClick={() => set('subject_type_code', 'person')}
-        >
-          个人
-        </Text>
-        <Text
-          className={form.subject_type_code === 'organ' ? 'tabs__item tabs__item--active' : 'tabs__item'}
-          onClick={() => set('subject_type_code', 'organ')}
-        >
-          组织
-        </Text>
-      </View>
+
       {pendingIdentity ? (
         <View className="detail-block">
           <Text className="detail-block__title">身份变更审核中</Text>

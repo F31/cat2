@@ -161,20 +161,28 @@ export default function MemberOpen() {
           立即开通（测试模式）
         </Button>
       ) : (
-        <PayButton
-          label="立即开通"
-          disabled={!agreed}
-          createOrder={async () => (await api.openMembership(level, yearValue)).order_id}
-          onError={(e) => {
-            // 120003：企业版仅已认证企业可开通 → 引导实名/企业认证。
-            if (e && typeof e === 'object' && 'code' in e && (e as { code: number }).code === 120003) {
-              Taro.showToast({ title: '企业版需先完成企业认证', icon: 'none' })
-              void Taro.navigateTo({ url: '/pages/verify/index' })
-              return
-            }
-            Taro.showToast({ title: '开通失败，请重试', icon: 'none' })
-          }}
-        />
+        <>
+          {quote?.pay_enabled === false ? (
+            <Text className="price__note">
+              支付渠道暂未开通，暂不能在线开通；请联系平台管理员在后台「会员管理 → 人工调整」开通。
+            </Text>
+          ) : null}
+          <PayButton
+            label="立即开通"
+            disabled={!agreed || quote?.pay_enabled === false}
+            createOrder={async () => (await api.openMembership(level, yearValue)).order_id}
+            onError={(e) => {
+              // 120003：企业版仅已认证企业可开通 → 引导实名/企业认证。
+              if (e && typeof e === 'object' && 'code' in e && (e as { code: number }).code === 120003) {
+                Taro.showToast({ title: '企业版需先完成企业认证', icon: 'none' })
+                void Taro.navigateTo({ url: '/pages/verify/index' })
+                return
+              }
+              const msg = e instanceof Error ? e.message : ''
+              Taro.showToast({ title: msg || '开通失败，请重试', icon: 'none' })
+            }}
+          />
+        </>
       )}
       {quote?.test_mode ? (
         <Text className="price__note">当前为测试模式：点击后直接开通会员，不发起支付。</Text>

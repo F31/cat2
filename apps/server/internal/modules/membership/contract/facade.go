@@ -22,6 +22,7 @@ type Quote struct {
 	DiscountRate int   `json:"discount_rate"` // 折扣系数万分比（10000=无折扣）
 	TotalFen     int64 `json:"total_fen"`     // 折后价
 	TestMode     bool  `json:"test_mode"`     // 测试模式：不发起真实支付
+	PayEnabled   bool  `json:"pay_enabled"`   // 支付渠道是否已开通（false 时前端不应发起支付）
 }
 
 // Member 会员状态。

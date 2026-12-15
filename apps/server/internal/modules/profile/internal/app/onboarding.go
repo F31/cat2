@@ -215,7 +215,7 @@ func toOnboarding(o infra.Onboarding) prfcontract.Onboarding {
 	need := toStrings(o.Extra["need_codes"])
 	return prfcontract.Onboarding{
 		ID: o.ID, UserID: o.UserID, IdentityType: prfcontract.Int16(o.IdentityType), Name: o.Name,
-		AvatarFileID: o.AvatarFileID, OrgName: o.OrgName, LicenseFileIDs: o.LicenseFileIDs,
+		AvatarFileID: o.AvatarFileID, OrgName: o.OrgName, LicenseFileIDs: prfcontract.FileIDList(o.LicenseFileIDs),
 		Status: o.Status, RejectReason: o.RejectReason, CreatedAt: o.CreatedAt, ReviewedAt: o.ReviewedAt,
 		RegionCode: region, IndustryCodes: industry, NeedCodes: need, OCR: ocrOut, CreditCode: creditCode,
 		IdentityTag: tag, OrgTypeCode: orgType, MainDelivery: delivery, Intro: intro,

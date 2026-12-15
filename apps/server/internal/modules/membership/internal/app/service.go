@@ -85,6 +85,7 @@ type Options struct {
 	Policy          *policy.Engine
 	Entities        *entityref.Registry
 	TestModeAllowed bool
+	PayEnabled      bool
 }
 
 // Service membership 应用服务。
@@ -99,12 +100,13 @@ type Service struct {
 	policy          *policy.Engine
 	entities        *entityref.Registry
 	testModeAllowed bool
+	payEnabled      bool
 }
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, trade: o.Trade, verify: o.Verify,
 		identity: o.Identity, settings: o.Settings, policy: o.Policy, entities: o.Entities,
-		testModeAllowed: o.TestModeAllowed}
+		testModeAllowed: o.TestModeAllowed, payEnabled: o.PayEnabled}
 }
 
 // Quote 报价（多年价=年费×年限×系数）。
@@ -119,7 +121,7 @@ func (s *Service) Quote(ctx context.Context, level int16, years int) (memcontrac
 	coeff := s.discount(ctx, years)
 	original, total := domain.Quote(unit, years, coeff)
 	return memcontract.Quote{Level: level, Years: years, UnitFen: unit, OriginalFen: original,
-		DiscountRate: coeff, TotalFen: total, TestMode: s.testMode(ctx)}, nil
+		DiscountRate: coeff, TotalFen: total, TestMode: s.testMode(ctx), PayEnabled: s.payEnabled}, nil
 }
 
 func (s *Service) testMode(ctx context.Context) bool {

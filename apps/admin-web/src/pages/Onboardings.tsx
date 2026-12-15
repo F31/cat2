@@ -1,42 +1,22 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Card, Image, Input, Modal, Space, Table, Tag, Typography, message } from 'antd'
-import { mediaApi } from '../api/media'
+import { Button, Card, Input, Modal, Space, Table, Tag, Typography, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { profileApi, type AdminOnboarding } from '../api/profile'
+import MediaThumb from '../components/MediaThumb'
 
 const TYPE: Record<number, string> = { 1: '个人', 2: '企业/机构' }
 
 // 入驻审核：个人只核"姓名+头像"是否真实；组织必须核营业执照/资质（关键）。
 // 通过后用户获得关注/收藏、入圈、看完整名片的权益；驳回退回注册用户权限。
-// 资质材料预览：管理端通过 /admin/v1/media/{id} 换取对象 URL 后展示
+// 资质材料预览：统一用 MediaThumb（后台换取媒体 URL，失败时显示 #id 便于定位）
 function LicensePreview({ ids, label }: { ids?: string[]; label: string }) {
-  const [urls, setUrls] = useState<Record<string, string>>({})
-  useEffect(() => {
-    let alive = true
-    void (async () => {
-      const next: Record<string, string> = {}
-      for (const id of ids ?? []) {
-        try {
-          next[id] = await mediaApi.adminMediaObjectURL(id)
-        } catch {
-          /* 忽略单张失败 */
-        }
-      }
-      if (alive) setUrls(next)
-    })()
-    return () => {
-      alive = false
-      Object.values(urls).forEach((u) => URL.revokeObjectURL(u))
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [(ids ?? []).join(',')])
   if (!ids || ids.length === 0) return null
   return (
     <div style={{ marginTop: 8 }}>
       <div>{label}</div>
       <Space wrap>
         {ids.map((id) => (
-          <Image key={id} width={96} src={urls[id]} fallback="" style={{ objectFit: 'cover' }} />
+          <MediaThumb key={id} id={id} width={96} height={72} />
         ))}
       </Space>
     </div>
