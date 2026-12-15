@@ -9,7 +9,7 @@ const CODE_SECONDS = 60
 // 手机号验证码注册：与微信一键注册并列的第二条路（同号由服务端归并为同一账号）。
 export default function AuthPhone() {
   const router = useRouter()
-  const identity: 1 | 2 = router.params.identity === '2' ? 2 : 1
+  const identity: 0 | 1 | 2 = router.params.identity === '2' ? 2 : router.params.identity === '1' ? 1 : 0
   const [phone, setPhone] = useState('')
   const [code, setCode] = useState('')
   const [seconds, setSeconds] = useState(0)
@@ -82,7 +82,7 @@ export default function AuthPhone() {
       <View className="auth-enter__logo">
         <Text className="auth-enter__title">手机号注册</Text>
         <Text className="auth-enter__sub">
-          {identity === 2 ? '企业/机构身份' : '个人身份'} · 与微信一键注册同号合并
+          {identity === 2 ? '企业/机构身份' : identity === 1 ? '个人身份' : '身份待选择'} · 与微信一键注册同号合并
         </Text>
       </View>
 

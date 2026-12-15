@@ -51,6 +51,10 @@ export default function MyCardPreview() {
     try {
       await ensureLogin()
       const c = await api.getMyCard()
+      if (c.identity_type !== 1 && c.identity_type !== 2) {
+        await Taro.redirectTo({ url: '/pages/onboarding/index' })
+        return
+      }
       setCard(c)
       const [mc, cs] = await Promise.all([api.myContact().catch(() => ({ phone: '' })), api.myCerts()])
       setPhone(mc.phone || '')

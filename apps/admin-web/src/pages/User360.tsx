@@ -44,7 +44,9 @@ export default function User360() {
               <Descriptions.Item label="状态">
                 <Tag>{String(brief.status ?? '—')}</Tag>
               </Descriptions.Item>
-              <Descriptions.Item label="身份类型">{String(brief.identity_type ?? '—')}</Descriptions.Item>
+              <Descriptions.Item label="身份类型">
+          {['未选择', '个人', '组织'][Number(brief.identity_type)] ?? String(brief.identity_type ?? '—')}
+        </Descriptions.Item>
               <Descriptions.Item label="实名">{String(sections.identity?.realname_status ?? 0) === '1' ? <Tag color="green">已实名</Tag> : <Tag>未实名</Tag>}</Descriptions.Item>
               <Descriptions.Item label="受限">{sections.trust?.restricted ? <Tag color="red">限制中</Tag> : <Tag>正常</Tag>}</Descriptions.Item>
             </Descriptions>

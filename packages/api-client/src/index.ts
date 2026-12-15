@@ -837,7 +837,7 @@ export function createClient(opts: ClientOptions) {
 
   return {
     // ---- 认证 ----
-    wechatLogin(code: string, phoneCode?: string, device?: string, identityType?: 1 | 2) {
+    wechatLogin(code: string, phoneCode?: string, device?: string, identityType?: 0 | 1 | 2) {
       return call<LoginResult>('POST', '/auth/wechat', {
         code,
         phone_code: phoneCode,
@@ -848,7 +848,7 @@ export function createClient(opts: ClientOptions) {
     smsCode(phone: string) {
       return call<{ sent: boolean }>('POST', '/auth/phone/code', { phone })
     },
-    smsLogin(phone: string, code: string, device?: string, identityType?: 1 | 2) {
+    smsLogin(phone: string, code: string, device?: string, identityType?: 0 | 1 | 2) {
       return call<LoginResult>('POST', '/auth/phone', {
         phone,
         code,

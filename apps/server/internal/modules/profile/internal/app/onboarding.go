@@ -198,8 +198,14 @@ func (s *Service) applyOnboardingToCard(ctx context.Context, o infra.Onboarding)
 	if o.UserID == 0 {
 		return nil
 	}
-	// 注意：不调用 identity.SetIdentityType（它会递增授权版本让用户被迫重新登录）；
-	// 名片身份为展示与检索的事实源，idn_user.identity_type 保持注册时值。
+	// 入驻通过后写回身份事实源（不递增授权版本，避免刚入驻就被强制重新登录）。
+	if s.identity != nil {
+		if brief, err := s.identity.UserBrief(ctx, o.UserID); err == nil && brief.IdentityType != o.IdentityType {
+			if err := s.identity.AssignIdentityType(ctx, o.UserID, o.IdentityType); err != nil {
+				return err
+			}
+		}
+	}
 	cur, err := s.repo.GetByUserID(ctx, o.UserID)
 	if errors.Is(err, infra.ErrNotFound) {
 		if _, e := s.EnsureCard(ctx, o.UserID); e != nil {

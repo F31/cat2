@@ -73,6 +73,10 @@ export default function MyPersonCard() {
     try {
       await ensureLogin()
       const c = await api.getMyCard()
+      if (c.identity_type !== 1 && c.identity_type !== 2) {
+        await Taro.redirectTo({ url: '/pages/onboarding/index' })
+        return
+      }
       if (c.subject_type_code === 'organ' || c.identity_type === 2) {
         await Taro.redirectTo({ url: '/pages/card/org' })
         return

@@ -565,13 +565,17 @@ func (s *Service) UpdateCard(ctx context.Context, userID int64, in UpdateInput) 
 
 	next := cur
 	targetIdentity := identityTypeOf(in.SubjectTypeCode)
-	identityChange := targetIdentity != 0 && targetIdentity != cur.IdentityType
+	// 未选择身份（0）时首次填写直接确定身份；已有身份后切换需后台审核。
+	identityChange := targetIdentity != 0 && cur.IdentityType != 0 && targetIdentity != cur.IdentityType
 	if identityChange {
 		// 身份切换不立即生效：保留当前个人/组织身份，提交后台审核。
 		next.SubjectTypeCode = cur.SubjectTypeCode
 		next.IdentityType = cur.IdentityType
 	} else {
 		next.SubjectTypeCode = in.SubjectTypeCode
+		if cur.IdentityType == 0 && targetIdentity != 0 {
+			next.IdentityType = targetIdentity
+		}
 	}
 	next.Name = strings.TrimSpace(in.Name)
 	next.AvatarFileID = int64(in.AvatarFileID)
@@ -724,6 +728,12 @@ func (s *Service) UpdateCard(ctx context.Context, userID int64, in UpdateInput) 
 	if restoreRealname {
 		// 姓名与已通过认证的证件姓名一致：恢复实名状态（例如先改成昵称被重置后改回）。
 		if err := s.identity.MarkRealname(ctx, userID, 1); err != nil {
+			return prfcontract.Card{}, err
+		}
+	}
+	if cur.IdentityType == 0 && next.IdentityType != 0 && s.identity != nil {
+		// 兼容旧客户端直接编辑名片：同步身份事实源，不递增授权版本
+		if err := s.identity.AssignIdentityType(ctx, userID, next.IdentityType); err != nil {
 			return prfcontract.Card{}, err
 		}
 	}

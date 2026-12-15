@@ -81,6 +81,8 @@ type Facade interface {
 	UpdateNickname(ctx context.Context, userID int64, nickname string) (UserBrief, error)
 	// SetIdentityType 平台审核通过后切换个人/组织身份（仅后台流程调用）。
 	SetIdentityType(ctx context.Context, userID int64, identityType int16) error
+	// AssignIdentityType 入驻通过后写入首次选择的身份；不递增授权版本，避免当前会话失效。
+	AssignIdentityType(ctx context.Context, userID int64, identityType int16) error
 	// OpenID 返回用户当前微信 openid（支付 JSAPI 使用；空表示未绑定）。
 	OpenID(ctx context.Context, userID int64) (string, error)
 	// Deactivate 注销并匿名化（发布 identity.UserDeactivated，各模块自行处理本模块数据）。

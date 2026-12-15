@@ -312,8 +312,8 @@ func (s *Service) WeChatLogin(ctx context.Context, code, phoneCode, device, ip s
 	switch {
 	case err == infra.ErrNotFound:
 		isNew = true
-		if identityType == 0 {
-			identityType = 1
+		if identityType != 1 && identityType != 2 {
+			identityType = 0 // 0=未选择身份，由入驻时选择并锁定
 		}
 		if u, err = s.register(ctx, openID, phone, hmac, identityType); err != nil {
 			return LoginResult{}, err
@@ -484,7 +484,7 @@ func (s *Service) SMSLogin(ctx context.Context, phone, code, device, ip string, 
 	case err == infra.ErrNotFound:
 		isNew = true
 		if identityType != 1 && identityType != 2 {
-			identityType = 1
+			identityType = 0 // 0=未选择身份，由入驻时选择并锁定
 		}
 		if u, err = s.register(ctx, "", phone, hmac, identityType); err != nil {
 			return LoginResult{}, err

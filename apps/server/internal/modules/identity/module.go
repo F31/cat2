@@ -351,6 +351,14 @@ func (m *Module) UpdateNickname(ctx context.Context, userID int64, nickname stri
 	return m.UserBrief(ctx, userID)
 }
 
+// AssignIdentityType 入驻通过后写入首次选择的身份；不递增授权版本，避免当前会话失效。
+func (m *Module) AssignIdentityType(ctx context.Context, userID int64, identityType int16) error {
+	if identityType != 1 && identityType != 2 {
+		return errIdentityInvalid
+	}
+	return m.store.UpdateIdentity(ctx, userID, identityType)
+}
+
 // SetIdentityType 平台审核通过后切换身份；同步递增授权版本，旧令牌立即失效。
 func (m *Module) SetIdentityType(ctx context.Context, userID int64, identityType int16) error {
 	if identityType != 1 && identityType != 2 {

@@ -213,10 +213,7 @@ func (s *Store) UpdateIdentity(ctx context.Context, userID int64, identityType i
 // CreateUser 新建用户（与事件同事务，tx 由调用方提供）。
 func (s *Store) CreateUser(ctx context.Context, tx db.Tx, u User) (int64, error) {
 	id := int64(ids.New())
-	identityType := u.IdentityType
-	if identityType == 0 {
-		identityType = 1
-	}
+	identityType := u.IdentityType // 0=未选择身份（注册时未选，由入驻确定）
 	_, err := tx.Exec(ctx, `
 		INSERT INTO idn_user (id, wechat_openid, phone_enc, phone_hmac, nickname, status, identity_type, created_at, updated_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,now(),now())`,

@@ -63,7 +63,7 @@ function redirectConsent(): void {
 }
 
 // consentLogin 引导页确认后的登录：勾选协议 + 携带注册身份（仅新用户生效）；返回是否新注册。
-export async function consentLogin(identityType: 1 | 2, phoneCode?: string): Promise<boolean> {
+export async function consentLogin(identityType: 0 | 1 | 2, phoneCode?: string): Promise<boolean> {
   const { code } = await Taro.login()
   const res = await api.wechatLogin(code, phoneCode, undefined, identityType)
   setTokens(res.tokens)
@@ -80,7 +80,7 @@ export async function sendSMSLoginCode(phone: string): Promise<void> {
 }
 
 // smsConsentLogin 短信验证码注册/登录：与微信一键同号归并为同一账号；返回是否新注册。
-export async function smsConsentLogin(phone: string, code: string, identityType: 1 | 2): Promise<boolean> {
+export async function smsConsentLogin(phone: string, code: string, identityType: 0 | 1 | 2): Promise<boolean> {
   const res = await api.smsLogin(phone, code, undefined, identityType)
   setTokens(res.tokens)
   clearLoggedOut()

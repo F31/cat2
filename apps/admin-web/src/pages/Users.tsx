@@ -516,6 +516,7 @@ export default function Users() {
           <Form.Item name="identity_type" label="主体类型" rules={[{ required: true }]}>
             <Select
               options={[
+                { value: 0, label: '未选择（待入驻）' },
                 { value: 1, label: '个人' },
                 { value: 2, label: '组织' },
               ]}

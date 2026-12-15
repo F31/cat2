@@ -15,7 +15,8 @@ try {
 // 登录引导页：协议勾选 → 注册确认弹窗 → 微信手机号授权登录；注册成功后再选择入驻身份。
 export default function AuthEnter() {
   const [agreed, setAgreed] = useState(false)
-  const [identity] = useState<1 | 2>(1)
+  // 注册阶段不预设身份，由入驻页选择并锁定
+  const identity = 0 as const
   const [confirming, setConfirming] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [phoneBusy, setPhoneBusy] = useState(false)

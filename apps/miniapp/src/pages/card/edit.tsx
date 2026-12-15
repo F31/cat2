@@ -79,6 +79,10 @@ export default function CardEdit() {
       try {
         await ensureLogin()
         const c: Card = await api.getMyCard()
+        if (c.identity_type !== 1 && c.identity_type !== 2) {
+          await Taro.redirectTo({ url: '/pages/onboarding/index' })
+          return
+        }
         // 组织身份统一走组织名片编辑页（字段与个人不同，不能混用个人表单）
         if (c.subject_type_code === 'organ' || c.identity_type === 2) {
           await Taro.redirectTo({ url: '/pages/card/org' })
@@ -93,7 +97,7 @@ export default function CardEdit() {
           .catch(() => '')
         setForm({
           ...EMPTY,
-          subject_type_code: c.subject_type_code || (c.identity_type === 2 ? 'organ' : 'person'),
+          subject_type_code: c.subject_type_code || 'person',
           name: c.name || '',
           avatar_file_id: c.avatar_file_id || '',
           region_code: c.region_code || '',
