@@ -109,7 +109,8 @@ export default function AuthEnter() {
     Taro.showToast({ title: isNew ? '注册成功' : '登录成功', icon: 'success', duration: 1200 })
     await new Promise((r) => setTimeout(r, 900))
     if (isNew) {
-      await Taro.redirectTo({ url: '/pages/auth/identity' }).catch(() => undefined)
+      // 新用户直接进入入驻页主动选择个人/组织；不在这里预置身份
+      await Taro.redirectTo({ url: '/pages/onboarding/index' }).catch(() => undefined)
       return
     }
     try {

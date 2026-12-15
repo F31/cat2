@@ -65,7 +65,7 @@ export default function AuthPhone() {
       Taro.showToast({ title: isNew ? '注册成功' : '登录成功', icon: 'success', duration: 1200 })
       setTimeout(() => {
         if (isNew) {
-          void Taro.redirectTo({ url: '/pages/auth/identity' })
+          void Taro.redirectTo({ url: '/pages/onboarding/index' })
         } else {
           void Taro.reLaunch({ url: '/pages/discover/index' })
         }

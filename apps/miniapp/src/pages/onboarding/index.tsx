@@ -245,6 +245,34 @@ export default function OnboardingPage() {
   }
 
   // 第一步：明显的二选一
+  // 已通过：只展示完成状态，不再展示身份选择（避免误以为还可以重新选择/重复提交）
+  if (current?.status === 1) {
+    return (
+      <View className={`page ${fontClass()}`}>
+        <StateView loading={loading} error={error} onRetry={() => void load()}>
+          <View className="detail-block">
+            <Text className="detail-block__title">已完成身份核验</Text>
+            <Text className="detail-block__body">
+              当前入驻身份：
+              {current.identity_type === 2
+                ? `企业 / 机构${current.org_name ? ` · ${current.org_name}` : ''}`
+                : `个人${current.name ? ` · ${current.name}` : ''}`}
+            </Text>
+            <Text className="detail-block__body">
+              可使用关注、收藏、消息、圈子和猫立方；发布内容前请完成实名认证。
+            </Text>
+          </View>
+          <Button className="btn-primary" onClick={() => void Taro.switchTab({ url: '/pages/discover/index' })}>
+            先去逛逛
+          </Button>
+          <Button className="btn-secondary" onClick={() => void Taro.navigateTo({ url: '/pages/verify/index' })}>
+            去实名认证
+          </Button>
+        </StateView>
+      </View>
+    )
+  }
+
   if (step === 'choose') {
     return (
       <View className={`page ${fontClass()}`}>
@@ -282,6 +310,9 @@ export default function OnboardingPage() {
             </View>
             <Text className="verify-card__arrow">›</Text>
           </View>
+          <Button className="identity-skip" onClick={() => void Taro.switchTab({ url: '/pages/discover/index' })}>
+            跳过，先逛逛
+          </Button>
         </StateView>
       </View>
     )

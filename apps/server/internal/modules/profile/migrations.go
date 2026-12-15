@@ -104,12 +104,6 @@ CREATE INDEX IF NOT EXISTS idx_prf_onboarding_user ON prf_onboarding(user_id, st
 -- V2.6 入驻字段：个人 6 项 / 组织 8 项，类型差异化字段存 extra
 ALTER TABLE prf_onboarding ADD COLUMN IF NOT EXISTS extra jsonb;
 
--- 存量用户视为已入驻：他们早已完成身份选择（并大多已实名/认证），
--- 不应因为新上线"入驻审核"而突然失去关注/收藏/入圈权益。新用户才需要申请。
-INSERT INTO prf_onboarding (id, user_id, identity_type, name, avatar_file_id, license_file_ids, status, reviewed_at)
-SELECT (extract(epoch from clock_timestamp()) * 1000000)::bigint + row_number() OVER (),
-       c.user_id, c.identity_type, c.name, c.avatar_file_id, '[]'::jsonb, 1, now()
-  FROM prf_card c
- WHERE c.name <> ''
-   AND NOT EXISTS (SELECT 1 FROM prf_onboarding o WHERE o.user_id = c.user_id AND o.status = 1);
+-- 注意：这里不能自动把存量名片回填成“已入驻”。
+-- 入驻必须由用户主动选择个人/组织并提交资料，否则会出现“没选身份却被自动入驻为个人”的漏洞。
 `

@@ -28,16 +28,11 @@ export default function IdentityChoose() {
     }
   }
 
-  const choose = async (type: 1 | 2) => {
+  const choose = (type: 1 | 2) => {
     if (busy) return
     setBusy(type)
-    try {
-      await api.setIdentity(type)
-      await Taro.redirectTo({ url: type === 1 ? '/pages/join/person' : '/pages/join/org' })
-    } catch (e) {
-      Taro.showToast({ title: e instanceof Error ? e.message || '操作失败' : '操作失败', icon: 'none' })
-      setBusy(0)
-    }
+    // 统一走新的入驻页（身份由入驻审核决定），不再调用旧的身份设置与旧入驻页
+    void Taro.redirectTo({ url: `/pages/onboarding/index?type=${String(type)}` }).catch(() => setBusy(0))
   }
 
   const skip = () => {

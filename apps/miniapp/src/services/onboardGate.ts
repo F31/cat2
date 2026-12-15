@@ -2,13 +2,18 @@ import Taro from '@tarojs/taro'
 import { api } from './request'
 
 // 身份门槛：入驻核验（个人/组织）先于实名；用于内容详情、消息、圈子等入口。
-export async function isOnboarded(): Promise<boolean> {
+export async function onboardedState(): Promise<boolean | null> {
   try {
     const o = await api.myOnboarding()
     return Boolean(o && o.id && o.status === 1)
   } catch {
-    return true // 查询失败不阻断用户
+    // 查询失败返回 null：调用方必须按「未确认入驻」处理，不得默认已入驻
+    return null
   }
+}
+
+export async function isOnboarded(): Promise<boolean> {
+  return (await onboardedState()) === true
 }
 
 /** 未入驻时弹窗引导，返回是否已入驻 */

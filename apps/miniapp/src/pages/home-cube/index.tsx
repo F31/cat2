@@ -1,7 +1,6 @@
 import { fontClass } from '../../services/font'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
-import { requireOnboarded } from '../../services/onboardGate'
 import { View, Text, Button, Input, Image } from '@tarojs/components'
 import type { Cube, CubeQuota } from '@catcube/api-client'
 import { api } from '../../services/request'
@@ -12,12 +11,15 @@ import StateView from '../../components/StateView'
 import NavBar from '../../components/NavBar'
 import LoginGate from '../../components/LoginGate'
 import { useAuthGate } from '../../hooks/useAuthGate'
+import { useOnboardGate } from '../../hooks/useOnboardGate'
+import OnboardGateView from '../../components/OnboardGateView'
 
 // 猫立方 Tab：空态（创建/输入邀请码）或立方列表；点开进入详情。
 const CUBE_CAT = require('../../assets/cube-cat.png')
 
 export default function CubeTab() {
   const authed = useAuthGate()
+  const { state: gate, recheck } = useOnboardGate(authed, '猫立方')
   const [cubes, setCubes] = useState<Cube[]>([])
   const [quota, setQuota] = useState<CubeQuota | null>(null)
   const [loading, setLoading] = useState(true)
@@ -58,7 +60,6 @@ export default function CubeTab() {
   }
 
   const load = async () => {
-    if (getToken() && !(await requireOnboarded())) return
     setLoading(true)
     setError(false)
     try {
@@ -78,10 +79,14 @@ export default function CubeTab() {
     }
   }
 
+  useEffect(() => {
+    if (authed && gate === 'ok') void load()
+  }, [authed, gate])
+
   useDidShow(() => {
     consumeAuthBack()
     if (!getToken()) return
-    void load()
+    if (gate === 'ok') void load()
   })
 
   const join = async () => {
@@ -123,6 +128,17 @@ export default function CubeTab() {
 
   if (!authed) {
     return <LoginGate title="猫立方" description="登录后可创建或加入猫立方，与猫蜜协作推进项目。" />
+  }
+
+  if (gate !== 'ok') {
+    return (
+      <>
+        <NavBar title="猫立方" />
+        <View className={`page cube-page ${fontClass()}`}>
+          <OnboardGateView state={gate} onRetry={recheck} />
+        </View>
+      </>
+    )
   }
 
   return (
