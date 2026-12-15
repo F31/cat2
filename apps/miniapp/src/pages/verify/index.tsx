@@ -72,7 +72,7 @@ const CERT_ERR_TEXT: Record<number, string> = {
   100002: '姓名与证件号不一致，请核对后重试',
   100008: '请先完成实名认证',
   100009: '目标组织不存在、已停用或尚未通过企业/机构认证',
-  100010: '实名认证审核中，请勿重复提交',
+  100010: '认证审核中，请勿重复提交',
   100011: '请选择目标企业/组织',
   100012: '身份证照片与填写的姓名/证件号不一致，请核对后重新提交',
 }
@@ -201,7 +201,8 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
 
   const realname = certs.find((c) => c.cert_type === 1) ?? null
   const realnamePending = realname?.status === 0
-  const passed = realname?.status === 1 && realnameStatus === 1
+  // 实名是否通过：以最新实名认证记录为准（identity.realname_status 可能因历史数据不同步）
+  const passed = realname ? realname.status === 1 : realnameStatus === 1
   const rejected = realname?.status === 2
 
   const submitRealname = async () => {
@@ -456,14 +457,23 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
   }
 
   if (focusedKind === 0) {
-    const rows: Array<{ type: number; title: string; desc: string; icon: string; path: string; types?: number[] }> = [
-      { type: 1, title: '实名认证', desc: '姓名 + 身份证号', icon: '证', path: '/pages/verify/person' },
-      { type: 2, title: '个人认证', desc: '个人身份与标签（5.7）', icon: '人', path: '/pages/verify/qualification' },
-      {
-        type: 3, types: [3, 6], title: '组织关系认证',
-        desc: '你在组织中的职务 / 组织间关系，详情页可切换两类（5.7）', icon: '关', path: '/pages/verify/person-enterprise',
-      },
-    ]
+    const rows: Array<{ type: number; title: string; desc: string; icon: string; path: string; types?: number[] }> =
+      identityType === 2
+        ? [
+            { type: 1, title: '实名认证', desc: '姓名 + 身份证号', icon: '证', path: '/pages/verify/person' },
+            {
+              type: 6, types: [6], title: '组织关系认证',
+              desc: '申请认证其他组织身份；审核并批准加入本组织的个人认证', icon: '关', path: '/pages/verify/org-relation',
+            },
+          ]
+        : [
+            { type: 1, title: '实名认证', desc: '姓名 + 身份证号', icon: '证', path: '/pages/verify/person' },
+            { type: 2, title: '个人认证', desc: '个人身份与标签（5.7）', icon: '人', path: '/pages/verify/qualification' },
+            {
+              type: 3, types: [3, 6], title: '组织关系认证',
+              desc: '你在组织中的职务 / 组织间关系，详情页可切换两类（5.7）', icon: '关', path: '/pages/verify/person-enterprise',
+            },
+          ]
     return (
       <View className={`verify-page ${fontClass()}`}>
         <StateView loading={loading} error={error} onRetry={() => void load()}>
@@ -927,6 +937,59 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
                 </View>
               ))
             )}
+
+            {/* 批准加入本组织的个人认证（cert_type=3）/ 组织关系认证（cert_type=6） */}
+            {identityType === 2 ? (
+              <>
+                <View className="detail-block">
+                  <Text className="detail-block__title">待我审核的加入申请（{pendingCerts.length}）</Text>
+                  <Text className="detail-block__body">
+                    用户申请加入本组织（个人组织认证）或认证与其它组织的关系时，由本组织管理员审核。
+                  </Text>
+                </View>
+                {pendingCerts.length === 0 ? (
+                  <Text className="detail-block__body">暂无待审核的加入申请</Text>
+                ) : (
+                  pendingCerts.map((c) => (
+                    <View key={`focus-pc-${String(c.id)}`} className="detail-block">
+                      <Text className="detail-block__title">
+                        {CERT_LABELS[c.cert_type] ?? '认证'} · 认证 #{String(c.id)}
+                      </Text>
+                      <Text className="detail-block__body">
+                        {c.extra?.real_name ? `申请人：${c.extra.real_name}　` : ''}
+                        {c.extra?.position ? `职务：${c.extra.position}` : ''}
+                      </Text>
+                      {c.cert_type === 6 ? (
+                        <Text className="detail-block__body">
+                          关系：{c.extra?.relation_label || '—'}　主体组织：{c.extra?.anchor_org_id || '—'}
+                        </Text>
+                      ) : null}
+                      <Text className="form-field__label">
+                        提交于 {c.submitted_at ? c.submitted_at.slice(0, 16).replace('T', ' ') : ''} · 材料{' '}
+                        {c.material_file_ids?.length ?? 0} 份
+                      </Text>
+                      {(c.material_file_ids?.length ?? 0) > 0 ? (
+                        <Text
+                          className="detail-block__body"
+                          style={{ color: '#2f54eb' }}
+                          onClick={() => void previewMaterials(c.material_file_ids ?? [])}
+                        >
+                          查看认证材料 ›
+                        </Text>
+                      ) : null}
+                      <View className="detail-actions" style={{ marginTop: '16px' }}>
+                        <Button size="mini" className="btn-primary" onClick={() => void decideOrgCert(String(c.id), true)}>
+                          批准加入
+                        </Button>
+                        <Button size="mini" className="btn-secondary" onClick={() => void decideOrgCert(String(c.id), false)}>
+                          驳回
+                        </Button>
+                      </View>
+                    </View>
+                  ))
+                )}
+              </>
+            ) : null}
           </>
         ) : null}
       </StateView>

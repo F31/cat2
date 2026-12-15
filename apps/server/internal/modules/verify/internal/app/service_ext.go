@@ -37,7 +37,7 @@ var (
 	// ErrRelationInvalid 组织关系认证入参不合法（主体组织/关联组织/关系描述/有效期）。
 	ErrRelationInvalid  = errors.New("verify: 请选择主体组织与关联组织，并填写关系名称（有效期格式为 YYYY-MM-DD）")
 	ErrAffAlreadyExists = errors.New("verify: 该用户已是组织成员")
-	ErrCertPending      = errors.New("verify: 实名认证审核中，请勿重复提交")
+	ErrCertPending      = errors.New("verify: 认证审核中，请勿重复提交")
 	ErrIDCardMaterials  = errors.New("verify: 请上传身份证正反面两张图片")
 )
 

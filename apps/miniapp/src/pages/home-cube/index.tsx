@@ -31,11 +31,11 @@ export default function CubeTab() {
     try {
       await ensureLogin()
       const [me, certs] = await Promise.all([api.me(), api.myCerts().catch(() => ({ items: [] }))])
-      if (me.realname_status === 1) {
+      const cert = (certs.items ?? []).find((c) => c.cert_type === 1)
+      if (me.realname_status === 1 || cert?.status === 1) {
         void Taro.navigateTo({ url: '/pages/cube/create' })
         return
       }
-      const cert = (certs.items ?? []).find((c) => c.cert_type === 1)
       if (cert?.status === 0) {
         await Taro.showModal({
           title: '实名审核中',
