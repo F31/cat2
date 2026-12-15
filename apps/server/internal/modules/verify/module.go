@@ -422,6 +422,8 @@ func writeVerifyErr(w http.ResponseWriter, err error) {
 		writeErr(w, codeOnboardRequired, err.Error())
 	case errors.Is(err, app.ErrRelationInvalid):
 		writeErr(w, codeCertInvalid, err.Error())
+	case errors.Is(err, app.ErrIdentityTypeNotAllowed):
+		writeErr(w, codeCertInvalid, err.Error())
 	case errors.Is(err, domain.ErrAlreadyVerified):
 		writeErr(w, codeAlreadyRealname, err.Error())
 	case errors.Is(err, domain.ErrUnsupportedCertType):

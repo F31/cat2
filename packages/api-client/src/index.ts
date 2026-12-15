@@ -477,6 +477,12 @@ export interface Cert {
   user_id: string
   cert_type: number
   target_org_id?: string
+  /** 目标/所属/关联组织名称 */
+  target_org_name?: string
+  /** 申请人名片名称（个人姓名或组织名称） */
+  applicant_name?: string
+  /** 组织关系认证的主体组织名称 */
+  anchor_org_name?: string
   status: number
   reject_reason?: string
   /** 认证材料文件 id（审核方用于预览） */

@@ -4,6 +4,10 @@ export interface AdminCert {
   id: string
   user_id: string
   cert_type: number
+  target_org_id?: string
+  target_org_name?: string
+  applicant_name?: string
+  anchor_org_name?: string
   status: number
   reject_reason?: string
   material_file_ids?: string[]

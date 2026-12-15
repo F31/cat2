@@ -5,7 +5,7 @@ import { adminApi, type AdminCert, type RealnameDetail } from '../api/admin'
 import DataTable from '../components/DataTable'
 import MediaThumb from '../components/MediaThumb'
 
-const CERT_TYPE: Record<number, string> = { 1: '实名认证', 2: '个人资质认证', 3: '个人组织认证', 4: '企业认证', 5: '机构认证' }
+const CERT_TYPE: Record<number, string> = { 1: '实名认证', 2: '个人认证', 3: '个人组织认证', 4: '企业认证', 5: '机构认证', 6: '组织关系认证' }
 const FIELD_LABEL: Record<string, string> = {
   real_name: '姓名',
   identity_label: '个人身份 / 标签',
@@ -173,13 +173,16 @@ export default function VerifyCerts({ fixedType = 0, group }: { fixedType?: numb
     { title: '认证ID', dataIndex: 'id' },
     {
       title: '姓名 / 主体',
-      render: (_, r) => r.extra?.real_name || r.extra?.company_name || r.extra?.org_name || r.user_id,
+      render: (_, r) =>
+        r.applicant_name || r.extra?.real_name || r.extra?.company_name || r.extra?.org_name || r.user_id,
     },
     { title: '类型', dataIndex: 'cert_type', render: (v: number) => CERT_TYPE[v] ?? v },
     {
       title: '申请信息',
       render: (_, r) => (
         <div style={{ fontSize: 12, maxWidth: 320 }}>
+          {r.target_org_name ? <div>目标组织：{r.target_org_name}</div> : null}
+          {r.anchor_org_name ? <div>主体组织：{r.anchor_org_name}</div> : null}
           {Object.entries(r.extra ?? {})
             .filter(([k, v]) => k !== 'ocr_status' && String(v ?? '').trim())
             .map(([k, v]) => (
@@ -249,7 +252,14 @@ export default function VerifyCerts({ fixedType = 0, group }: { fixedType?: numb
   const kw = keyword.trim().toLowerCase()
   const visible = kw
     ? rows.filter((r) =>
-        [r.user_id, String(r.cert_type), JSON.stringify(r.extra ?? '')]
+        [
+          r.user_id,
+          String(r.cert_type),
+          r.applicant_name ?? '',
+          r.target_org_name ?? '',
+          r.anchor_org_name ?? '',
+          JSON.stringify(r.extra ?? ''),
+        ]
           .join(' ')
           .toLowerCase()
           .includes(kw),
@@ -416,6 +426,15 @@ export default function VerifyCerts({ fixedType = 0, group }: { fixedType?: numb
               <Descriptions.Item label="提交时间">
                 {detailCert.submitted_at ? detailCert.submitted_at.slice(0, 19).replace('T', ' ') : '—'}
               </Descriptions.Item>
+              {detailCert.applicant_name ? (
+                <Descriptions.Item label="申请人 / 组织">{detailCert.applicant_name}</Descriptions.Item>
+              ) : null}
+              {detailCert.target_org_name ? (
+                <Descriptions.Item label="目标 / 关联组织">{detailCert.target_org_name}</Descriptions.Item>
+              ) : null}
+              {detailCert.anchor_org_name ? (
+                <Descriptions.Item label="主体组织">{detailCert.anchor_org_name}</Descriptions.Item>
+              ) : null}
               {Object.entries(detailCert.extra ?? {}).map(([k, v]) => (
                 <Descriptions.Item key={k} label={FIELD_LABEL[k] ?? k}>
                   {v ? formatExtraValue(k, v) : '—'}

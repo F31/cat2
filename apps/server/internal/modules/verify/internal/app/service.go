@@ -252,7 +252,7 @@ func (s *Service) Certify(ctx context.Context, userID int64, in contract.Certify
 	if err := s.identity.MarkRealname(ctx, userID, rs); err != nil {
 		return contract.Cert{}, err
 	}
-	return toContract(rec), nil
+	return s.certDTO(ctx, rec), nil
 }
 
 // certifyManual 实名人工审核：本地严格校验 + 身份证正反面材料，进入平台待审。
@@ -338,7 +338,7 @@ func (s *Service) certifyManual(ctx context.Context, userID int64, in contract.C
 	if err := s.identity.MarkRealname(ctx, userID, 0); err != nil {
 		return contract.Cert{}, err
 	}
-	return toContract(rec), nil
+	return s.certDTO(ctx, rec), nil
 }
 
 // precheckIDCard 对身份证正面做 OCR 预检：姓名/证件号一致性 + 质量警告。
@@ -407,7 +407,7 @@ func (s *Service) CertsOf(ctx context.Context, userID int64) ([]contract.Cert, e
 	}
 	out := make([]contract.Cert, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, toContract(r))
+		out = append(out, s.certDTO(ctx, r))
 	}
 	return out, nil
 }
@@ -715,6 +715,44 @@ func (s *Service) AnonymizeUser(ctx context.Context, userID int64) error {
 		}
 	}
 	return nil
+}
+
+// certDTO 输出认证记录时补充展示所需的名称（申请人/目标组织/主体组织）。
+func (s *Service) certDTO(ctx context.Context, c infra.Cert) contract.Cert {
+	item := toContract(c)
+	if s.entities == nil {
+		return item
+	}
+	nameOf := func(typ string, id int64) string {
+		if id == 0 {
+			return ""
+		}
+		info, err := s.entities.Resolve(ctx, entityref.Ref{Type: typ, ID: id})
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(info.Title)
+	}
+	if c.TargetOrgID > 0 {
+		item.TargetOrgName = nameOf("org", c.TargetOrgID)
+	}
+	if c.UserID > 0 {
+		item.ApplicantName = nameOf("user", c.UserID)
+		if item.ApplicantName == "" {
+			item.ApplicantName = nameOf("org", c.UserID)
+		}
+		if item.ApplicantName == "" {
+			item.ApplicantName = strings.TrimSpace(c.Extra["real_name"])
+		}
+	}
+	if c.CertType == contract.CertOrgRelation {
+		if v := strings.TrimSpace(c.Extra["anchor_org_id"]); v != "" {
+			if id, err := strconv.ParseInt(v, 10, 64); err == nil {
+				item.AnchorOrgName = nameOf("org", id)
+			}
+		}
+	}
+	return item
 }
 
 func toContract(c infra.Cert) contract.Cert {

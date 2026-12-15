@@ -8,7 +8,7 @@ import { ensureLogin } from '../../services/auth'
 import StateView from '../../components/StateView'
 import { fmtTime } from '../../utils/contentTime'
 
-const LABELS: Record<number, string> = { 1: '实名认证', 2: '个人认证', 3: '个人组织认证', 4: '企业认证', 5: '机构认证' }
+const LABELS: Record<number, string> = { 1: '实名认证', 2: '个人认证', 3: '个人组织认证', 4: '企业认证', 5: '机构认证', 6: '组织关系认证' }
 const FIELD_LABELS: Record<string, string> = {
   real_name: '姓名',
   identity_label: '个人身份 / 标签',
@@ -24,6 +24,9 @@ const FIELD_LABELS: Record<string, string> = {
   reg_no: '登记证号 / 批文号',
   contact: '联系人',
   note: '补充说明',
+  relation_label: '关系',
+  valid_until: '有效期',
+  anchor_org_id: '主体组织账号 ID',
 }
 const STATUS: Record<number, { text: string; tone: string }> = {
   0: { text: '审核中', tone: 'pending' },
@@ -63,9 +66,10 @@ export default function VerifyProgress() {
   const TYPE_FIELDS: Record<number, string[]> = {
     1: ['real_name'],
     2: ['identity_label', 'industry', 'intro'],
-    3: ['position', 'proof', 'org_name'],
+    3: ['position', 'proof'],
     4: ['company_name', 'credit_code', 'legal_person', 'contact'],
     5: ['org_name', 'org_type', 'reg_no', 'legal_person'],
+    6: ['relation_label', 'valid_until'],
   }
   const wantType = Number(router.params.type ?? 0) || 0
   const rows = certs
@@ -96,6 +100,14 @@ export default function VerifyProgress() {
                     <Text className={`verify-card__status verify-card__status--${st.tone}`}>{st.text}</Text>
                   </View>
                   <Text className="verify-card__desc">提交时间：{fmtTime(c.submitted_at) || '—'}</Text>
+                  {c.target_org_name ? (
+                    <Text className="verify-card__desc">
+                      {c.cert_type === 6 ? '关联组织' : c.cert_type === 3 ? '所属组织' : '目标组织'}：{c.target_org_name}
+                    </Text>
+                  ) : null}
+                  {c.anchor_org_name ? (
+                    <Text className="verify-card__desc">主体组织：{c.anchor_org_name}</Text>
+                  ) : null}
                   {c.reviewed_at ? <Text className="verify-card__desc">审核时间：{fmtTime(c.reviewed_at)}</Text> : null}
                   {c.status === 2 ? <Text className="verify-card__reason">驳回原因：{c.reject_reason || '材料不完整'}</Text> : null}
                   {/* 按认证类型渲染字段骨架：没有值的行显示"未填写"，不同类型字段集合不同 */}

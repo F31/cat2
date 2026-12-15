@@ -1,5 +1,5 @@
 import { fontClass } from '../../services/font'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
 import type { Cert, Affiliation } from '@catcube/api-client'
@@ -198,6 +198,18 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
   useDidShow(() => {
     void load()
   })
+
+  // 个人身份不提供组织关系认证；组织身份不提供个人组织认证申请（含旧链接/深链入口）。
+  useEffect(() => {
+    if (loading) return
+    if (identityType === 2 && (focusedKind === 3 || kind === 3)) {
+      setKind((v) => (v === 3 ? 6 : v))
+      setFocusedKind((v) => (v === 3 ? 6 : v))
+    } else if (identityType === 1 && (focusedKind === 6 || kind === 6)) {
+      setKind((v) => (v === 6 ? 3 : v))
+      setFocusedKind((v) => (v === 6 ? 3 : v))
+    }
+  }, [loading, identityType, focusedKind, kind])
 
   const realname = certs.find((c) => c.cert_type === 1) ?? null
   const realnamePending = realname?.status === 0
@@ -423,6 +435,8 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
     return { text: '去认证', tone: '' }
   }
 
+  // 认证记录中的目标组织/关联组织/所属组织名称（个人组织认证记录展示所属组织）
+  const targetOrgNameOf = (type: number) => certs.find((c) => c.cert_type === type)?.target_org_name || ''
   const reasonOf = (types: number[]) => {
     for (const t of types) {
       const c = certs.find((x) => x.cert_type === t && x.status === 2)
@@ -463,15 +477,15 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
             { type: 1, title: '实名认证', desc: '姓名 + 身份证号', icon: '证', path: '/pages/verify/person' },
             {
               type: 6, types: [6], title: '组织关系认证',
-              desc: '申请认证其他组织身份；审核并批准加入本组织的个人认证', icon: '关', path: '/pages/verify/org-relation',
+              desc: '申请认证与其它组织的关系；审核并批准加入本组织的个人申请 / 组织申请', icon: '关', path: '/pages/verify/org-relation',
             },
           ]
         : [
             { type: 1, title: '实名认证', desc: '姓名 + 身份证号', icon: '证', path: '/pages/verify/person' },
             { type: 2, title: '个人认证', desc: '个人身份与标签（5.7）', icon: '人', path: '/pages/verify/qualification' },
             {
-              type: 3, types: [3, 6], title: '组织关系认证',
-              desc: '你在组织中的职务 / 组织间关系，详情页可切换两类（5.7）', icon: '关', path: '/pages/verify/person-enterprise',
+              type: 3, types: [3], title: '个人组织认证',
+              desc: '你在组织中的职务，由所属组织管理员审核', icon: '关', path: '/pages/verify/person-enterprise',
             },
           ]
     return (
@@ -518,6 +532,11 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
                   <Text className={`verify-card__status verify-card__status--${statusOf(r.type).tone}`}>{statusOf(r.type).text}</Text>
                 </View>
                 <Text className="verify-card__desc">{r.desc}</Text>
+                {targetOrgNameOf(r.type) ? (
+                  <Text className="verify-card__desc">
+                    {r.type === 6 ? '关联组织' : r.type === 3 ? '所属组织' : '目标组织'}：{targetOrgNameOf(r.type)}
+                  </Text>
+                ) : null}
                 {reasonOf(r.types ?? [r.type]) ? (
                   <Text className="verify-card__desc" style={{ color: '#cf1322', marginTop: 4 }}>
                     驳回原因：{reasonOf(r.types ?? [r.type])}
@@ -538,6 +557,11 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
                   <Text className={`verify-card__status verify-card__status--${statusOf(r.type).tone}`}>{statusOf(r.type).text}</Text>
                 </View>
                 <Text className="verify-card__desc">{r.desc}</Text>
+                {targetOrgNameOf(r.type) ? (
+                  <Text className="verify-card__desc">
+                    {r.type === 6 ? '关联组织' : r.type === 3 ? '所属组织' : '目标组织'}：{targetOrgNameOf(r.type)}
+                  </Text>
+                ) : null}
                 {reasonOf(r.types ?? [r.type]) ? (
                   <Text className="verify-card__desc" style={{ color: '#cf1322', marginTop: 4 }}>
                     驳回原因：{reasonOf(r.types ?? [r.type])}
@@ -593,22 +617,6 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
               onClick={() => { resetForm(); setFocusedKind(5); setKind(5) }}
             >
               机构认证
-            </Text>
-          </View>
-        ) : null}
-        {focusedKind === 3 || focusedKind === 6 ? (
-          <View className="tabs">
-            <Text
-              className={focusedKind === 3 ? 'tabs__item tabs__item--active' : 'tabs__item'}
-              onClick={() => { resetForm(); setFocusedKind(3); setKind(3) }}
-            >
-              个人组织认证
-            </Text>
-            <Text
-              className={focusedKind === 6 ? 'tabs__item tabs__item--active' : 'tabs__item'}
-              onClick={() => { resetForm(); setFocusedKind(6); setKind(6) }}
-            >
-              组织关系认证
             </Text>
           </View>
         ) : null}
@@ -719,7 +727,10 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
           .filter((c) => c.cert_type !== 1)
           .map((c) => (
             <View key={String(c.id)} className="list-row">
-              <Text className="list-row__title">{CERT_LABELS[c.cert_type] ?? `类型 ${c.cert_type}`}</Text>
+              <Text className="list-row__title">
+                {CERT_LABELS[c.cert_type] ?? `类型 ${c.cert_type}`}
+                {c.target_org_name ? ` · ${c.target_org_name}` : ''}
+              </Text>
               <Text className="list-row__meta">{STATUS_TEXT[c.status] ?? c.status}</Text>
             </View>
           ))}
@@ -775,7 +786,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
             <Uploader label="认证材料（必传）" required max={3} value={materials} onChange={setMaterials} />
             <FormField label="补充说明（可选）" value={extra} onChange={setExtra} />
             <Button className="btn-primary" loading={submitting} onClick={() => void submitMaterialCert()}>
-              提交{kind === 3 ? '企业审核' : '平台审核'}
+              提交{kind === 3 ? '企业审核' : kind === 6 ? '关联组织审核' : '平台审核'}
             </Button>
             {/* 本类型的认证记录详情（字段按类型不同，与其它类型不是同一张页） */}
             <Button
@@ -849,11 +860,14 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
                 </Text>
                 {c.cert_type === 6 ? (
                   <>
+                    {c.target_org_name ? (
+                      <Text className="detail-block__body">关联组织：{c.target_org_name}</Text>
+                    ) : null}
+                    {c.anchor_org_name ? (
+                      <Text className="detail-block__body">主体组织：{c.anchor_org_name}</Text>
+                    ) : null}
                     <Text className="detail-block__body">
-                      关系：{c.extra?.relation_label || '—'}
-                    </Text>
-                    <Text className="detail-block__body">
-                      主体组织账号：{c.extra?.anchor_org_id || '—'}　有效期：
+                      关系：{c.extra?.relation_label || '—'}　有效期：
                       {c.extra?.valid_until || '长期'}
                     </Text>
                   </>
@@ -953,16 +967,34 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
                   pendingCerts.map((c) => (
                     <View key={`focus-pc-${String(c.id)}`} className="detail-block">
                       <Text className="detail-block__title">
-                        {CERT_LABELS[c.cert_type] ?? '认证'} · 认证 #{String(c.id)}
+                        {c.cert_type === 6
+                          ? '组织申请 · 组织关系认证'
+                          : c.cert_type === 3
+                            ? '个人申请 · 个人组织认证'
+                            : (CERT_LABELS[c.cert_type] ?? '认证')}{' '}
+                        · 认证 #{String(c.id)}
                       </Text>
                       <Text className="detail-block__body">
-                        {c.extra?.real_name ? `申请人：${c.extra.real_name}　` : ''}
+                        {c.applicant_name || c.extra?.real_name
+                          ? `申请人：${c.applicant_name || c.extra?.real_name}　`
+                          : ''}
                         {c.extra?.position ? `职务：${c.extra.position}` : ''}
                       </Text>
+                      {c.cert_type === 3 && c.target_org_name ? (
+                        <Text className="detail-block__body">申请加入：{c.target_org_name}</Text>
+                      ) : null}
                       {c.cert_type === 6 ? (
-                        <Text className="detail-block__body">
-                          关系：{c.extra?.relation_label || '—'}　主体组织：{c.extra?.anchor_org_id || '—'}
-                        </Text>
+                        <>
+                          {c.target_org_name ? (
+                            <Text className="detail-block__body">关联组织：{c.target_org_name}</Text>
+                          ) : null}
+                          {c.anchor_org_name ? (
+                            <Text className="detail-block__body">主体组织：{c.anchor_org_name}</Text>
+                          ) : null}
+                          <Text className="detail-block__body">
+                            关系：{c.extra?.relation_label || '—'}　有效期：{c.extra?.valid_until || '长期'}
+                          </Text>
+                        </>
                       ) : null}
                       <Text className="form-field__label">
                         提交于 {c.submitted_at ? c.submitted_at.slice(0, 16).replace('T', ' ') : ''} · 材料{' '}

@@ -693,8 +693,26 @@ type capProvider struct{ m *Module }
 func (capProvider) Name() string { return "profile" }
 
 func (p capProvider) Has(ctx context.Context, userID int64, capability string) (bool, error) {
-	if capability != "profile.onboarded" {
-		return false, nil
+	switch capability {
+	case "profile.onboarded":
+		return p.m.svc.IsOnboarded(ctx, userID)
+	case "profile.identity.personal", "profile.identity.org":
+		identity := int16(0)
+		if card, err := p.m.svc.PublicCard(ctx, userID); err == nil {
+			identity = card.IdentityType
+		}
+		// 名片尚未生成时（如刚通过入驻审核、异步建名片前）以已通过的入驻身份为准
+		if identity != 1 && identity != 2 {
+			if o, err := p.m.svc.MyOnboarding(ctx, userID); err == nil && o.Status == 1 &&
+				(o.IdentityType == 1 || o.IdentityType == 2) {
+				identity = int16(o.IdentityType)
+			}
+		}
+		want := int16(1)
+		if capability == "profile.identity.org" {
+			want = 2
+		}
+		return identity == want, nil
 	}
-	return p.m.svc.IsOnboarded(ctx, userID)
+	return false, nil
 }

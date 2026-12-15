@@ -39,6 +39,8 @@ var (
 	ErrAffAlreadyExists = errors.New("verify: 该用户已是组织成员")
 	ErrCertPending      = errors.New("verify: 认证审核中，请勿重复提交")
 	ErrIDCardMaterials  = errors.New("verify: 请上传身份证正反面两张图片")
+	// ErrIdentityTypeNotAllowed 当前入驻身份不能申请该认证类型（个人/组织的申请范围不同）。
+	ErrIdentityTypeNotAllowed = errors.New("当前入驻身份不可申请该认证")
 )
 
 // maxMaterialsDefault 每类认证/核验最多材料数（PRD 8.4）默认值；
@@ -55,7 +57,31 @@ func (s *Service) maxMaterials() int {
 
 // CertifyFor 提交非实名类认证（2~5）：材料必填、进入平台/企业待审。
 func (s *Service) CertifyFor(ctx context.Context, userID int64, in contract.CertifyInput) (contract.Cert, error) {
+	// 身份与可申请认证类型必须匹配：个人只能申请个人认证/个人组织认证，组织只能申请组织关系认证。
+	switch in.CertType {
+	case contract.CertPersonal, contract.CertPersonEnterprise:
+		if !s.identityTypeIs(ctx, userID, false) {
+			return contract.Cert{}, ErrIdentityTypeNotAllowed
+		}
+	case contract.CertOrgRelation:
+		if !s.identityTypeIs(ctx, userID, true) {
+			return contract.Cert{}, ErrIdentityTypeNotAllowed
+		}
+	}
 	return s.certify(ctx, userID, in, true)
+}
+
+// identityTypeIs 按名片当前身份判断（与小程序认证中心展示口径一致）。
+func (s *Service) identityTypeIs(ctx context.Context, userID int64, org bool) bool {
+	if s.policy == nil {
+		return true // 测试/未装配时不阻断
+	}
+	capability := "profile.identity.personal"
+	if org {
+		capability = "profile.identity.org"
+	}
+	ok, err := s.policy.Has(ctx, s.policy.NewActor(userID, 1), capability)
+	return err == nil && ok
 }
 
 // CertifyForAdmin 后台代组织提交认证：管理员已做主体核验，不再要求组织账号个人实名。
@@ -137,7 +163,7 @@ func (s *Service) certify(ctx context.Context, userID int64, in contract.Certify
 			_ = s.media.Own(ctx, id, fmt.Sprintf("user:%d", userID))
 		}
 	}
-	return toContract(rec), nil
+	return s.certDTO(ctx, rec), nil
 }
 
 // onboarded 是否已通过入驻审核（组织关系认证要求"审核组织必须是入驻用户"）。
@@ -220,7 +246,7 @@ func (s *Service) certifyOrgRelation(ctx context.Context, userID int64, in contr
 			_ = s.media.Own(ctx, id, fmt.Sprintf("user:%d", userID))
 		}
 	}
-	return toContract(rec), nil
+	return s.certDTO(ctx, rec), nil
 }
 
 // RevokeCert 撤销已通过的认证：回到「已驳回/未认证」，并撤下对应标识与组织管理员关系。
@@ -416,7 +442,7 @@ func (s *Service) AdminCerts(ctx context.Context, certType, status int16, limit 
 	}
 	out := make([]contract.Cert, 0, len(rows))
 	for _, c := range rows {
-		item := toContract(c)
+		item := s.certDTO(ctx, c)
 		if c.CertType == 1 && len(c.RealNameEnc) > 0 && s.enc != nil {
 			if raw, derr := s.enc.Decrypt(c.RealNameEnc); derr == nil {
 				if item.Extra == nil {
@@ -438,7 +464,7 @@ func (s *Service) PendingCerts(ctx context.Context, reviewerType int16, orgID in
 	}
 	out := make([]contract.Cert, 0, len(rows))
 	for _, c := range rows {
-		item := toContract(c)
+		item := s.certDTO(ctx, c)
 		// 实名类认证：列表直接展示姓名（解密后写入 extra.real_name，仅认证审核权限可见）。
 		if c.CertType == 1 && len(c.RealNameEnc) > 0 && s.enc != nil {
 			if raw, derr := s.enc.Decrypt(c.RealNameEnc); derr == nil {
@@ -462,7 +488,7 @@ func (s *Service) PendingOrgCerts(ctx context.Context, reviewerID int64, limit i
 	}
 	out := make([]contract.Cert, 0, len(rows))
 	for _, c := range rows {
-		out = append(out, toContract(c))
+		out = append(out, s.certDTO(ctx, c))
 	}
 	return out, nil
 }

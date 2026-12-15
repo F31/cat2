@@ -89,10 +89,16 @@ const (
 
 // Cert 认证申请。
 type Cert struct {
-	ID              int64             `json:"id,string"`
-	UserID          int64             `json:"user_id,string"`
-	CertType        int16             `json:"cert_type"`
-	TargetOrgID     int64             `json:"target_org_id,string,omitempty"`
+	ID          int64 `json:"id,string"`
+	UserID      int64 `json:"user_id,string"`
+	CertType    int16 `json:"cert_type"`
+	TargetOrgID int64 `json:"target_org_id,string,omitempty"`
+	// TargetOrgName 目标/关联/所属组织名称（由名片解析，展示记录用）
+	TargetOrgName string `json:"target_org_name,omitempty"`
+	// ApplicantName 申请人名片名称（个人姓名或组织名称）
+	ApplicantName string `json:"applicant_name,omitempty"`
+	// AnchorOrgName 主体组织名称（组织关系认证的 extra.anchor_org_id 解析）
+	AnchorOrgName   string            `json:"anchor_org_name,omitempty"`
 	Status          int16             `json:"status"`
 	RejectReason    string            `json:"reject_reason,omitempty"`
 	MaterialFileIDs FileIDList        `json:"material_file_ids,omitempty"`
