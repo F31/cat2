@@ -31,8 +31,8 @@ export default function IdentityChoose() {
   const choose = (type: 1 | 2) => {
     if (busy) return
     setBusy(type)
-    // 统一走新的入驻页（身份由入驻审核决定），不再调用旧的身份设置与旧入驻页
-    void Taro.redirectTo({ url: `/pages/onboarding/index?type=${String(type)}` }).catch(() => setBusy(0))
+    // 统一进入新的入驻身份选择页，不预设个人/组织；身份由入驻审核决定
+    void Taro.redirectTo({ url: '/pages/onboarding/index' }).catch(() => setBusy(0))
   }
 
   const skip = () => {
