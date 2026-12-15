@@ -49,7 +49,7 @@ export default function OnboardingPage() {
     try {
       await ensureLogin()
       const res = await api.myOnboarding()
-      setCurrent(res && res.id ? res : null)
+      setCurrent(res && res.id && res.id !== '0' ? res : null)
       const certs = await api.myCerts().catch(() => ({ items: [] }))
       setOrgCertified(
         (certs.items ?? []).some((c) => (c.cert_type === 4 || c.cert_type === 5) && c.status === 1),

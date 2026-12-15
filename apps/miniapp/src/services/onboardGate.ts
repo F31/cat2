@@ -5,7 +5,7 @@ import { api } from './request'
 export async function onboardedState(): Promise<boolean | null> {
   try {
     const o = await api.myOnboarding()
-    return Boolean(o && o.id && o.status === 1)
+    return Boolean(o && o.id && o.id !== '0' && o.status === 1)
   } catch {
     // 查询失败返回 null：调用方必须按「未确认入驻」处理，不得默认已入驻
     return null

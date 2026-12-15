@@ -150,7 +150,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
       // 入驻状态：0 待审 / 1 已入驻 / 2 已驳回 / 无记录=去核验
       try {
         const ob = await api.myOnboarding()
-        if (ob && ob.id) {
+        if (ob && ob.id && ob.id !== '0') {
           setIdentityType(ob.identity_type || 1)
           setIdentityName(ob.name || '')
           setIdentityOrg(ob.org_name || '')
@@ -165,6 +165,10 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
             setOnboardingText('未通过')
             setOnboardingTone('bad')
           }
+        } else {
+          // 空入驻记录（id=0 或缺失）是「未入驻」，不是「审核中」
+          setOnboardingText('未入驻')
+          setOnboardingTone('')
         }
       } catch {
         // 不能静默当成“未入驻”：加载失败时明确提示并允许重试
@@ -532,6 +536,8 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
             ) : null}
           </View>
 
+          {rows.length > 0 ? (
+            <>
           <Text className="verify-section">个人认证</Text>
           {rows.slice(0, 2).map((r) => (
             <View key={r.type} className="verify-card" onClick={() => (r.path ? openCert(r.path, r.type) : setKind(r.type))}>
@@ -581,6 +587,9 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
               <Text className="verify-card__arrow">›</Text>
             </View>
           ))}
+
+            </>
+          ) : null}
 
           <Text className="verify-section">认证进度</Text>
           <View className="verify-card verify-card--progress" onClick={() => Taro.navigateTo({ url: '/pages/verify/progress' })}>

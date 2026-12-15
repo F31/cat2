@@ -61,7 +61,7 @@ type IdentityChange struct {
 // Onboarding 入驻申请/审核结果。
 // 个人：name 必填、avatar 建议但不强制；组织：org_name + 营业执照/资质文件必填。
 type Onboarding struct {
-	ID             int64      `json:"id,string"`
+	ID             int64      `json:"id,string,omitempty"`
 	UserID         int64      `json:"user_id,string"`
 	IdentityType   Int16      `json:"identity_type"`
 	Name           string     `json:"name,omitempty"`

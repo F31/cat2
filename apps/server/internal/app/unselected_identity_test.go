@@ -72,3 +72,17 @@ func TestNewUserIdentityUnselectedUntilOnboarding(t *testing.T) {
 		t.Fatalf("入驻通过后 identity_type 应写回 1: %+v", me)
 	}
 }
+
+// 未提交入驻时不能返回 id="0" + status=0，否则前端会误显示为「审核中」。
+func TestEmptyOnboardingHasNoZeroID(t *testing.T) {
+	h := newTestApp(t)
+	_, tok := loginUser(t, h)
+	_, env := h.do(http.MethodGet, "/api/mp/v1/onboarding/me", tok, nil)
+	var data map[string]any
+	if err := json.Unmarshal(env.Data, &data); err != nil {
+		t.Fatalf("解析入驻状态失败: %v", err)
+	}
+	if id, ok := data["id"]; ok && fmt.Sprint(id) == "0" {
+		t.Fatalf("无入驻记录时不应返回 id=0: %s", string(env.Data))
+	}
+}
