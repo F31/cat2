@@ -878,10 +878,13 @@ func (s *Service) SubjectType() string { return "profile" }
 
 // HandleCertificationApproved 订阅 verify.CertificationApproved：锁定认证主体字段
 // （实名锁定 name；企业认证锁定 name/subject_type_code/region_code），此后不可自改。
+// 企业/机构认证通过即视为完成「组织入驻」，避免认证已通过但小程序仍显示未入驻。
 func (s *Service) HandleCertificationApproved(ctx context.Context, e eventbus.Event) error {
 	var p struct {
-		UserID   int64 `json:"user_id,string"`
-		CertType int16 `json:"cert_type"`
+		UserID   int64  `json:"user_id,string"`
+		CertType int16  `json:"cert_type"`
+		OrgName  string `json:"org_name"`
+		OrgType  string `json:"org_type"`
 	}
 	if err := json.Unmarshal(e.Payload, &p); err != nil {
 		return err
@@ -889,11 +892,44 @@ func (s *Service) HandleCertificationApproved(ctx context.Context, e eventbus.Ev
 	if p.UserID == 0 {
 		return nil
 	}
-	fields := lockedFieldsFor(p.CertType)
-	if len(fields) == 0 {
+	if fields := lockedFieldsFor(p.CertType); len(fields) > 0 {
+		if err := s.repo.SetLockedFields(ctx, p.UserID, fields); err != nil {
+			return err
+		}
+	}
+	if p.CertType != 4 && p.CertType != 5 {
 		return nil
 	}
-	return s.repo.SetLockedFields(ctx, p.UserID, fields)
+	// 已有通过的入驻记录则无需处理
+	if cur, err := s.repo.LatestOnboarding(ctx, p.UserID); err == nil && cur.Status == 1 {
+		return nil
+	} else if err != nil && !errors.Is(err, infra.ErrNotFound) {
+		return err
+	}
+	orgName := strings.TrimSpace(p.OrgName)
+	if orgName == "" {
+		if card, err := s.GetMyCard(ctx, p.UserID); err == nil {
+			orgName = strings.TrimSpace(card.Name)
+		}
+	}
+	if orgName == "" {
+		return nil
+	}
+	orgType := strings.TrimSpace(p.OrgType)
+	if orgType == "" {
+		orgType = "企业"
+		if p.CertType == 5 {
+			orgType = "机构"
+		}
+	}
+	rec := infra.Onboarding{
+		ID: int64(ids.New()), UserID: p.UserID, IdentityType: 2, Name: orgName, OrgName: orgName,
+		Extra: map[string]any{
+			"org_type_code": orgType, "region_code": "", "industry_codes": []string{},
+			"need_codes": []string{}, "intro": "",
+		},
+	}
+	return s.repo.SubmitApprovedOnboarding(ctx, rec)
 }
 
 // lockedFieldsFor 认证类型 → 锁定字段集合（一期实名 cert_type=1）。

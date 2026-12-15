@@ -372,6 +372,13 @@ func (s *Service) ReviewCert(ctx context.Context, certID, reviewerID int64, revi
 			return nil
 		}
 		payload := contract.CertificationPayload{UserID: c.UserID, CertType: c.CertType, BadgeCode: badge}
+		if c.CertType == contract.CertEnterprise || c.CertType == contract.CertInstitution {
+			payload.OrgName = s.displayName(ctx, c.UserID)
+			payload.OrgType = "企业"
+			if c.CertType == contract.CertInstitution {
+				payload.OrgType = "机构"
+			}
+		}
 		return s.bus.Publish(ctx, tx, contract.NewCertificationApproved(ids.New().String(), payload))
 	}); err != nil {
 		return err

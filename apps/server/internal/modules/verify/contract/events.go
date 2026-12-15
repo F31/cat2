@@ -54,6 +54,9 @@ type CertificationPayload struct {
 	Reason    string `json:"reason,omitempty"`
 	// ReviewerType 谁该审（1 平台 / 2 归属企业），Notice 据此选择收件人。
 	ReviewerType int16 `json:"reviewer_type,omitempty"`
+	// 企业/机构认证通过时带出组织名称与类型（供 profile 自动完成组织入驻）。
+	OrgName string `json:"org_name,omitempty"`
+	OrgType string `json:"org_type,omitempty"`
 }
 
 // NewCertificationApproved 构造通过事件。

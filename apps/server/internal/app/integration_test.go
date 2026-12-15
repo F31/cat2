@@ -1488,8 +1488,14 @@ func TestIntegrationContentUpdateResetsToReview(t *testing.T) {
 // 企业/机构认证账号（无个人实名）也应能发布内容：认证主体视为已核验。
 func TestIntegrationEnterpriseCertCanPublish(t *testing.T) {
 	h := newTestApp(t)
-	_, tok := loginUser(t, h)
+	uid, tok := loginUser(t, h)
 	_, adminTok := loginAdmin(t, h)
+	// 先入驻（V2.6 先入驻后实名），否则实名认证会被门槛拦截
+	if _, err := h.app.Pool.Exec(context.Background(),
+		`INSERT INTO prf_onboarding (id, user_id, identity_type, name, status, created_at) VALUES ($1,$2,1,'张三',1,now())`,
+		int64(ids.New()), uid); err != nil {
+		t.Fatalf("seed onboarding: %v", err)
+	}
 
 	// 企业认证前置：个人实名。
 	if s, e := h.do(http.MethodPost, "/api/mp/v1/certs", tok, map[string]any{
@@ -1513,7 +1519,7 @@ func TestIntegrationEnterpriseCertCanPublish(t *testing.T) {
 		t.Fatalf("企业认证审核失败: %d %+v", s, e)
 	}
 
-	_, env = h.do(http.MethodPost, "/api/mp/v1/contents", tok, map[string]any{
+	status, env := h.do(http.MethodPost, "/api/mp/v1/contents", tok, map[string]any{
 		"kind": "meeting", "title": "企业认证账号发布",
 		"tagset": map[string]any{"region": "310000", "industry": []string{"A01"}},
 		"fields": map[string]any{
@@ -1530,8 +1536,7 @@ func TestIntegrationEnterpriseCertCanPublish(t *testing.T) {
 	if item.ID == 0 {
 		t.Fatalf("创建失败: %+v", env)
 	}
-	status, env := h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/contents/%d/submit", item.ID), tok, nil)
-	_ = json.Unmarshal(env.Data, &item)
+	// V2.6 发布即展示：创建完成即为展示中，不再有“提交审核”动作
 	if status != http.StatusOK || env.Code != 0 || item.Status != 1 {
 		t.Fatalf("企业认证账号应可发布: %d %+v", status, env)
 	}

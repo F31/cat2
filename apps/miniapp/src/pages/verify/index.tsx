@@ -167,7 +167,9 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
           }
         }
       } catch {
-        /* 忽略：不影响认证列表 */
+        // 不能静默当成“未入驻”：加载失败时明确提示并允许重试
+        setOnboardingText('加载失败，点击重新加载')
+        setOnboardingTone('bad')
       }
       try {
         const [meRes, cardRes] = await Promise.all([api.me(), api.getMyCard()])
@@ -482,9 +484,16 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
                 className="btn-secondary"
                 size="mini"
                 style={{ marginTop: 8 }}
-                onClick={() => void Taro.navigateTo({ url: '/pages/onboarding/index' })}
+                onClick={() => {
+                  if (onboardingText.startsWith('加载失败')) void load()
+                  else void Taro.navigateTo({ url: '/pages/onboarding/index' })
+                }}
               >
-                {onboardingTone === 'pending' ? '查看入驻进度' : '去完成入驻'}
+                {onboardingTone === 'pending'
+                  ? '查看入驻进度'
+                  : onboardingText.startsWith('加载失败')
+                    ? '重新加载'
+                    : '去完成入驻'}
               </Button>
             ) : null}
           </View>
