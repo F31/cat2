@@ -827,13 +827,15 @@ func (s *Service) publicFrom(c infra.Card) prfcontract.Card {
 	// 联系方式只经会员揭示接口下发，不在公开名片中返回明文。
 	hasContact := len(c.ContactPhoneEnc) > 0
 	c.ContactPhoneEnc = nil
+	// 公司/职务/协会/社会身份/身份标签改为由个人认证/个人组织认证统一展示，
+	// 不再公开名片手填值，避免与认证信息冲突。
+	c.Company = ""
+	c.JobTitle = ""
+	c.Association = ""
+	c.IdentityTag = ""
 	if c.IdentityType == 2 {
-		// 组织名片不展示个人字段（公司/职务/协会/身份标签/个人背景/个人优势/个人客户与渠道）。
+		// 组织名片不展示个人字段（个人背景/个人优势/个人客户与渠道）。
 		// 这些字段只在个人名片编辑页维护，避免企业/商协会名片与个人名片混用。
-		c.Company = ""
-		c.JobTitle = ""
-		c.Association = ""
-		c.IdentityTag = ""
 		c.Background = ""
 		c.AdvantageField = ""
 		c.TargetCustomers = ""

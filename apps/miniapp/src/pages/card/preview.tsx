@@ -7,6 +7,7 @@ import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { useMediaURL } from '../../hooks/useMediaURL'
 import StateView from '../../components/StateView'
+import { personalIdentityLines, personalIdentityOfCerts } from '../../services/personalIdentity'
 
 const DEFAULT_AVATAR = require('../../assets/default-avatar.png')
 const ORG_KIND: Record<string, string> = {
@@ -88,6 +89,7 @@ export default function MyCardPreview() {
   const badgeText = (t: number) =>
     t === 1 ? '已实名' : t === 2 ? '个人认证' : t === 3 ? '个人组织认证' : t === 4 ? '企业认证' : t === 5 ? '机构认证' : t === 6 ? '组织关系' : '认证'
   const isOrg = card?.identity_type === 2
+  const identityLines = personalIdentityLines(personalIdentityOfCerts(certs))
 
   return (
     <View className={`page ${fontClass()}`}>
@@ -119,21 +121,21 @@ export default function MyCardPreview() {
 
             <Text className="form-field__hint">这是他人看到的你的名片样式；如需修改资料，点下方「编辑资料」。</Text>
 
-            {isOrg || card.company || card.job_title || card.association || card.identity_tag ? (
+            {isOrg ? (
               <View className="detail-block">
-                <Text className="detail-block__title">{isOrg ? '组织信息' : '身份信息'}</Text>
-                {isOrg ? (
-                  <Text className="detail-block__body">
-                    主体类型：{ORG_KIND[card.org_type_code ?? ''] ?? '企业/机构'}
+                <Text className="detail-block__title">组织信息</Text>
+                <Text className="detail-block__body">
+                  主体类型：{ORG_KIND[card.org_type_code ?? ''] ?? '企业/机构'}
+                </Text>
+              </View>
+            ) : identityLines.length > 0 ? (
+              <View className="detail-block">
+                <Text className="detail-block__title">身份信息</Text>
+                {identityLines.map((line) => (
+                  <Text key={line} className="detail-block__body">
+                    {line}
                   </Text>
-                ) : null}
-                {!isOrg && (card.company || card.job_title) ? (
-                  <Text className="detail-block__body">
-                    {[card.company, card.job_title].filter(Boolean).join(' · ')}
-                  </Text>
-                ) : null}
-                {!isOrg && card.association ? <Text className="detail-block__body">协会 / 社会身份：{card.association}</Text> : null}
-                {!isOrg && card.identity_tag ? <Text className="detail-block__body">身份：{card.identity_tag}</Text> : null}
+                ))}
               </View>
             ) : null}
 

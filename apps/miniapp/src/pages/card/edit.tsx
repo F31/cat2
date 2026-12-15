@@ -2,7 +2,7 @@ import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
-import type { Card } from '@catcube/api-client'
+import type { Card, Cert, PersonalIdentity } from '@catcube/api-client'
 import { api, uploadMedia } from '../../services/request'
 import { draftOnboard, AI_ONBOARD } from '../../services/ai'
 import { ensureLogin } from '../../services/auth'
@@ -11,6 +11,7 @@ import FormField from '../../components/FormField'
 import TagPicker from '../../components/TagPicker'
 import Uploader from '../../components/Uploader'
 import StateView from '../../components/StateView'
+import { personalIdentityLines, personalIdentityOfCerts } from '../../services/personalIdentity'
 
 interface FormState {
   subject_type_code: string
@@ -27,10 +28,6 @@ interface FormState {
   core_strength: string
   org_honor: string
   org_delivery: string
-  company: string
-  job_title: string
-  association: string
-  identity_tag: string
   intro: string
   contact_phone: string
 }
@@ -50,10 +47,6 @@ const EMPTY: FormState = {
   core_strength: '',
   org_honor: '',
   org_delivery: '',
-  company: '',
-  job_title: '',
-  association: '',
-  identity_tag: '',
   intro: '',
   contact_phone: '',
 }
@@ -67,6 +60,7 @@ export default function CardEdit() {
   const [error, setError] = useState(false)
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [pendingIdentity, setPendingIdentity] = useState('')
+  const [identity, setIdentity] = useState<PersonalIdentity>({})
   // 认证企业改名：待审中的新名称（审核通过后生效）
   const [pendingName, setPendingName] = useState('')
   const [cardName, setCardName] = useState('')
@@ -91,10 +85,11 @@ export default function CardEdit() {
         setPendingName(c.pending_name ?? '')
         setCardName(c.name ?? '')
         // 本人可查看并编辑自己的手机号（接口仅本人可取；不回显给他人）
-        const phone = await api
-          .myContact()
-          .then((r) => r.phone || '')
-          .catch(() => '')
+        const [phone, certs] = await Promise.all([
+          api.myContact().then((r) => r.phone || '').catch(() => ''),
+          api.myCerts().then((r) => r.items ?? []).catch(() => [] as Cert[]),
+        ])
+        setIdentity(personalIdentityOfCerts(certs))
         setForm({
           ...EMPTY,
           subject_type_code: c.subject_type_code || 'person',
@@ -111,10 +106,6 @@ export default function CardEdit() {
           core_strength: c.core_strength ?? '',
           org_honor: c.org_honor ?? '',
           org_delivery: c.org_delivery ?? '',
-          company: c.company ?? '',
-          job_title: c.job_title ?? '',
-          association: c.association ?? '',
-          identity_tag: c.identity_tag ?? '',
           intro: c.intro ?? '',
           contact_phone: phone,
         })
@@ -184,10 +175,6 @@ export default function CardEdit() {
         core_strength: form.core_strength || undefined,
         org_honor: form.org_honor || undefined,
         org_delivery: form.org_delivery || undefined,
-        company: form.company || undefined,
-        job_title: form.job_title || undefined,
-        association: form.association || undefined,
-        identity_tag: form.identity_tag || undefined,
         intro: form.intro || undefined,
         contact_phone: form.contact_phone || undefined,
       })
@@ -296,10 +283,27 @@ export default function CardEdit() {
       <TagPicker label="合作需求" required dimension="cooperation_demand" value={form.need_codes} onChange={(v) => set('need_codes', v)} />
       <TagPicker label="合作供给" required dimension="cooperation_supply" value={form.offer_codes} onChange={(v) => set('offer_codes', v)} />
       <Text className="form-field__hint">带 * 的项为必填：区域、行业、合作需求、合作供给至少各选一项。</Text>
-      <FormField label="公司" value={form.company} onChange={(v) => set('company', v)} />
-      <FormField label="职务" value={form.job_title} onChange={(v) => set('job_title', v)} />
-      <FormField label="协会 / 社会身份" value={form.association} onChange={(v) => set('association', v)} />
-      <FormField label="身份标签" value={form.identity_tag} onChange={(v) => set('identity_tag', v)} />
+      <View style={{ marginBottom: '16px' }}>
+        <Text style={{ display: 'block', fontSize: '15px', fontWeight: 600, color: '#111827', marginBottom: '6px' }}>
+          身份信息
+        </Text>
+        {personalIdentityLines(identity).length > 0 ? (
+          personalIdentityLines(identity).map((line) => (
+            <Text key={line} style={{ display: 'block', fontSize: '15px', color: '#111827', lineHeight: 1.7 }}>
+              {line}
+            </Text>
+          ))
+        ) : (
+          <Text className="form-field__hint">完成个人认证 / 个人组织认证后，这里自动展示认证身份信息。</Text>
+        )}
+        <Button
+          className="btn-secondary"
+          style={{ marginTop: '10px' }}
+          onClick={() => void Taro.navigateTo({ url: '/pages/verify/index' })}
+        >
+          管理认证
+        </Button>
+      </View>
       {form.subject_type_code === 'organ' ? (
         <>
           <FormField label="主要交付" value={form.org_delivery} onChange={(v) => set('org_delivery', v)} />
@@ -309,7 +313,7 @@ export default function CardEdit() {
       <FormField label="简介" value={form.intro} multiline onChange={(v) => set('intro', v)} />
       <FormField label="核心优势" value={form.core_strength} multiline onChange={(v) => set('core_strength', v)} />
       <FormField label="优势领域" value={form.advantage_field} onChange={(v) => set('advantage_field', v)} />
-      <FormField label="背景" value={form.background} onChange={(v) => set('background', v)} />
+      <FormField label="个人背景" value={form.background} onChange={(v) => set('background', v)} />
       <FormField label="目标客户" value={form.target_customers} onChange={(v) => set('target_customers', v)} />
       <FormField label="目标渠道" value={form.target_channels} onChange={(v) => set('target_channels', v)} />
       <FormField label="联系方式" value={form.contact_phone} placeholder="手机号（自己可见，会员可查看）" onChange={(v) => set('contact_phone', v)} />

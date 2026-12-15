@@ -579,6 +579,54 @@ func (s *Service) CertMarksOfMany(ctx context.Context, userIDs []int64) (map[int
 	return out, nil
 }
 
+// PersonalIdentityOf 个人身份展示信息（个人认证 identity_label + 个人组织认证所属组织/职务）。
+func (s *Service) PersonalIdentityOf(ctx context.Context, userID int64) (contract.PersonalIdentity, error) {
+	m, err := s.repo.LatestApprovedCerts(ctx, []int64{userID})
+	if err != nil {
+		return contract.PersonalIdentity{}, err
+	}
+	return s.buildPersonalIdentity(ctx, m[userID]), nil
+}
+
+// PersonalIdentitiesOfMany 批量取个人身份展示信息。
+func (s *Service) PersonalIdentitiesOfMany(ctx context.Context, userIDs []int64) (map[int64]contract.PersonalIdentity, error) {
+	m, err := s.repo.LatestApprovedCerts(ctx, userIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]contract.PersonalIdentity, len(m))
+	for uid, certs := range m {
+		out[uid] = s.buildPersonalIdentity(ctx, certs)
+	}
+	return out, nil
+}
+
+func (s *Service) buildPersonalIdentity(ctx context.Context, certs []infra.Cert) contract.PersonalIdentity {
+	var out contract.PersonalIdentity
+	var orgID int64
+	for _, c := range certs {
+		switch c.CertType {
+		case contract.CertPersonal:
+			if v := strings.TrimSpace(c.Extra["identity_label"]); v != "" {
+				out.IdentityLabel = v
+			}
+		case contract.CertPersonEnterprise:
+			if v := strings.TrimSpace(c.Extra["position"]); v != "" {
+				out.Position = v
+			}
+			if c.TargetOrgID > 0 {
+				orgID = c.TargetOrgID
+			}
+		}
+	}
+	if orgID > 0 && s.entities != nil {
+		if info, err := s.entities.Resolve(ctx, entityref.Ref{Type: "org", ID: orgID}); err == nil {
+			out.OrgName = strings.TrimSpace(info.Title)
+		}
+	}
+	return out
+}
+
 func (s *Service) buildCertMarks(ctx context.Context, certs []infra.Cert) []contract.CertMark {
 	out := make([]contract.CertMark, 0, len(certs))
 	for _, c := range certs {

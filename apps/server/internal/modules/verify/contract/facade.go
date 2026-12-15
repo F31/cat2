@@ -184,6 +184,16 @@ type CertMark struct {
 	Detail   string `json:"detail,omitempty"`
 }
 
+// PersonalIdentity 个人身份展示信息（来自已通过的个人认证/个人组织认证）。
+type PersonalIdentity struct {
+	// IdentityLabel 个人认证 extra.identity_label（个人身份 / 标签）
+	IdentityLabel string `json:"identity_label,omitempty"`
+	// OrgName 个人组织认证所属组织名称
+	OrgName string `json:"org_name,omitempty"`
+	// Position 个人组织认证 extra.position（企业内职务）
+	Position string `json:"position,omitempty"`
+}
+
 type Facade interface {
 	// Certify 提交认证（一期实名：第三方二要素实时核验；通过即授予 Badge）。
 	Certify(ctx context.Context, userID int64, in CertifyInput) (Cert, error)
@@ -211,6 +221,10 @@ type Facade interface {
 	CertMarksOf(ctx context.Context, userID int64) ([]CertMark, error)
 	// CertMarksOfMany 批量取已通过认证展示内容。
 	CertMarksOfMany(ctx context.Context, userIDs []int64) (map[int64][]CertMark, error)
+	// PersonalIdentityOf 个人身份展示信息（个人认证 + 个人组织认证）。
+	PersonalIdentityOf(ctx context.Context, userID int64) (PersonalIdentity, error)
+	// PersonalIdentitiesOfMany 批量取个人身份展示信息。
+	PersonalIdentitiesOfMany(ctx context.Context, userIDs []int64) (map[int64]PersonalIdentity, error)
 	// IsRealname 是否已实名（能力查询）。
 	IsRealname(ctx context.Context, userID int64) (bool, error)
 	// IsOrgCertified 是否已通过企业/机构认证（决定企业改名是否需审核）。

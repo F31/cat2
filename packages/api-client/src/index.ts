@@ -109,6 +109,16 @@ export interface Card {
   visibility_settings?: Record<string, boolean>
 }
 
+/** 个人身份展示信息：来自已通过的个人认证/个人组织认证（名片编辑不再手填身份职务） */
+export interface PersonalIdentity {
+  /** 个人认证的身份标签 */
+  identity_label?: string
+  /** 个人组织认证的所属组织名称 */
+  org_name?: string
+  /** 个人组织认证的企业内职务 */
+  position?: string
+}
+
 export interface MatchReason {
   dimension: string
   text: string
@@ -323,6 +333,8 @@ export interface DetailData {
   cert_labels?: string[]
   /** 已通过认证的展示内容（由认证类型定义驱动，如「个人认证：身份：… · 行业：…」） */
   cert_marks?: string[]
+  /** 个人身份信息（个人认证身份 + 个人组织认证所属组织/职务） */
+  personal_identity?: PersonalIdentity
   member?: Member
   /** 名片主体会员等级（VIP 展示；0/缺省=非会员） */
   vip_level?: number
@@ -349,6 +361,8 @@ export interface ObjectDetailData {
   cert_labels?: string[]
   /** 已通过认证的展示内容：由后端按认证类型定义下发 */
   cert_marks?: string[]
+  /** 个人身份信息（个人认证身份 + 个人组织认证所属组织/职务） */
+  personal_identity?: PersonalIdentity
   member?: Member
   following: boolean
   actions: string[]

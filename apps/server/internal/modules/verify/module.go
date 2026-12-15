@@ -258,6 +258,16 @@ func (m *Module) CertMarksOf(ctx context.Context, userID int64) ([]contract.Cert
 func (m *Module) CertMarksOfMany(ctx context.Context, userIDs []int64) (map[int64][]contract.CertMark, error) {
 	return m.svc.CertMarksOfMany(ctx, userIDs)
 }
+
+// PersonalIdentityOf 个人身份展示信息（个人认证 + 个人组织认证）。
+func (m *Module) PersonalIdentityOf(ctx context.Context, userID int64) (contract.PersonalIdentity, error) {
+	return m.svc.PersonalIdentityOf(ctx, userID)
+}
+
+// PersonalIdentitiesOfMany 批量取个人身份展示信息。
+func (m *Module) PersonalIdentitiesOfMany(ctx context.Context, userIDs []int64) (map[int64]contract.PersonalIdentity, error) {
+	return m.svc.PersonalIdentitiesOfMany(ctx, userIDs)
+}
 func (m *Module) IsRealname(ctx context.Context, userID int64) (bool, error) {
 	return m.svc.IsRealname(ctx, userID)
 }

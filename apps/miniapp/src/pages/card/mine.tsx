@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import Taro, { useDidShow, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button, Switch, Canvas } from '@tarojs/components'
-import type { Card } from '@catcube/api-client'
+import type { Card, PersonalIdentity } from '@catcube/api-client'
 import { fontClass } from '../../services/font'
 import { api, uploadMedia } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
@@ -12,6 +12,7 @@ import TagPicker from '../../components/TagPicker'
 import Uploader from '../../components/Uploader'
 import StateView from '../../components/StateView'
 import { useShareCover } from '../../hooks/useShareCover'
+import { personalIdentityLines, personalIdentityOfCerts, personalIdentityText } from '../../services/personalIdentity'
 
 interface Visibility {
   realname: boolean
@@ -29,6 +30,7 @@ export default function MyPersonCard() {
   const [sharePath, setSharePath] = useState('')
   // 认证标识（已实名/企业认证…），分享封面优先展示
   const [badges, setBadges] = useState<string[]>([])
+  const [identity, setIdentity] = useState<PersonalIdentity>({})
   // 企业/机构认证主体换 logo 需后台审核（后端保持旧头像，这里给提示）
   const [orgCertified, setOrgCertified] = useState(false)
   const [avatar, setAvatar] = useState('')
@@ -41,10 +43,6 @@ export default function MyPersonCard() {
   const [need, setNeed] = useState<string[]>([])
   const [offer, setOffer] = useState<string[]>([])
   const [advantage, setAdvantage] = useState('')
-  const [company, setCompany] = useState('')
-  const [jobTitle, setJobTitle] = useState('')
-  const [association, setAssociation] = useState('')
-  const [identityTag, setIdentityTag] = useState('')
   const [background, setBackground] = useState('')
   const [intro, setIntro] = useState('')
   const [visibility, setVisibility] = useState<Visibility>(DEFAULT_VISIBILITY)
@@ -53,12 +51,7 @@ export default function MyPersonCard() {
   const [saving, setSaving] = useState(false)
 
   // 分享封面：姓名 + 认证标识 + 身份信息 + 手机号（不再单独写"个人/企业"，由认证标识表达）
-  const shareIdentity = [
-    identityTag,
-    company && jobTitle ? `${company} · ${jobTitle}` : company || jobTitle,
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  const shareIdentity = personalIdentityText(identity)
   const shareCover = useShareCover('cardShareCover', {
     avatarURL,
     name: card?.name || '猫平方名片',
@@ -85,6 +78,7 @@ export default function MyPersonCard() {
       // 认证标识：分享封面优先展示（已实名/企业认证…）
       const certs = await api.myCerts().catch(() => ({ items: [] }))
       setBadges(certLabels(certs.items ?? []))
+      setIdentity(personalIdentityOfCerts(certs.items ?? []))
       setOrgCertified(
         (certs.items ?? []).some((c) => (c.cert_type === 4 || c.cert_type === 5) && c.status === 1),
       )
@@ -102,10 +96,6 @@ export default function MyPersonCard() {
       setNeed(c.need_codes ?? [])
       setOffer(c.offer_codes ?? [])
       setAdvantage(c.advantage_field ?? '')
-      setCompany(c.company ?? '')
-      setJobTitle(c.job_title ?? '')
-      setAssociation(c.association ?? '')
-      setIdentityTag(c.identity_tag ?? '')
       setBackground(c.background ?? '')
       setIntro(c.intro ?? '')
       const vis = c.visibility_settings
@@ -180,10 +170,6 @@ export default function MyPersonCard() {
         target_customers: card.target_customers,
         target_channels: card.target_channels,
         core_strength: card.core_strength,
-        company: company || undefined,
-        job_title: jobTitle || undefined,
-        association: association || undefined,
-        identity_tag: identityTag || undefined,
         intro,
         contact_phone: phone || undefined,
         visibility_settings: {
@@ -228,12 +214,27 @@ export default function MyPersonCard() {
         <TagPicker label="所属行业" dimension="industry" value={industry} onChange={setIndustry} />
         <TagPicker label="合作需求" dimension="cooperation_demand" required value={need} onChange={setNeed} />
         <TagPicker label="合作提供" dimension="cooperation_supply" required value={offer} onChange={setOffer} />
-        <FormField label="公司" value={company} onChange={setCompany} placeholder="所在公司 / 机构" />
-        <FormField label="职务" value={jobTitle} onChange={setJobTitle} placeholder="如：副总经理" />
-        <FormField label="协会 / 社会身份" value={association} onChange={setAssociation} placeholder="如：北京女企业家协会" />
-        <FormField label="身份标签" value={identityTag} onChange={setIdentityTag} placeholder="如：融合合作" />
+        <Text className="card-mine__section">身份信息</Text>
+        <View style={{ marginBottom: '16px' }}>
+          {personalIdentityLines(identity).length > 0 ? (
+            personalIdentityLines(identity).map((line) => (
+              <Text key={line} style={{ display: 'block', fontSize: '15px', color: '#111827', lineHeight: 1.7 }}>
+                {line}
+              </Text>
+            ))
+          ) : (
+            <Text className="form-field__hint">完成个人认证 / 个人组织认证后，这里自动展示认证身份信息。</Text>
+          )}
+          <Button
+            className="btn-secondary"
+            style={{ marginTop: '10px' }}
+            onClick={() => void Taro.navigateTo({ url: '/pages/verify/index' })}
+          >
+            管理认证
+          </Button>
+        </View>
         <FormField label="个人优势领域" value={advantage} onChange={setAdvantage} placeholder="如：产业基金 / 园区落地" />
-        <FormField label="背景身份（选填）" value={background} onChange={setBackground} placeholder="如：某公司创始人" />
+        <FormField label="个人背景（选填）" value={background} onChange={setBackground} placeholder="如：某公司创始人" />
 
         <FormField
           label="个人简介"

@@ -260,6 +260,12 @@ func (a *Aggregator) enrichCardOwners(ctx context.Context, cards []discoverycont
 			profiles = m
 		}
 	}
+	identities := map[int64]verifycontract.PersonalIdentity{}
+	if len(ownerIDs) > 0 && a.deps.Verify != nil {
+		if m, err := a.deps.Verify.PersonalIdentitiesOfMany(ctx, ownerIDs); err == nil {
+			identities = m
+		}
+	}
 
 	// 3) 回填（名片缺失时用零值，与旧实现一致）
 	for _, f := range fills {
@@ -278,17 +284,30 @@ func (a *Aggregator) enrichCardOwners(ctx context.Context, cards []discoverycont
 		p := profiles[f.ownerID]
 		cards[f.idx].OwnerName = p.Name
 		cards[f.idx].OwnerID = strconv.FormatInt(f.ownerID, 10)
-		cards[f.idx].OwnerOrg = p.Company
-		if cards[f.idx].OwnerOrg == "" {
-			cards[f.idx].OwnerOrg = p.Name
+		if p.IdentityType == 1 {
+			// 个人身份信息统一来自认证：个人组织认证（组织 + 职务）、个人认证（身份）
+			ident := identities[f.ownerID]
+			cards[f.idx].OwnerOrg = ident.OrgName
+			if cards[f.idx].OwnerOrg == "" {
+				cards[f.idx].OwnerOrg = p.Name
+			}
+			cards[f.idx].OwnerSub = strings.Trim(strings.Join([]string{ident.OrgName, ident.Position}, " · "), " ·")
+			cards[f.idx].OwnerExtra = ""
+			cards[f.idx].OwnerAssociation = ""
+			cards[f.idx].OwnerIdentity = ident.IdentityLabel
+		} else {
+			cards[f.idx].OwnerOrg = p.Company
+			if cards[f.idx].OwnerOrg == "" {
+				cards[f.idx].OwnerOrg = p.Name
+			}
+			cards[f.idx].OwnerSub = strings.Trim(strings.Join([]string{p.Company, p.JobTitle}, " · "), " ·")
+			if cards[f.idx].OwnerSub == "" {
+				cards[f.idx].OwnerSub = p.Background
+			}
+			cards[f.idx].OwnerExtra = strings.Trim(strings.Join([]string{p.Association, p.IdentityTag}, " · "), " ·")
+			cards[f.idx].OwnerAssociation = p.Association
+			cards[f.idx].OwnerIdentity = p.IdentityTag
 		}
-		cards[f.idx].OwnerSub = strings.Trim(strings.Join([]string{p.Company, p.JobTitle}, " · "), " ·")
-		if cards[f.idx].OwnerSub == "" {
-			cards[f.idx].OwnerSub = p.Background
-		}
-		cards[f.idx].OwnerExtra = strings.Trim(strings.Join([]string{p.Association, p.IdentityTag}, " · "), " ·")
-		cards[f.idx].OwnerAssociation = p.Association
-		cards[f.idx].OwnerIdentity = p.IdentityTag
 		cards[f.idx].OwnerAdvantage = p.AdvantageField
 		if p.AvatarFileID != 0 {
 			cards[f.idx].Avatar = strconv.FormatInt(p.AvatarFileID, 10)
@@ -434,8 +453,10 @@ type DetailData struct {
 	// CertLabels 已通过认证的展示标签（个人认证/个人组织认证/企业认证…）
 	CertLabels []string `json:"cert_labels,omitempty"`
 	// CertMarks 已通过认证的展示内容（名称 + 明细）
-	CertMarks []string                   `json:"cert_marks,omitempty"`
-	Member    *membershipcontract.Member `json:"member,omitempty"`
+	CertMarks []string `json:"cert_marks,omitempty"`
+	// PersonalIdentity 个人身份信息（个人认证身份 + 个人组织认证组织/职务），由认证结果驱动
+	PersonalIdentity *verifycontract.PersonalIdentity `json:"personal_identity,omitempty"`
+	Member           *membershipcontract.Member       `json:"member,omitempty"`
 	// VipLevel 名片主体的会员等级（公开展示：VIP 标识；0=非会员）
 	VipLevel  int16 `json:"vip_level,omitempty"`
 	Following bool  `json:"following"`
@@ -680,28 +701,29 @@ type ObjectOwner struct {
 
 // ObjectDetailData 七类对象统一详情。
 type ObjectDetailData struct {
-	ObjectType  string                       `json:"object_type"`
-	ObjectID    string                       `json:"object_id"`
-	Ref         string                       `json:"ref"`
-	Title       string                       `json:"title"`
-	Summary     string                       `json:"summary,omitempty"`
-	Cover       string                       `json:"cover,omitempty"`
-	Region      string                       `json:"region,omitempty"`
-	Owner       *ObjectOwner                 `json:"owner,omitempty"`
-	Fields      map[string]any               `json:"fields"`
-	Media       []string                     `json:"media,omitempty"`
-	Status      int16                        `json:"status"`
-	PublishedAt *time.Time                   `json:"published_at,omitempty"`
-	Badges      []verifycontract.Badge       `json:"badges,omitempty"`
-	CertLabels  []string                     `json:"cert_labels,omitempty"`
-	CertMarks   []string                     `json:"cert_marks,omitempty"`
-	Member      *membershipcontract.Member   `json:"member,omitempty"`
-	Following   bool                         `json:"following"`
-	Actions     []string                     `json:"actions"`
-	Permissions map[string]bool              `json:"permissions"`
-	Card        *profilecontract.Card        `json:"card,omitempty"`
-	Content     *contentcontract.Item        `json:"content,omitempty"`
-	Circle      *circlecontract.CircleDetail `json:"circle,omitempty"`
+	ObjectType       string                           `json:"object_type"`
+	ObjectID         string                           `json:"object_id"`
+	Ref              string                           `json:"ref"`
+	Title            string                           `json:"title"`
+	Summary          string                           `json:"summary,omitempty"`
+	Cover            string                           `json:"cover,omitempty"`
+	Region           string                           `json:"region,omitempty"`
+	Owner            *ObjectOwner                     `json:"owner,omitempty"`
+	Fields           map[string]any                   `json:"fields"`
+	Media            []string                         `json:"media,omitempty"`
+	Status           int16                            `json:"status"`
+	PublishedAt      *time.Time                       `json:"published_at,omitempty"`
+	Badges           []verifycontract.Badge           `json:"badges,omitempty"`
+	CertLabels       []string                         `json:"cert_labels,omitempty"`
+	CertMarks        []string                         `json:"cert_marks,omitempty"`
+	PersonalIdentity *verifycontract.PersonalIdentity `json:"personal_identity,omitempty"`
+	Member           *membershipcontract.Member       `json:"member,omitempty"`
+	Following        bool                             `json:"following"`
+	Actions          []string                         `json:"actions"`
+	Permissions      map[string]bool                  `json:"permissions"`
+	Card             *profilecontract.Card            `json:"card,omitempty"`
+	Content          *contentcontract.Item            `json:"content,omitempty"`
+	Circle           *circlecontract.CircleDetail     `json:"circle,omitempty"`
 }
 
 func objectTypes(typ string) (objectType, legacyType string, ok bool) {
@@ -802,6 +824,12 @@ func (a *Aggregator) handleObjectDetail(w http.ResponseWriter, req *http.Request
 		}
 		if marks, err := a.deps.Verify.CertMarksOf(req.Context(), id); err == nil {
 			out.CertMarks = certMarkStrings(marks)
+		}
+		if out.Card != nil && out.Card.IdentityType == 1 {
+			if ident, err := a.deps.Verify.PersonalIdentityOf(req.Context(), id); err == nil &&
+				(ident.IdentityLabel != "" || ident.OrgName != "" || ident.Position != "") {
+				out.PersonalIdentity = &ident
+			}
 		}
 		if m, active, err := a.deps.Membership.Me(req.Context(), id); err == nil && active {
 			out.Member = &m
@@ -939,6 +967,12 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 		}
 		if marks, err := a.deps.Verify.CertMarksOf(req.Context(), id); err == nil {
 			out.CertMarks = certMarkStrings(marks)
+		}
+		if out.Card != nil && out.Card.IdentityType == 1 {
+			if ident, err := a.deps.Verify.PersonalIdentityOf(req.Context(), id); err == nil &&
+				(ident.IdentityLabel != "" || ident.OrgName != "" || ident.Position != "") {
+				out.PersonalIdentity = &ident
+			}
 		}
 		if uid > 0 {
 			if m, active, err := a.deps.Membership.Me(req.Context(), id); err == nil && active {

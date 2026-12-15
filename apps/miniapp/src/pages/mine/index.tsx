@@ -2,7 +2,7 @@ import { fontClass } from '../../services/font'
 import { useEffect, useRef, useState } from 'react'
 import Taro, { useDidShow, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button, Input, Canvas, Image } from '@tarojs/components'
-import type { Card, Cert, Completion, Member, Me } from '@catcube/api-client'
+import type { Card, Cert, Completion, Member, Me, PersonalIdentity } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { certLabels } from '../../services/certBadges'
@@ -15,6 +15,7 @@ import { useRegionName } from '../../hooks/useRegionName'
 import { useMediaURL } from '../../hooks/useMediaURL'
 import { useShareCover } from '../../hooks/useShareCover'
 import { useAuthGate } from '../../hooks/useAuthGate'
+import { personalIdentityLines, personalIdentityOfCerts } from '../../services/personalIdentity'
 
 const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员', 3: 'SVIP 会员' }
 
@@ -26,6 +27,7 @@ export default function Mine() {
   const [sharePath, setSharePath] = useState('')
   // 认证标识（已实名/企业认证…）：分享封面优先展示
   const [badges, setBadges] = useState<string[]>([])
+  const [identity, setIdentity] = useState<PersonalIdentity>({})
   const [member, setMember] = useState<{ member: Member; active: boolean } | null>(null)
   const [completion, setCompletion] = useState<Completion | null>(null)
   const [userId, setUserId] = useState('')
@@ -53,14 +55,8 @@ export default function Mine() {
     avatarURL,
     name: displayName || '猫平方名片',
     badges,
-    // 身份信息：身份标签 · 单位职务 · 地区（不再前置"个人/企业"，由认证标识表达）
-    identity: [
-      card?.identity_tag,
-      card?.company && card?.job_title ? `${card.company} · ${card.job_title}` : card?.company || card?.job_title,
-      regionName,
-    ]
-      .filter(Boolean)
-      .join(' · '),
+    // 身份信息：认证身份（个人认证/个人组织认证）· 地区（不再使用名片手填的身份职务）
+    identity: [...personalIdentityLines(identity), regionName].filter(Boolean).join(' · '),
     // 自己的手机号：优先明文（本人可见），无则用脱敏号
     phone: contactPhone || phoneMasked,
   })
@@ -84,6 +80,7 @@ export default function Mine() {
       setContactPhone(phone)
       // 认证标识（只在已通过时展示），分享封面优先用它们表达身份
       setBadges(certLabels(certs.items ?? []))
+      setIdentity(personalIdentityOfCerts(certs.items ?? []))
       // 预签分享令牌（失败不阻塞页面）
       void api
         .myShareLink()

@@ -2,7 +2,7 @@ import { fontClass } from '../../services/font'
 import { useEffect, useState } from 'react'
 import Taro, { useRouter, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button, Image, Canvas } from '@tarojs/components'
-import { ApiError, type Card } from '@catcube/api-client'
+import { ApiError, type Card, type PersonalIdentity } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { isOnboardRequiredError, promptOnboardRequired } from '../../services/onboardGate'
 import { ensureLogin } from '../../services/auth'
@@ -10,6 +10,7 @@ import StateView from '../../components/StateView'
 import { useMediaURL } from '../../hooks/useMediaURL'
 import { useShareCover } from '../../hooks/useShareCover'
 import { useLoginState } from '../../hooks/useLoginState'
+import { personalIdentityLines, personalIdentityText } from '../../services/personalIdentity'
 
 const IDENTITY: Record<number, string> = { 1: '个人', 2: '企业/机构' }
 // 组织主体类型（详情页"组织信息"差异化展示用）
@@ -46,18 +47,17 @@ export default function CardShow() {
   const [badges, setBadges] = useState<string[]>([])
   // 已通过认证标签（个人认证/个人组织认证/企业认证…）
   const [certLabels, setCertLabels] = useState<string[]>([])
+  const [personalIdentity, setPersonalIdentity] = useState<PersonalIdentity | undefined>(undefined)
   // 已通过认证展示内容（名称 + 明细）
   const [certMarks, setCertMarks] = useState<string[]>([])
   // VIP 等级（公开展示；0=非会员）
   const [vipLevel, setVipLevel] = useState(0)
   const avatarURL = useMediaURL(card?.avatar_file_id || '')
   // 分享封面：姓名 + 认证标识 + 身份信息（不再前置"个人/企业"）
-  const shareIdentity = [
-    card?.identity_tag || '',
-    card?.company && card?.job_title ? `${card.company} · ${card.job_title}` : card?.company || card?.job_title || '',
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  const shareIdentity =
+    card?.identity_type === 2
+      ? [card?.company, card?.job_title].filter(Boolean).join(' · ')
+      : personalIdentityText(personalIdentity)
   const shareCover = useShareCover('cardShowShareCover', {
     avatarURL,
     name: card?.name || '猫平方名片',
@@ -117,6 +117,7 @@ export default function CardShow() {
       setBadges((d.badges ?? []).map((b) => b.label))
       setCertLabels(d.cert_labels ?? [])
       setCertMarks(d.cert_marks ?? [])
+      setPersonalIdentity(d.personal_identity)
       setVipLevel(Number(d.vip_level) || 0)
       setError(false)
       void resolveNames('region', c.region_code ? [c.region_code] : [])
@@ -316,22 +317,22 @@ export default function CardShow() {
               </View>
             ) : null}
 
-            {card.company || card.job_title || card.association || card.identity_tag || isOrg ? (
+            {isOrg ? (
               <View className="detail-block">
-                <Text className="detail-block__title">{isOrg ? '组织信息' : '身份信息'}</Text>
-                {isOrg ? (
-                  <Text className="detail-block__body">
-                    主体类型：{ORG_KIND[card.org_type_code ?? ''] ?? '企业/机构'}
-                    {card.region_code && regionName ? `　地区：${regionName}` : ''}
+                <Text className="detail-block__title">组织信息</Text>
+                <Text className="detail-block__body">
+                  主体类型：{ORG_KIND[card.org_type_code ?? ''] ?? '企业/机构'}
+                  {card.region_code && regionName ? `　地区：${regionName}` : ''}
+                </Text>
+              </View>
+            ) : personalIdentityLines(personalIdentity).length > 0 ? (
+              <View className="detail-block">
+                <Text className="detail-block__title">身份信息</Text>
+                {personalIdentityLines(personalIdentity).map((line) => (
+                  <Text key={line} className="detail-block__body">
+                    {line}
                   </Text>
-                ) : null}
-                {!isOrg && (card.company || card.job_title) ? (
-                  <Text className="detail-block__body">
-                    {[card.company, card.job_title].filter(Boolean).join(' · ')}
-                  </Text>
-                ) : null}
-                {!isOrg && card.association ? <Text className="detail-block__body">协会 / 社会身份：{card.association}</Text> : null}
-                {!isOrg && card.identity_tag ? <Text className="detail-block__body">身份：{card.identity_tag}</Text> : null}
+                ))}
               </View>
             ) : null}
 
