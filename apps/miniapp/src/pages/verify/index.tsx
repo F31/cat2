@@ -114,7 +114,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
   const [submitting, setSubmitting] = useState(false)
   // 入驻状态（门槛类，展示在认证卡片顶部）
   const [onboardingText, setOnboardingText] = useState('未入驻')
-  const [identityType, setIdentityType] = useState(1)
+  const [identityType, setIdentityType] = useState(0) // 0=未选择身份
   const [identityName, setIdentityName] = useState('')
   const [identityOrg, setIdentityOrg] = useState('')
   const [identityOrgType, setIdentityOrgType] = useState('')
@@ -173,6 +173,10 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
       }
       try {
         const [meRes, cardRes] = await Promise.all([api.me(), api.getMyCard()])
+        // 名片身份为准（含未选择=0），避免未选身份时页面默认显示成个人
+        if (cardRes.identity_type === 0 || cardRes.identity_type === 1 || cardRes.identity_type === 2) {
+          setIdentityType(cardRes.identity_type)
+        }
         setRealnameStatus(meRes.realname_status ?? 0)
         // 姓名变更后重新认证：用名片中的新姓名预填
         if (!name.trim() && cardRes.name && cardRes.name !== '猫平方用户') {
@@ -480,7 +484,8 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
               desc: '申请认证与其它组织的关系；审核并批准加入本组织的个人申请 / 组织申请', icon: '关', path: '/pages/verify/org-relation',
             },
           ]
-        : [
+        : identityType === 1
+        ? [
             { type: 1, title: '实名认证', desc: '姓名 + 身份证号', icon: '证', path: '/pages/verify/person' },
             { type: 2, title: '个人认证', desc: '个人身份与标签（5.7）', icon: '人', path: '/pages/verify/qualification' },
             {
@@ -488,16 +493,21 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
               desc: '你在组织中的职务，由所属组织管理员审核', icon: '关', path: '/pages/verify/person-enterprise',
             },
           ]
+        : []
     return (
       <View className={`verify-page ${fontClass()}`}>
         <StateView loading={loading} error={error} onRetry={() => void load()}>
           <Text className="verify-section">我的身份</Text>
           <View className="detail-block">
             <Text className="detail-block__title">
-              {identityType === 2 ? orgTypeLabel(identityOrgType) : '个人'}
+              {identityType === 2 ? orgTypeLabel(identityOrgType) : identityType === 1 ? '个人' : '未选择身份'}
             </Text>
             <Text className="detail-block__body">
-              {identityType === 2 ? identityOrg || '—' : `姓名：${identityName || '—'}`}
+              {identityType === 2
+                ? identityOrg || '—'
+                : identityType === 1
+                  ? `姓名：${identityName || '—'}`
+                  : '尚未选择个人或组织身份'}
               {'\n'}入驻状态：{onboardingText}
             </Text>
             <Text className="form-field__label">

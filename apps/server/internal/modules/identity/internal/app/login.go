@@ -312,7 +312,8 @@ func (s *Service) WeChatLogin(ctx context.Context, code, phoneCode, device, ip s
 	switch {
 	case err == infra.ErrNotFound:
 		isNew = true
-		if identityType != 1 && identityType != 2 {
+		// 注册阶段不预置个人身份（旧客户端固定传 1 也不能绕过入驻选择）；仅保留显式组织兼容。
+		if identityType != 2 {
 			identityType = 0 // 0=未选择身份，由入驻时选择并锁定
 		}
 		if u, err = s.register(ctx, openID, phone, hmac, identityType); err != nil {
@@ -483,7 +484,8 @@ func (s *Service) SMSLogin(ctx context.Context, phone, code, device, ip string, 
 	switch {
 	case err == infra.ErrNotFound:
 		isNew = true
-		if identityType != 1 && identityType != 2 {
+		// 注册阶段不预置个人身份；仅保留显式组织兼容。
+		if identityType != 2 {
 			identityType = 0 // 0=未选择身份，由入驻时选择并锁定
 		}
 		if u, err = s.register(ctx, "", phone, hmac, identityType); err != nil {
