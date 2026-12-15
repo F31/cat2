@@ -75,6 +75,10 @@ func (m *Module) Register(r *module.Registry) error {
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/certs", Handler: m.auth(m.handleCertify)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/certs/mine", Handler: m.auth(m.handleCertsOf)},
+		// 个人组织信息（可多条，含认证状态与排序；名片编辑只排序）
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/personal-orgs", Handler: m.auth(m.handlePersonalOrgs)},
+		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/personal-orgs", Handler: m.auth(m.handleSavePersonalOrgs)},
+		module.Route{Method: http.MethodPut, Path: "/api/mp/v1/personal-orgs/order", Handler: m.auth(m.handleOrderPersonalOrgs)},
 		// 企业/组织审核（个人企业身份由企业管理员审）
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/certs/{id}/review", Handler: m.auth(m.handleOrgReviewCert)},
 		// 企业管理员视角的待审认证（个人组织认证；红点与审核入口的数据源）
@@ -259,6 +263,26 @@ func (m *Module) CertMarksOfMany(ctx context.Context, userIDs []int64) (map[int6
 	return m.svc.CertMarksOfMany(ctx, userIDs)
 }
 
+// PersonalOrgsOf 个人组织信息条目（含认证状态与排序）。
+func (m *Module) PersonalOrgsOf(ctx context.Context, userID int64) ([]contract.PersonalOrgEntry, error) {
+	return m.svc.PersonalOrgsOf(ctx, userID)
+}
+
+// PersonalOrgsOfMany 批量取个人组织信息条目。
+func (m *Module) PersonalOrgsOfMany(ctx context.Context, userIDs []int64) (map[int64][]contract.PersonalOrgEntry, error) {
+	return m.svc.PersonalOrgsOfMany(ctx, userIDs)
+}
+
+// SavePersonalOrgs 保存个人组织信息。
+func (m *Module) SavePersonalOrgs(ctx context.Context, userID int64, in contract.SavePersonalOrgsInput) ([]contract.PersonalOrgEntry, error) {
+	return m.svc.SavePersonalOrgs(ctx, userID, in)
+}
+
+// SetPersonalOrgOrder 调整个人组织信息展示顺序。
+func (m *Module) SetPersonalOrgOrder(ctx context.Context, userID int64, ids []int64) error {
+	return m.svc.SetPersonalOrgOrder(ctx, userID, ids)
+}
+
 // PersonalIdentityOf 个人身份展示信息（个人认证 + 个人组织认证）。
 func (m *Module) PersonalIdentityOf(ctx context.Context, userID int64) (contract.PersonalIdentity, error) {
 	return m.svc.PersonalIdentityOf(ctx, userID)
@@ -348,6 +372,44 @@ func (m *Module) handleCertsOf(w http.ResponseWriter, req *http.Request) {
 	writeData(w, map[string]any{"items": certs})
 }
 
+func (m *Module) handlePersonalOrgs(w http.ResponseWriter, req *http.Request) {
+	items, err := m.svc.PersonalOrgsOf(req.Context(), userIDFrom(req.Context()))
+	if err != nil {
+		writeVerifyErr(w, err)
+		return
+	}
+	writeData(w, map[string]any{"items": items})
+}
+
+func (m *Module) handleSavePersonalOrgs(w http.ResponseWriter, req *http.Request) {
+	var in contract.SavePersonalOrgsInput
+	if err := json.NewDecoder(req.Body).Decode(&in); err != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	items, err := m.svc.SavePersonalOrgs(req.Context(), userIDFrom(req.Context()), in)
+	if err != nil {
+		writeVerifyErr(w, err)
+		return
+	}
+	writeData(w, map[string]any{"items": items})
+}
+
+func (m *Module) handleOrderPersonalOrgs(w http.ResponseWriter, req *http.Request) {
+	var body struct {
+		IDs contract.FileIDList `json:"ids"`
+	}
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	if err := m.svc.SetPersonalOrgOrder(req.Context(), userIDFrom(req.Context()), []int64(body.IDs)); err != nil {
+		writeVerifyErr(w, err)
+		return
+	}
+	writeData(w, map[string]any{"ok": true})
+}
+
 func (m *Module) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		token := authctx.Bearer(req)
@@ -433,6 +495,9 @@ func writeVerifyErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, app.ErrRelationInvalid):
 		writeErr(w, codeCertInvalid, err.Error())
 	case errors.Is(err, app.ErrIdentityTypeNotAllowed):
+		writeErr(w, codeCertInvalid, err.Error())
+	case errors.Is(err, app.ErrPersonalOrgLimit), errors.Is(err, app.ErrPersonalOrgInvalid),
+		errors.Is(err, app.ErrPersonalOrgCertify), errors.Is(err, app.ErrPersonalOrgMissing):
 		writeErr(w, codeCertInvalid, err.Error())
 	case errors.Is(err, domain.ErrAlreadyVerified):
 		writeErr(w, codeAlreadyRealname, err.Error())

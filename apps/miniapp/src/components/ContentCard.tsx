@@ -75,6 +75,9 @@ export default function ContentCard({ card, showScore: forceScore, onClick }: Co
   const showScore = forceScore || score > 0
   const type = typeof card.type === 'string' ? card.type : ''
   const kind = type.startsWith('content.') ? type.slice('content.'.length) : type
+  const ownerOrgs = Array.isArray(card.owner_orgs) ? card.owner_orgs : []
+  const primaryOwnerOrg = ownerOrgs[0]
+  const primaryOwnerColor = primaryOwnerOrg?.verified ? '#2563EB' : '#9CA3AF'
   const isPerson = type === 'user' || type === 'org'
   const isEvent = type === 'content.event' || type === 'content.meeting'
   const isCommerce = kind === 'project' || kind === 'product'
@@ -174,7 +177,12 @@ export default function ContentCard({ card, showScore: forceScore, onClick }: Co
               {isEvent ? card.owner_org || card.owner_name || '平台用户' : card.owner_name || '平台用户'}
             </Text>
             {isEvent ? <Text className="content-card__publisher-tag">主办</Text> : null}
-            {!isEvent && card.owner_sub ? <Text className="content-card__publisher-sub">{card.owner_sub}</Text> : null}
+            {!isEvent && card.owner_sub ? (
+              <Text className="content-card__publisher-sub" style={{ color: primaryOwnerOrg ? primaryOwnerColor : undefined }}>
+                {card.owner_sub}
+                {primaryOwnerOrg ? ` · ${primaryOwnerOrg.verified ? '已认证' : '未认证'}` : ''}
+              </Text>
+            ) : null}
           </View>
 
           <View className="content-card__title-row">

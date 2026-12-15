@@ -2,7 +2,7 @@ import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
-import type { Card, Cert, PersonalIdentity } from '@catcube/api-client'
+import type { Card, PersonalOrgEntry } from '@catcube/api-client'
 import { api, uploadMedia } from '../../services/request'
 import { draftOnboard, AI_ONBOARD } from '../../services/ai'
 import { ensureLogin } from '../../services/auth'
@@ -11,7 +11,7 @@ import FormField from '../../components/FormField'
 import TagPicker from '../../components/TagPicker'
 import Uploader from '../../components/Uploader'
 import StateView from '../../components/StateView'
-import { personalIdentityLines, personalIdentityOfCerts } from '../../services/personalIdentity'
+import PersonalOrgList from '../../components/PersonalOrgList'
 
 interface FormState {
   subject_type_code: string
@@ -60,11 +60,19 @@ export default function CardEdit() {
   const [error, setError] = useState(false)
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [pendingIdentity, setPendingIdentity] = useState('')
-  const [identity, setIdentity] = useState<PersonalIdentity>({})
+  const [personalOrgs, setPersonalOrgs] = useState<PersonalOrgEntry[]>([])
   // 认证企业改名：待审中的新名称（审核通过后生效）
   const [pendingName, setPendingName] = useState('')
   const [cardName, setCardName] = useState('')
   const set = <K extends keyof FormState>(key: K, v: FormState[K]) => setForm((f) => ({ ...f, [key]: v }))
+  const moveOrg = (from: number, to: number) => {
+    if (to < 0 || to >= personalOrgs.length) return
+    setPersonalOrgs((list) => {
+      const next = [...list]
+      ;[next[from], next[to]] = [next[to], next[from]]
+      return next
+    })
+  }
 
   const load = () => {
     setLoading(true)
@@ -85,11 +93,11 @@ export default function CardEdit() {
         setPendingName(c.pending_name ?? '')
         setCardName(c.name ?? '')
         // 本人可查看并编辑自己的手机号（接口仅本人可取；不回显给他人）
-        const [phone, certs] = await Promise.all([
+        const [phone, orgsRes] = await Promise.all([
           api.myContact().then((r) => r.phone || '').catch(() => ''),
-          api.myCerts().then((r) => r.items ?? []).catch(() => [] as Cert[]),
+          api.personalOrgs().catch(() => ({ items: [] as PersonalOrgEntry[] })),
         ])
-        setIdentity(personalIdentityOfCerts(certs))
+        setPersonalOrgs(orgsRes.items ?? [])
         setForm({
           ...EMPTY,
           subject_type_code: c.subject_type_code || 'person',
@@ -181,6 +189,9 @@ export default function CardEdit() {
       if (((updated.name ?? '').trim()) !== form.name.trim()) {
         Taro.showToast({ title: '姓名未保存，请重试', icon: 'none' })
         return
+      }
+      if (personalOrgs.length > 0) {
+        await api.orderPersonalOrgs(personalOrgs.map((o) => o.id))
       }
       if (updated.pending_identity_status === 1) {
         await Taro.showModal({
@@ -283,27 +294,15 @@ export default function CardEdit() {
       <TagPicker label="合作需求" required dimension="cooperation_demand" value={form.need_codes} onChange={(v) => set('need_codes', v)} />
       <TagPicker label="合作供给" required dimension="cooperation_supply" value={form.offer_codes} onChange={(v) => set('offer_codes', v)} />
       <Text className="form-field__hint">带 * 的项为必填：区域、行业、合作需求、合作供给至少各选一项。</Text>
-      <View style={{ marginBottom: '16px' }}>
-        <Text style={{ display: 'block', fontSize: '15px', fontWeight: 600, color: '#111827', marginBottom: '6px' }}>
-          身份信息
-        </Text>
-        {personalIdentityLines(identity).length > 0 ? (
-          personalIdentityLines(identity).map((line) => (
-            <Text key={line} style={{ display: 'block', fontSize: '15px', color: '#111827', lineHeight: 1.7 }}>
-              {line}
-            </Text>
-          ))
-        ) : (
-          <Text className="form-field__hint">完成个人认证 / 个人组织认证后，这里自动展示认证身份信息。</Text>
-        )}
-        <Button
-          className="btn-secondary"
-          style={{ marginTop: '10px' }}
-          onClick={() => void Taro.navigateTo({ url: '/pages/verify/index' })}
-        >
-          管理认证
-        </Button>
-      </View>
+      <PersonalOrgList
+        entries={personalOrgs}
+        title="组织信息"
+        hint="在「我的认证 · 个人组织认证」填写与认证；这里只调整展示顺序，不改文字。"
+        showStatus
+        onReorder={moveOrg}
+        manageLabel="编辑认证"
+        onManage={() => void Taro.navigateTo({ url: '/pages/verify/person-enterprise' })}
+      />
       {form.subject_type_code === 'organ' ? (
         <>
           <FormField label="主要交付" value={form.org_delivery} onChange={(v) => set('org_delivery', v)} />

@@ -445,7 +445,7 @@ func (s *Store) AdminCerts(ctx context.Context, certType, status int16, limit in
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT `+certCols+`, reviewer_type FROM vfy_certification
-		WHERE ($1=0 OR cert_type=$1) AND ($2=-1 OR status=$2)
+		WHERE ($1=0 OR cert_type=$1) AND ($2=-1 OR status=$2) AND status<>3
 		ORDER BY submitted_at DESC LIMIT $3`, certType, status, limit)
 	if err != nil {
 		return nil, err
@@ -473,6 +473,55 @@ func scanCertFull(row pgx.Row) (Cert, error) {
 	_ = json.Unmarshal(material, &c.MaterialIDs)
 	_ = json.Unmarshal(extra, &c.Extra)
 	return c, err
+}
+
+// CertsOfType 某账号某类认证的全部记录（含个人组织信息的待审/已认证/未认证）。
+func (s *Store) CertsOfType(ctx context.Context, userID int64, certType int16) ([]Cert, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+certCols+` FROM vfy_certification
+		WHERE user_id=$1 AND cert_type=$2 ORDER BY submitted_at, id`, userID, certType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Cert
+	for rows.Next() {
+		c, err := scanCert(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// CertsOfTypeMany 批量取某类认证的全部记录。
+func (s *Store) CertsOfTypeMany(ctx context.Context, userIDs []int64, certType int16) (map[int64][]Cert, error) {
+	if len(userIDs) == 0 {
+		return map[int64][]Cert{}, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+certCols+` FROM vfy_certification
+		WHERE cert_type=$2 AND user_id = ANY($1) ORDER BY user_id, submitted_at, id`, userIDs, certType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]Cert{}
+	for rows.Next() {
+		c, err := scanCert(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[c.UserID] = append(out[c.UserID], c)
+	}
+	return out, rows.Err()
+}
+
+// DeleteCert 删除认证/条目记录（仅个人组织信息未通过或未认证条目由服务层校验后调用）。
+func (s *Store) DeleteCert(ctx context.Context, tx db.Tx, id int64) error {
+	_, err := tx.Exec(ctx, `DELETE FROM vfy_certification WHERE id=$1`, id)
+	return err
 }
 
 // LatestOfType 某账号某类认证的最近一条。

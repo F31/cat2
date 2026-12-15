@@ -23,6 +23,10 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
   const rawSub = String(card.owner_sub || '')
   const [company, jobTitle] = rawSub.split('·').map((s) => s.trim())
   const level = Number(card.member_level) || 0
+  const ownerOrgs = Array.isArray(card.owner_orgs) ? card.owner_orgs : []
+  const primaryOrg = ownerOrgs[0]
+  const primaryColor = primaryOrg?.verified ? '#2563EB' : '#9CA3AF'
+  const visibleMarks = (card.cert_marks ?? []).filter((m) => !m.startsWith('个人组织认证'))
 
   return (
     <View className="person-card" onClick={() => onClick?.(card)}>
@@ -33,9 +37,30 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
         <View className="person-card__body">
           <View className="person-card__name-row">
             <Text className="person-card__name">{card.title || '未命名'}</Text>
-            <Text className="person-card__company">{company || (isOrg ? card.owner_sub : '')}</Text>
-            {jobTitle ? <Text className="person-card__job">{jobTitle}</Text> : null}
+            {primaryOrg ? (
+              <>
+                <Text className="person-card__company" style={{ color: primaryColor }}>{primaryOrg.org_name}</Text>
+                {primaryOrg.position ? <Text className="person-card__job" style={{ color: primaryColor }}>{primaryOrg.position}</Text> : null}
+                <Text style={{ fontSize: '11px', color: primaryColor, whiteSpace: 'nowrap' }}>
+                  {primaryOrg.verified ? '已认证' : '未认证'}
+                </Text>
+              </>
+            ) : (
+              <>
+                <Text className="person-card__company">{company || (isOrg ? card.owner_sub : '')}</Text>
+                {jobTitle ? <Text className="person-card__job">{jobTitle}</Text> : null}
+              </>
+            )}
           </View>
+          {ownerOrgs.slice(1).map((o) => {
+            const color = o.verified ? '#2563EB' : '#9CA3AF'
+            return (
+              <View className="person-card__meta-row" key={`extra-org-${o.id ?? o.org_name}`}>
+                <Text style={{ fontSize: '12px', color }}>{o.org_name}{o.position ? ` · ${o.position}` : ''}</Text>
+                <Text style={{ fontSize: '11px', color }}>{o.verified ? '已认证' : '未认证'}</Text>
+              </View>
+            )
+          })}
           {Array.isArray(card.cert_labels) && card.cert_labels.length > 0 ? (
             <View className="person-card__meta-row">
               {/* 已通过认证：个人认证 / 个人组织认证 / 企业认证等 */}
@@ -53,9 +78,9 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
               {level > 0 ? <Text className="person-card__member">{isOrg ? '会员企业' : 'VIP'}</Text> : null}
             </View>
           ) : null}
-          {Array.isArray(card.cert_marks) && card.cert_marks.length > 0 ? (
+          {visibleMarks.length > 0 ? (
             <Text className="person-card__region" style={{ color: '#9A6B00' }}>
-              {card.cert_marks.join(' ｜ ')}
+              {visibleMarks.join(' ｜ ')}
             </Text>
           ) : null}
           <Text className="person-card__region">{card.region ? regionName || card.region : '—'}</Text>

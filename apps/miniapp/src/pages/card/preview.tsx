@@ -2,12 +2,12 @@ import { fontClass } from '../../services/font'
 import { useCallback, useState } from 'react'
 import Taro, { useDidShow, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button, Image } from '@tarojs/components'
-import type { Card, Cert } from '@catcube/api-client'
+import type { Card, Cert, PersonalOrgEntry } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { useMediaURL } from '../../hooks/useMediaURL'
 import StateView from '../../components/StateView'
-import { personalIdentityLines, personalIdentityOfCerts } from '../../services/personalIdentity'
+import PersonalOrgList from '../../components/PersonalOrgList'
 
 const DEFAULT_AVATAR = require('../../assets/default-avatar.png')
 const ORG_KIND: Record<string, string> = {
@@ -21,6 +21,7 @@ const ORG_KIND: Record<string, string> = {
 export default function MyCardPreview() {
   const [card, setCard] = useState<Card | null>(null)
   const [certs, setCerts] = useState<Cert[]>([])
+  const [personalOrgs, setPersonalOrgs] = useState<PersonalOrgEntry[]>([])
   const [phone, setPhone] = useState('')
   const [sharePath, setSharePath] = useState('')
   const [names, setNames] = useState<Record<string, string>>({})
@@ -57,9 +58,14 @@ export default function MyCardPreview() {
         return
       }
       setCard(c)
-      const [mc, cs] = await Promise.all([api.myContact().catch(() => ({ phone: '' })), api.myCerts()])
+      const [mc, cs, orgsRes] = await Promise.all([
+        api.myContact().catch(() => ({ phone: '' })),
+        api.myCerts(),
+        api.personalOrgs().catch(() => ({ items: [] as PersonalOrgEntry[] })),
+      ])
       setPhone(mc.phone || '')
       setCerts(cs.items ?? [])
+      setPersonalOrgs((orgsRes.items ?? []).filter((o) => o.status === 1 || o.status === 3))
       const link = await api.myShareLink().catch(() => null)
       if (link?.share_path) setSharePath(link.share_path)
       setError(false)
@@ -89,7 +95,7 @@ export default function MyCardPreview() {
   const badgeText = (t: number) =>
     t === 1 ? '已实名' : t === 2 ? '个人认证' : t === 3 ? '个人组织认证' : t === 4 ? '企业认证' : t === 5 ? '机构认证' : t === 6 ? '组织关系' : '认证'
   const isOrg = card?.identity_type === 2
-  const identityLines = personalIdentityLines(personalIdentityOfCerts(certs))
+  const visibleOrgs = personalOrgs.filter((o) => o.status === 1 || o.status === 3)
 
   return (
     <View className={`page ${fontClass()}`}>
@@ -128,15 +134,8 @@ export default function MyCardPreview() {
                   主体类型：{ORG_KIND[card.org_type_code ?? ''] ?? '企业/机构'}
                 </Text>
               </View>
-            ) : identityLines.length > 0 ? (
-              <View className="detail-block">
-                <Text className="detail-block__title">身份信息</Text>
-                {identityLines.map((line) => (
-                  <Text key={line} className="detail-block__body">
-                    {line}
-                  </Text>
-                ))}
-              </View>
+            ) : visibleOrgs.length > 0 ? (
+              <PersonalOrgList entries={visibleOrgs} title="组织与职务" showStatus />
             ) : null}
 
             {card.industry_codes && card.industry_codes.length > 0 ? (

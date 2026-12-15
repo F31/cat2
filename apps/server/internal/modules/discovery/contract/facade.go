@@ -9,6 +9,14 @@ type Reason struct {
 	Text      string `json:"text"`
 }
 
+// OwnerOrg 个人发布者的组织与职务（个人组织认证采集；已认证/未认证分色）。
+type OwnerOrg struct {
+	ID       int64  `json:"id,string,omitempty"`
+	OrgName  string `json:"org_name"`
+	Position string `json:"position"`
+	Verified bool   `json:"verified"`
+}
+
 // Card 卡片（广场流/搜索结果项）。
 type Card struct {
 	Ref              string         `json:"ref"`
@@ -25,15 +33,17 @@ type Card struct {
 	OwnerAssociation string         `json:"owner_association,omitempty"`
 	OwnerIdentity    string         `json:"owner_identity,omitempty"`
 	OwnerAdvantage   string         `json:"owner_advantage,omitempty"`
-	Avatar           string         `json:"avatar,omitempty"`
-	Cover            string         `json:"cover,omitempty"`
-	Images           []string       `json:"images,omitempty"`
-	PublishedAt      string         `json:"published_at,omitempty"`
-	Region           string         `json:"region,omitempty"`
-	Score            float64        `json:"score"`
-	MemberLevel      int16          `json:"member_level"`
-	Verified         bool           `json:"verified"`
-	CertLabels       []string       `json:"cert_labels,omitempty"`
+	// OwnerOrgs 个人组织信息（个人组织认证：多条，按名片排序；已认证/未认证）
+	OwnerOrgs   []OwnerOrg `json:"owner_orgs,omitempty"`
+	Avatar      string     `json:"avatar,omitempty"`
+	Cover       string     `json:"cover,omitempty"`
+	Images      []string   `json:"images,omitempty"`
+	PublishedAt string     `json:"published_at,omitempty"`
+	Region      string     `json:"region,omitempty"`
+	Score       float64    `json:"score"`
+	MemberLevel int16      `json:"member_level"`
+	Verified    bool       `json:"verified"`
+	CertLabels  []string   `json:"cert_labels,omitempty"`
 	// CertMarks 已通过认证的展示内容（由认证类型定义驱动，如「个人认证：身份：… · 行业：…」）
 	CertMarks []string `json:"cert_marks,omitempty"`
 	Need      []string `json:"need,omitempty"`

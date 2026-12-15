@@ -75,9 +75,10 @@ const (
 
 // 认证状态。
 const (
-	CertPending  int16 = 0 // 待审核/核验中
-	CertApproved int16 = 1 // 已通过
-	CertRejected int16 = 2 // 已驳回/核验失败
+	CertPending    int16 = 0 // 待审核/核验中
+	CertApproved   int16 = 1 // 已通过
+	CertRejected   int16 = 2 // 已驳回/核验失败
+	CertUnverified int16 = 3 // 暂不认证：仅保存个人组织信息，未向组织提交认证
 )
 
 // 标识编码。
@@ -184,6 +185,36 @@ type CertMark struct {
 	Detail   string `json:"detail,omitempty"`
 }
 
+// PersonalOrgEntry 个人组织信息条目（个人组织认证：可多条，已认证/未认证）。
+// 统一由「我的认证·个人组织认证」采集，名片编辑只调整 sort_order，不改文字。
+type PersonalOrgEntry struct {
+	ID              int64      `json:"id,string"`
+	OrgID           int64      `json:"org_id,string,omitempty"`
+	OrgName         string     `json:"org_name"`
+	Position        string     `json:"position"`
+	Status          int16      `json:"status"` // 0待审核/1已认证/2未通过/3未认证
+	RejectReason    string     `json:"reject_reason,omitempty"`
+	MaterialFileIDs FileIDList `json:"material_file_ids,omitempty"`
+	SortOrder       int        `json:"sort_order"`
+	SubmittedAt     time.Time  `json:"submitted_at,omitempty"`
+	ReviewedAt      *time.Time `json:"reviewed_at,omitempty"`
+}
+
+// PersonalOrgInput 个人组织信息保存入参。
+type PersonalOrgInput struct {
+	ID              int64      `json:"id,string,omitempty"`
+	OrgID           int64      `json:"org_id,string,omitempty"`
+	OrgName         string     `json:"org_name,omitempty"`
+	Position        string     `json:"position"`
+	MaterialFileIDs FileIDList `json:"material_file_ids,omitempty"`
+}
+
+// SavePersonalOrgsInput 保存个人组织信息：Certify=true 表示「去认证」，false 表示「暂不认证」。
+type SavePersonalOrgsInput struct {
+	Certify bool               `json:"certify"`
+	Entries []PersonalOrgInput `json:"entries"`
+}
+
 // PersonalIdentity 个人身份展示信息（来自已通过的个人认证/个人组织认证）。
 type PersonalIdentity struct {
 	// IdentityLabel 个人认证 extra.identity_label（个人身份 / 标签）
@@ -225,6 +256,14 @@ type Facade interface {
 	PersonalIdentityOf(ctx context.Context, userID int64) (PersonalIdentity, error)
 	// PersonalIdentitiesOfMany 批量取个人身份展示信息。
 	PersonalIdentitiesOfMany(ctx context.Context, userIDs []int64) (map[int64]PersonalIdentity, error)
+	// PersonalOrgsOf 个人组织信息条目（含认证状态与排序，全部状态，供本人页面）。
+	PersonalOrgsOf(ctx context.Context, userID int64) ([]PersonalOrgEntry, error)
+	// PersonalOrgsOfMany 批量取个人组织信息条目（含全部状态，调用方按公开口径过滤）。
+	PersonalOrgsOfMany(ctx context.Context, userIDs []int64) (map[int64][]PersonalOrgEntry, error)
+	// SavePersonalOrgs 保存个人组织信息（最多10条；暂不认证可直接保存，去认证需组织+材料）。
+	SavePersonalOrgs(ctx context.Context, userID int64, in SavePersonalOrgsInput) ([]PersonalOrgEntry, error)
+	// SetPersonalOrgOrder 调整个人组织信息展示顺序（名片编辑页只排序）。
+	SetPersonalOrgOrder(ctx context.Context, userID int64, ids []int64) error
 	// IsRealname 是否已实名（能力查询）。
 	IsRealname(ctx context.Context, userID int64) (bool, error)
 	// IsOrgCertified 是否已通过企业/机构认证（决定企业改名是否需审核）。

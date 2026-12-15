@@ -139,6 +139,8 @@ export interface DiscoveryCard {
   owner_association?: string
   owner_identity?: string
   owner_advantage?: string
+  /** 个人组织信息（个人组织认证：多条，已认证/未认证） */
+  owner_orgs?: OwnerOrg[]
   avatar?: string
   cover?: string
   images?: string[]
@@ -335,6 +337,8 @@ export interface DetailData {
   cert_marks?: string[]
   /** 个人身份信息（个人认证身份 + 个人组织认证所属组织/职务） */
   personal_identity?: PersonalIdentity
+  /** 个人组织信息（个人组织认证：多条，按名片排序；已认证/未认证） */
+  personal_orgs?: PersonalOrgEntry[]
   member?: Member
   /** 名片主体会员等级（VIP 展示；0/缺省=非会员） */
   vip_level?: number
@@ -363,6 +367,8 @@ export interface ObjectDetailData {
   cert_marks?: string[]
   /** 个人身份信息（个人认证身份 + 个人组织认证所属组织/职务） */
   personal_identity?: PersonalIdentity
+  /** 个人组织信息（个人组织认证：多条） */
+  personal_orgs?: PersonalOrgEntry[]
   member?: Member
   following: boolean
   actions: string[]
@@ -504,6 +510,35 @@ export interface Cert {
   submitted_at: string
   reviewed_at?: string | null
   extra?: Record<string, string>
+}
+
+export interface PersonalOrgEntry {
+  id: string
+  org_id?: string
+  org_name: string
+  position: string
+  /** 0 待审核 / 1 已认证 / 2 未通过 / 3 未认证（暂不认证） */
+  status: number
+  reject_reason?: string
+  material_file_ids?: string[]
+  sort_order: number
+  submitted_at?: string
+  reviewed_at?: string | null
+}
+
+export interface PersonalOrgInput {
+  id?: string
+  org_id?: string
+  org_name?: string
+  position: string
+  material_file_ids?: string[]
+}
+
+export interface OwnerOrg {
+  id?: string
+  org_name: string
+  position: string
+  verified: boolean
 }
 
 export interface CertifyInput {
@@ -1237,6 +1272,16 @@ export function createClient(opts: ClientOptions) {
     },
     myCerts() {
       return call<{ items: Cert[] }>('GET', '/certs/mine')
+    },
+    // 个人组织信息（可多条；含认证状态与名片排序）
+    personalOrgs() {
+      return call<{ items: PersonalOrgEntry[] }>('GET', '/personal-orgs')
+    },
+    savePersonalOrgs(body: { certify: boolean; entries: PersonalOrgInput[] }) {
+      return call<{ items: PersonalOrgEntry[] }>('POST', '/personal-orgs', body)
+    },
+    orderPersonalOrgs(ids: string[]) {
+      return call<{ ok: boolean }>('PUT', '/personal-orgs/order', { ids })
     },
     // 企业管理员视角的待审认证（个人组织认证）
     pendingOrgCerts(limit = 50) {

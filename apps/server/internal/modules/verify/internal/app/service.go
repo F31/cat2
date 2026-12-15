@@ -68,6 +68,12 @@ type Repo interface {
 	LatestApprovedRealname(ctx context.Context, userID int64) (infra.Cert, error)
 	LatestApprovedRealnames(ctx context.Context, userIDs []int64) ([]infra.Cert, error)
 	CertsOf(ctx context.Context, userID int64) ([]infra.Cert, error)
+	// CertsOfType 某账号某类认证记录（全部状态，用于个人组织信息多条）。
+	CertsOfType(ctx context.Context, userID int64, certType int16) ([]infra.Cert, error)
+	// CertsOfTypeMany 批量取某类认证记录。
+	CertsOfTypeMany(ctx context.Context, userIDs []int64, certType int16) (map[int64][]infra.Cert, error)
+	// DeleteCert 删除未通过/未认证的个人组织条目（调用方校验状态）。
+	DeleteCert(ctx context.Context, tx db.Tx, id int64) error
 	GrantBadge(ctx context.Context, tx db.Tx, subjectType string, subjectID int64, code string) error
 	RevokeCert(ctx context.Context, tx db.Tx, certID, reviewerID int64, reason string) (bool, error)
 	HasOtherApprovedCert(ctx context.Context, userID, excludeID int64, types []int16) (bool, error)
@@ -407,6 +413,10 @@ func (s *Service) CertsOf(ctx context.Context, userID int64) ([]contract.Cert, e
 	}
 	out := make([]contract.Cert, 0, len(rows))
 	for _, r := range rows {
+		// 个人组织信息的「暂不认证」条目不是认证记录，仅在个人组织信息接口返回
+		if r.CertType == contract.CertPersonEnterprise && r.Status == contract.CertUnverified {
+			continue
+		}
 		out = append(out, s.certDTO(ctx, r))
 	}
 	return out, nil

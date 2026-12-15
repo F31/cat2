@@ -490,7 +490,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
             { type: 2, title: '个人认证', desc: '个人身份与标签（5.7）', icon: '人', path: '/pages/verify/qualification' },
             {
               type: 3, types: [3], title: '个人组织认证',
-              desc: '你在组织中的职务，由所属组织管理员审核', icon: '关', path: '/pages/verify/person-enterprise',
+              desc: '组织与职务，可多条；认证由所属组织管理员审核', icon: '关', path: '/pages/verify/person-enterprise',
             },
           ]
         : []

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import Taro, { useDidShow, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button, Switch, Canvas } from '@tarojs/components'
-import type { Card, PersonalIdentity } from '@catcube/api-client'
+import type { Card, Cert, PersonalOrgEntry } from '@catcube/api-client'
 import { fontClass } from '../../services/font'
 import { api, uploadMedia } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
@@ -12,7 +12,7 @@ import TagPicker from '../../components/TagPicker'
 import Uploader from '../../components/Uploader'
 import StateView from '../../components/StateView'
 import { useShareCover } from '../../hooks/useShareCover'
-import { personalIdentityLines, personalIdentityOfCerts, personalIdentityText } from '../../services/personalIdentity'
+import PersonalOrgList from '../../components/PersonalOrgList'
 
 interface Visibility {
   realname: boolean
@@ -30,7 +30,7 @@ export default function MyPersonCard() {
   const [sharePath, setSharePath] = useState('')
   // 认证标识（已实名/企业认证…），分享封面优先展示
   const [badges, setBadges] = useState<string[]>([])
-  const [identity, setIdentity] = useState<PersonalIdentity>({})
+  const [personalOrgs, setPersonalOrgs] = useState<PersonalOrgEntry[]>([])
   // 企业/机构认证主体换 logo 需后台审核（后端保持旧头像，这里给提示）
   const [orgCertified, setOrgCertified] = useState(false)
   const [avatar, setAvatar] = useState('')
@@ -51,7 +51,8 @@ export default function MyPersonCard() {
   const [saving, setSaving] = useState(false)
 
   // 分享封面：姓名 + 认证标识 + 身份信息 + 手机号（不再单独写"个人/企业"，由认证标识表达）
-  const shareIdentity = personalIdentityText(identity)
+  const primaryOrg = personalOrgs.find((o) => o.status === 1 || o.status === 3) ?? personalOrgs[0]
+  const shareIdentity = [primaryOrg?.org_name, primaryOrg?.position].filter(Boolean).join(' · ')
   const shareCover = useShareCover('cardShareCover', {
     avatarURL,
     name: card?.name || '猫平方名片',
@@ -76,9 +77,12 @@ export default function MyPersonCard() {
       }
       const contact = await api.myContact().then((r) => r.phone || '').catch(() => '')
       // 认证标识：分享封面优先展示（已实名/企业认证…）
-      const certs = await api.myCerts().catch(() => ({ items: [] }))
+      const [certs, orgsRes] = await Promise.all([
+        api.myCerts().catch(() => ({ items: [] as Cert[] })),
+        api.personalOrgs().catch(() => ({ items: [] as PersonalOrgEntry[] })),
+      ])
       setBadges(certLabels(certs.items ?? []))
-      setIdentity(personalIdentityOfCerts(certs.items ?? []))
+      setPersonalOrgs(orgsRes.items ?? [])
       setOrgCertified(
         (certs.items ?? []).some((c) => (c.cert_type === 4 || c.cert_type === 5) && c.status === 1),
       )
@@ -180,6 +184,9 @@ export default function MyPersonCard() {
           follow: visibility.follow,
         },
       })
+      if (personalOrgs.length > 0) {
+        await api.orderPersonalOrgs(personalOrgs.map((o) => o.id))
+      }
       setCard(updated)
       Taro.showToast({ title: '名片已保存', icon: 'success' })
     } catch (e) {
@@ -187,6 +194,15 @@ export default function MyPersonCard() {
     } finally {
       setSaving(false)
     }
+  }
+
+  const moveOrg = (from: number, to: number) => {
+    if (to < 0 || to >= personalOrgs.length) return
+    setPersonalOrgs((list) => {
+      const next = [...list]
+      ;[next[from], next[to]] = [next[to], next[from]]
+      return next
+    })
   }
 
   return (
@@ -214,25 +230,15 @@ export default function MyPersonCard() {
         <TagPicker label="所属行业" dimension="industry" value={industry} onChange={setIndustry} />
         <TagPicker label="合作需求" dimension="cooperation_demand" required value={need} onChange={setNeed} />
         <TagPicker label="合作提供" dimension="cooperation_supply" required value={offer} onChange={setOffer} />
-        <Text className="card-mine__section">身份信息</Text>
-        <View style={{ marginBottom: '16px' }}>
-          {personalIdentityLines(identity).length > 0 ? (
-            personalIdentityLines(identity).map((line) => (
-              <Text key={line} style={{ display: 'block', fontSize: '15px', color: '#111827', lineHeight: 1.7 }}>
-                {line}
-              </Text>
-            ))
-          ) : (
-            <Text className="form-field__hint">完成个人认证 / 个人组织认证后，这里自动展示认证身份信息。</Text>
-          )}
-          <Button
-            className="btn-secondary"
-            style={{ marginTop: '10px' }}
-            onClick={() => void Taro.navigateTo({ url: '/pages/verify/index' })}
-          >
-            管理认证
-          </Button>
-        </View>
+        <PersonalOrgList
+          entries={personalOrgs}
+          title="组织信息"
+          hint="在「我的认证 · 个人组织认证」填写与认证；这里只调整展示顺序，不改文字。"
+          showStatus
+          onReorder={moveOrg}
+          manageLabel="编辑认证"
+          onManage={() => void Taro.navigateTo({ url: '/pages/verify/person-enterprise' })}
+        />
         <FormField label="个人优势领域" value={advantage} onChange={setAdvantage} placeholder="如：产业基金 / 园区落地" />
         <FormField label="个人背景（选填）" value={background} onChange={setBackground} placeholder="如：某公司创始人" />
 
