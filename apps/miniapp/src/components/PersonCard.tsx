@@ -53,6 +53,11 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
               {level > 0 ? <Text className="person-card__member">{isOrg ? '会员企业' : 'VIP'}</Text> : null}
             </View>
           ) : null}
+          {Array.isArray(card.cert_marks) && card.cert_marks.length > 0 ? (
+            <Text className="person-card__region" style={{ color: '#9A6B00' }}>
+              {card.cert_marks.join(' ｜ ')}
+            </Text>
+          ) : null}
           <Text className="person-card__region">{card.region ? regionName || card.region : '—'}</Text>
         </View>
         {showScore ? (

@@ -139,6 +139,8 @@ export interface DiscoveryCard {
   verified: boolean
   /** 已通过认证标签（实名认证/个人认证/个人组织认证/企业认证…） */
   cert_labels?: string[]
+  /** 已通过认证的展示内容（如「个人认证：身份：营销大师 · 行业：泛科技」） */
+  cert_marks?: string[]
   need?: string[]
   offer?: string[]
   reason?: MatchReason[]
@@ -319,6 +321,8 @@ export interface DetailData {
   badges?: { code: string; label: string; level: number }[]
   /** 已通过认证标签（实名认证/个人认证/个人组织认证/企业认证…） */
   cert_labels?: string[]
+  /** 已通过认证的展示内容（如「个人认证：身份：营销大师 · 行业：泛科技」） */
+  cert_marks?: string[]
   member?: Member
   /** 名片主体会员等级（VIP 展示；0/缺省=非会员） */
   vip_level?: number

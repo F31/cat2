@@ -33,6 +33,8 @@ type Repo interface {
 	LatestOfType(ctx context.Context, userID int64, certType int16) (infra.Cert, error)
 	// LatestCertTypes 每个用户每类认证的最新状态（仅返回已通过的类型）。
 	LatestCertTypes(ctx context.Context, userIDs []int64) (map[int64][]int16, error)
+	// LatestApprovedCerts 每个用户每类最新一条且已通过的认证记录（带 extra/目标组织）。
+	LatestApprovedCerts(ctx context.Context, userIDs []int64) (map[int64][]infra.Cert, error)
 	InsertPending(ctx context.Context, tx db.Tx, c infra.Cert, reviewerType int16, extra []byte) error
 	DecideCert(ctx context.Context, tx db.Tx, id, reviewerID int64, status int16, reason string) (bool, error)
 	// SetCertExtraKey 往认证 extra 写键（认证通过时快照企业名称）。
@@ -517,6 +519,93 @@ func (s *Service) CertLabelsOfMany(ctx context.Context, userIDs []int64) (map[in
 		}
 	}
 	return out, nil
+}
+
+// certDetail 认证的展示明细（个人认证：身份/行业；个人组织认证：组织+职务等）。
+func (s *Service) certDetail(ctx context.Context, c infra.Cert) string {
+	parts := make([]string, 0, 3)
+	orgName := func(id int64) string {
+		if id == 0 || s.entities == nil {
+			return ""
+		}
+		info, err := s.entities.Resolve(ctx, entityref.Ref{Type: "org", ID: id})
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(info.Title)
+	}
+	switch c.CertType {
+	case contract.CertPersonal:
+		if v := strings.TrimSpace(c.Extra["identity_label"]); v != "" {
+			parts = append(parts, "身份："+v)
+		}
+		if v := strings.TrimSpace(c.Extra["industry"]); v != "" {
+			parts = append(parts, "行业："+v)
+		}
+	case contract.CertPersonEnterprise:
+		if v := orgName(c.TargetOrgID); v != "" {
+			parts = append(parts, v)
+		}
+		if v := strings.TrimSpace(c.Extra["position"]); v != "" {
+			parts = append(parts, "职务："+v)
+		}
+	case contract.CertEnterprise, contract.CertInstitution:
+		v := strings.TrimSpace(c.Extra["org_name"])
+		if v == "" {
+			v = strings.TrimSpace(c.Extra["company_name"])
+		}
+		if v == "" {
+			v = orgName(c.TargetOrgID)
+		}
+		if v != "" {
+			parts = append(parts, v)
+		}
+	case contract.CertOrgRelation:
+		if v := strings.TrimSpace(c.Extra["relation_label"]); v != "" {
+			parts = append(parts, v)
+		}
+		if v := orgName(c.TargetOrgID); v != "" {
+			parts = append(parts, v)
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+// CertMarksOf 某账号已通过认证的展示内容（名称 + 明细）。
+func (s *Service) CertMarksOf(ctx context.Context, userID int64) ([]contract.CertMark, error) {
+	m, err := s.repo.LatestApprovedCerts(ctx, []int64{userID})
+	if err != nil {
+		return nil, err
+	}
+	return s.buildCertMarks(ctx, m[userID]), nil
+}
+
+// CertMarksOfMany 批量取已通过认证的展示内容。
+func (s *Service) CertMarksOfMany(ctx context.Context, userIDs []int64) (map[int64][]contract.CertMark, error) {
+	m, err := s.repo.LatestApprovedCerts(ctx, userIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64][]contract.CertMark, len(m))
+	for uid, certs := range m {
+		marks := s.buildCertMarks(ctx, certs)
+		if len(marks) > 0 {
+			out[uid] = marks
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) buildCertMarks(ctx context.Context, certs []infra.Cert) []contract.CertMark {
+	out := make([]contract.CertMark, 0, len(certs))
+	for _, c := range certs {
+		label := certLabel(c.CertType)
+		if label == "" {
+			continue
+		}
+		out = append(out, contract.CertMark{CertType: c.CertType, Label: label, Detail: s.certDetail(ctx, c)})
+	}
+	return out
 }
 
 // BadgeDefs 标识定义列表（后台配置）。

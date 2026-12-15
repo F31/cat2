@@ -510,6 +510,33 @@ func (s *Store) LatestCertTypes(ctx context.Context, userIDs []int64) (map[int64
 	return out, rows.Err()
 }
 
+// LatestApprovedCerts 每个用户每类最新一条且已通过的认证记录（带 extra/目标组织）。
+func (s *Store) LatestApprovedCerts(ctx context.Context, userIDs []int64) (map[int64][]Cert, error) {
+	if len(userIDs) == 0 {
+		return map[int64][]Cert{}, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT ON (user_id, cert_type) `+certCols+`
+		  FROM vfy_certification
+		 WHERE user_id = ANY($1)
+		 ORDER BY user_id, cert_type, submitted_at DESC, id DESC`, userIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]Cert{}
+	for rows.Next() {
+		c, err := scanCert(rows)
+		if err != nil {
+			return nil, err
+		}
+		if c.Status == 1 {
+			out[c.UserID] = append(out[c.UserID], c)
+		}
+	}
+	return out, rows.Err()
+}
+
 // GetAffiliationByUserOrg 按 user+org 取归属。
 func (s *Store) GetAffiliationByUserOrg(ctx context.Context, userID, orgID int64) (Affiliation, error) {
 	return scanAff(s.pool.QueryRow(ctx, `SELECT `+affCols+` FROM vfy_affiliation WHERE user_id=$1 AND org_id=$2`, userID, orgID))

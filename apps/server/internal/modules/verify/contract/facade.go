@@ -171,6 +171,13 @@ type BadgeDef struct {
 	Style any    `json:"style,omitempty"`
 }
 
+// CertMark 已通过认证的展示项（标签 + 明细内容）。
+type CertMark struct {
+	CertType int16  `json:"cert_type"`
+	Label    string `json:"label"`
+	Detail   string `json:"detail,omitempty"`
+}
+
 type Facade interface {
 	// Certify 提交认证（一期实名：第三方二要素实时核验；通过即授予 Badge）。
 	Certify(ctx context.Context, userID int64, in CertifyInput) (Cert, error)
@@ -194,6 +201,10 @@ type Facade interface {
 	CertLabelsOf(ctx context.Context, userID int64) ([]string, error)
 	// CertLabelsOfMany 批量取已通过认证标签（列表页避免 N+1）。
 	CertLabelsOfMany(ctx context.Context, userIDs []int64) (map[int64][]string, error)
+	// CertMarksOf 已通过认证的展示内容（名称 + 明细内容），用于名片/广场展示。
+	CertMarksOf(ctx context.Context, userID int64) ([]CertMark, error)
+	// CertMarksOfMany 批量取已通过认证展示内容。
+	CertMarksOfMany(ctx context.Context, userIDs []int64) (map[int64][]CertMark, error)
 	// IsRealname 是否已实名（能力查询）。
 	IsRealname(ctx context.Context, userID int64) (bool, error)
 	// IsOrgCertified 是否已通过企业/机构认证（决定企业改名是否需审核）。

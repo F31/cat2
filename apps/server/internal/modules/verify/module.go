@@ -248,6 +248,16 @@ func (m *Module) CertLabelsOf(ctx context.Context, userID int64) ([]string, erro
 func (m *Module) CertLabelsOfMany(ctx context.Context, userIDs []int64) (map[int64][]string, error) {
 	return m.svc.CertLabelsOfMany(ctx, userIDs)
 }
+
+// CertMarksOf 已通过认证的展示内容。
+func (m *Module) CertMarksOf(ctx context.Context, userID int64) ([]contract.CertMark, error) {
+	return m.svc.CertMarksOf(ctx, userID)
+}
+
+// CertMarksOfMany 批量取已通过认证的展示内容。
+func (m *Module) CertMarksOfMany(ctx context.Context, userIDs []int64) (map[int64][]contract.CertMark, error) {
+	return m.svc.CertMarksOfMany(ctx, userIDs)
+}
 func (m *Module) IsRealname(ctx context.Context, userID int64) (bool, error) {
 	return m.svc.IsRealname(ctx, userID)
 }

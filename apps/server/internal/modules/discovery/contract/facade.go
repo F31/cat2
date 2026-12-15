@@ -34,9 +34,11 @@ type Card struct {
 	MemberLevel      int16          `json:"member_level"`
 	Verified         bool           `json:"verified"`
 	CertLabels       []string       `json:"cert_labels,omitempty"`
-	Need             []string       `json:"need,omitempty"`
-	Offer            []string       `json:"offer,omitempty"`
-	Reason           []Reason       `json:"reason,omitempty"`
+	// CertMarks 已通过认证的展示内容（如「个人认证：身份：营销大师 · 行业：泛科技」）
+	CertMarks []string `json:"cert_marks,omitempty"`
+	Need      []string `json:"need,omitempty"`
+	Offer     []string `json:"offer,omitempty"`
+	Reason    []Reason `json:"reason,omitempty"`
 }
 
 // SearchQuery 搜索条件（关键词与标签相互独立）。

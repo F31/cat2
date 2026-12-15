@@ -46,6 +46,8 @@ export default function CardShow() {
   const [badges, setBadges] = useState<string[]>([])
   // 已通过认证标签（个人认证/个人组织认证/企业认证…）
   const [certLabels, setCertLabels] = useState<string[]>([])
+  // 已通过认证展示内容（名称 + 明细）
+  const [certMarks, setCertMarks] = useState<string[]>([])
   // VIP 等级（公开展示；0=非会员）
   const [vipLevel, setVipLevel] = useState(0)
   const avatarURL = useMediaURL(card?.avatar_file_id || '')
@@ -114,6 +116,7 @@ export default function CardShow() {
       setWorks((d.works ?? []).map((w) => ({ id: w.id, kind: w.kind, title: w.title })))
       setBadges((d.badges ?? []).map((b) => b.label))
       setCertLabels(d.cert_labels ?? [])
+      setCertMarks(d.cert_marks ?? [])
       setVipLevel(Number(d.vip_level) || 0)
       setError(false)
       void resolveNames('region', c.region_code ? [c.region_code] : [])
@@ -301,6 +304,17 @@ export default function CardShow() {
                 </View>
               ) : null}
             </View>
+
+            {certMarks.length > 0 ? (
+              <View className="detail-block">
+                <Text className="detail-block__title">认证信息</Text>
+                {certMarks.map((m) => (
+                  <Text key={`mark-${m}`} className="detail-block__body">
+                    {m}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
 
             {card.company || card.job_title || card.association || card.identity_tag || isOrg ? (
               <View className="detail-block">
