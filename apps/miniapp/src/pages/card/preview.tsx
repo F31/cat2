@@ -123,13 +123,13 @@ export default function MyCardPreview() {
                     主体类型：{ORG_KIND[card.org_type_code ?? ''] ?? '企业/机构'}
                   </Text>
                 ) : null}
-                {card.company || card.job_title ? (
+                {!isOrg && (card.company || card.job_title) ? (
                   <Text className="detail-block__body">
                     {[card.company, card.job_title].filter(Boolean).join(' · ')}
                   </Text>
                 ) : null}
-                {card.association ? <Text className="detail-block__body">协会 / 社会身份：{card.association}</Text> : null}
-                {card.identity_tag ? <Text className="detail-block__body">身份：{card.identity_tag}</Text> : null}
+                {!isOrg && card.association ? <Text className="detail-block__body">协会 / 社会身份：{card.association}</Text> : null}
+                {!isOrg && card.identity_tag ? <Text className="detail-block__body">身份：{card.identity_tag}</Text> : null}
               </View>
             ) : null}
 
@@ -160,7 +160,7 @@ export default function MyCardPreview() {
               </View>
             ) : null}
 
-            {card.advantage_field ? (
+            {!isOrg && card.advantage_field ? (
               <View className="detail-block">
                 <Text className="detail-block__title">优势领域</Text>
                 <Text className="detail-block__body">{card.advantage_field}</Text>
@@ -174,24 +174,13 @@ export default function MyCardPreview() {
               </View>
             ) : null}
 
-            {card.background ? (
+            {!isOrg && card.background ? (
               <View className="detail-block">
-                <Text className="detail-block__title">{isOrg ? '背景' : '个人背景'}</Text>
+                <Text className="detail-block__title">个人背景</Text>
                 <Text className="detail-block__body">{card.background}</Text>
               </View>
             ) : null}
 
-            {isOrg && (card.target_customers || card.target_channels) ? (
-              <View className="detail-block">
-                <Text className="detail-block__title">合作信息</Text>
-                {card.target_customers ? (
-                  <Text className="detail-block__body">目标客户：{card.target_customers}</Text>
-                ) : null}
-                {card.target_channels ? (
-                  <Text className="detail-block__body">目标渠道：{card.target_channels}</Text>
-                ) : null}
-              </View>
-            ) : null}
 
             {isOrg && (card.org_honor || card.org_delivery) ? (
               <View className="detail-block">

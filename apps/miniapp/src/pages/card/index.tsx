@@ -325,14 +325,13 @@ export default function CardShow() {
                     {card.region_code && regionName ? `　地区：${regionName}` : ''}
                   </Text>
                 ) : null}
-                {card.company || card.job_title ? (
+                {!isOrg && (card.company || card.job_title) ? (
                   <Text className="detail-block__body">
-                    {isOrg ? '联系人：' : ''}
                     {[card.company, card.job_title].filter(Boolean).join(' · ')}
                   </Text>
                 ) : null}
-                {card.association ? <Text className="detail-block__body">协会 / 社会身份：{card.association}</Text> : null}
-                {card.identity_tag ? <Text className="detail-block__body">身份：{card.identity_tag}</Text> : null}
+                {!isOrg && card.association ? <Text className="detail-block__body">协会 / 社会身份：{card.association}</Text> : null}
+                {!isOrg && card.identity_tag ? <Text className="detail-block__body">身份：{card.identity_tag}</Text> : null}
               </View>
             ) : null}
 
@@ -361,9 +360,9 @@ export default function CardShow() {
               </View>
             ) : null}
 
-            {(isOrg ? card.target_customers || card.target_channels || card.advantage_field : card.advantage_field) ? (
+            {!isOrg && (card.target_customers || card.target_channels || card.advantage_field) ? (
               <View className="detail-block">
-                <Text className="detail-block__title">{isOrg ? '合作信息' : '专长与合作'}</Text>
+                <Text className="detail-block__title">专长与合作</Text>
                 {card.advantage_field ? (
                   <Text className="detail-block__body">优势领域：{card.advantage_field}</Text>
                 ) : null}
@@ -376,9 +375,9 @@ export default function CardShow() {
               </View>
             ) : null}
 
-            {card.background ? (
+            {!isOrg && card.background ? (
               <View className="detail-block">
-                <Text className="detail-block__title">背景</Text>
+                <Text className="detail-block__title">个人背景</Text>
                 <Text className="detail-block__body">{card.background}</Text>
               </View>
             ) : null}
