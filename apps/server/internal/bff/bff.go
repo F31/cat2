@@ -284,6 +284,14 @@ func (a *Aggregator) enrichCardOwners(ctx context.Context, cards []discoverycont
 		p := profiles[f.ownerID]
 		cards[f.idx].OwnerName = p.Name
 		cards[f.idx].OwnerID = strconv.FormatInt(f.ownerID, 10)
+		cards[f.idx].Visibility = p.VisibilitySettings
+		// 名片主体卡片的展示字段以名片当前设置为准（供需/行业开关已由 profile.Public 过滤）
+		if cards[f.idx].Type == "user" || cards[f.idx].Type == "org" {
+			cards[f.idx].Region = p.RegionCode
+			cards[f.idx].Industry = p.IndustryCodes
+			cards[f.idx].Need = p.NeedCodes
+			cards[f.idx].Offer = p.OfferCodes
+		}
 		if p.IdentityType == 1 {
 			// 个人组织信息统一来自「个人组织认证」；公开名片只展示已认证/未认证两条口径
 			orgs := publicOwnerOrgs(personalOrgs[f.ownerID])
@@ -564,6 +572,9 @@ func (a *Aggregator) enrichCardCertMarks(ctx context.Context, cards []discoveryc
 		if cards[i].Type != "user" && cards[i].Type != "org" {
 			continue
 		}
+		if v, ok := cards[i].Visibility["realname"]; ok && !v {
+			continue
+		}
 		if sep := strings.LastIndex(cards[i].Ref, ":"); sep >= 0 {
 			if id, err := strconv.ParseInt(cards[i].Ref[sep+1:], 10, 64); err == nil && id != 0 {
 				ids = append(ids, id)
@@ -579,6 +590,9 @@ func (a *Aggregator) enrichCardCertMarks(ctx context.Context, cards []discoveryc
 	}
 	for i := range cards {
 		if cards[i].Type != "user" && cards[i].Type != "org" {
+			continue
+		}
+		if v, ok := cards[i].Visibility["realname"]; ok && !v {
 			continue
 		}
 		if sep := strings.LastIndex(cards[i].Ref, ":"); sep >= 0 {
@@ -604,6 +618,9 @@ func (a *Aggregator) enrichCardCertLabels(ctx context.Context, cards []discovery
 		if cards[i].Type != "user" && cards[i].Type != "org" {
 			continue
 		}
+		if v, ok := cards[i].Visibility["realname"]; ok && !v {
+			continue
+		}
 		if sep := strings.LastIndex(cards[i].Ref, ":"); sep >= 0 {
 			if id, err := strconv.ParseInt(cards[i].Ref[sep+1:], 10, 64); err == nil && id != 0 {
 				ids = append(ids, id)
@@ -619,6 +636,9 @@ func (a *Aggregator) enrichCardCertLabels(ctx context.Context, cards []discovery
 	}
 	for i := range cards {
 		if cards[i].Type != "user" && cards[i].Type != "org" {
+			continue
+		}
+		if v, ok := cards[i].Visibility["realname"]; ok && !v {
 			continue
 		}
 		if sep := strings.LastIndex(cards[i].Ref, ":"); sep >= 0 {
@@ -855,6 +875,12 @@ func (a *Aggregator) handleObjectDetail(w http.ResponseWriter, req *http.Request
 		if marks, err := a.deps.Verify.CertMarksOf(req.Context(), id); err == nil {
 			out.CertMarks = certMarkStrings(marks)
 		}
+		if out.Card != nil {
+			if v, ok := out.Card.VisibilitySettings["realname"]; ok && !v {
+				out.CertLabels = nil
+				out.CertMarks = nil
+			}
+		}
 		if out.Card != nil && out.Card.IdentityType == 1 {
 			if ident, err := a.deps.Verify.PersonalIdentityOf(req.Context(), id); err == nil &&
 				(ident.IdentityLabel != "" || ident.OrgName != "" || ident.Position != "") {
@@ -997,6 +1023,12 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 		}
 		if marks, err := a.deps.Verify.CertMarksOf(req.Context(), id); err == nil {
 			out.CertMarks = certMarkStrings(marks)
+		}
+		if out.Card != nil {
+			if v, ok := out.Card.VisibilitySettings["realname"]; ok && !v {
+				out.CertLabels = nil
+				out.CertMarks = nil
+			}
 		}
 		if out.Card != nil && out.Card.IdentityType == 1 {
 			if ident, err := a.deps.Verify.PersonalIdentityOf(req.Context(), id); err == nil &&

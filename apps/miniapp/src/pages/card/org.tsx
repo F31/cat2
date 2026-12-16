@@ -72,7 +72,7 @@ export default function MyOrgCard() {
       if (vis) {
         setVisibility({
           realname: vis.realname ?? true,
-          tags: vis.need ?? vis.offer ?? true,
+          tags: (vis.need ?? true) && (vis.offer ?? true) && (vis.industry ?? true),
           follow: vis.follow ?? true,
         })
       }

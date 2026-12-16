@@ -34,16 +34,18 @@ type Card struct {
 	OwnerIdentity    string         `json:"owner_identity,omitempty"`
 	OwnerAdvantage   string         `json:"owner_advantage,omitempty"`
 	// OwnerOrgs 个人组织信息（个人组织认证：多条，按名片排序；已认证/未认证）
-	OwnerOrgs   []OwnerOrg `json:"owner_orgs,omitempty"`
-	Avatar      string     `json:"avatar,omitempty"`
-	Cover       string     `json:"cover,omitempty"`
-	Images      []string   `json:"images,omitempty"`
-	PublishedAt string     `json:"published_at,omitempty"`
-	Region      string     `json:"region,omitempty"`
-	Score       float64    `json:"score"`
-	MemberLevel int16      `json:"member_level"`
-	Verified    bool       `json:"verified"`
-	CertLabels  []string   `json:"cert_labels,omitempty"`
+	OwnerOrgs []OwnerOrg `json:"owner_orgs,omitempty"`
+	// Visibility 名片字段级展示开关（仅 BFF 内部判定用，不下发）
+	Visibility  map[string]bool `json:"-"`
+	Avatar      string          `json:"avatar,omitempty"`
+	Cover       string          `json:"cover,omitempty"`
+	Images      []string        `json:"images,omitempty"`
+	PublishedAt string          `json:"published_at,omitempty"`
+	Region      string          `json:"region,omitempty"`
+	Score       float64         `json:"score"`
+	MemberLevel int16           `json:"member_level"`
+	Verified    bool            `json:"verified"`
+	CertLabels  []string        `json:"cert_labels,omitempty"`
 	// CertMarks 已通过认证的展示内容（由认证类型定义驱动，如「个人认证：身份：… · 行业：…」）
 	CertMarks []string `json:"cert_marks,omitempty"`
 	Need      []string `json:"need,omitempty"`

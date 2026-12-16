@@ -1069,7 +1069,8 @@ func toContract(c infra.Card) prfcontract.Card {
 		CoreStrength: c.CoreStrength, OrgHonor: c.OrgHonor, OrgDelivery: c.OrgDelivery,
 		Company: c.Company, JobTitle: c.JobTitle, Association: c.Association, IdentityTag: c.IdentityTag,
 		Intro: c.Intro, ProfileTier: c.ProfileTier,
-		HasContact: len(c.ContactPhoneEnc) > 0,
+		HasContact:         len(c.ContactPhoneEnc) > 0,
+		VisibilitySettings: map[string]bool(c.Visibility),
 	}
 }
 

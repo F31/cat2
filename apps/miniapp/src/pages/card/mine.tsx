@@ -106,7 +106,7 @@ export default function MyPersonCard() {
       if (vis) {
         setVisibility({
           realname: vis.realname ?? true,
-          tags: vis.need ?? vis.offer ?? true,
+          tags: (vis.need ?? true) && (vis.offer ?? true) && (vis.industry ?? true),
           follow: vis.follow ?? true,
         })
       }
@@ -256,7 +256,7 @@ export default function MyPersonCard() {
         <Text className="card-mine__section">对外展示设置</Text>
         <View className="card-mine__switch-card">
           <View className="card-mine__switch-row">
-            <Text>展示实名认证标识</Text>
+            <Text>展示个人认证信息</Text>
             <Switch checked={visibility.realname} color="#2563EB" onChange={(e) => setVisibility({ ...visibility, realname: e.detail.value })} />
           </View>
           <View className="card-mine__switch-row">

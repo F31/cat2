@@ -1,7 +1,7 @@
 import { fontClass } from '../../services/font'
 import { useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
-import { View, Text, Button } from '@tarojs/components'
+import { View, Text, Button, Switch } from '@tarojs/components'
 import type { Card, PersonalOrgEntry } from '@catcube/api-client'
 import { api, uploadMedia } from '../../services/request'
 import { draftOnboard, AI_ONBOARD } from '../../services/ai'
@@ -12,6 +12,14 @@ import TagPicker from '../../components/TagPicker'
 import Uploader from '../../components/Uploader'
 import StateView from '../../components/StateView'
 import PersonalOrgList from '../../components/PersonalOrgList'
+
+interface Visibility {
+  realname: boolean
+  tags: boolean
+  follow: boolean
+}
+
+const DEFAULT_VISIBILITY: Visibility = { realname: true, tags: true, follow: true }
 
 interface FormState {
   subject_type_code: string
@@ -61,6 +69,7 @@ export default function CardEdit() {
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [pendingIdentity, setPendingIdentity] = useState('')
   const [personalOrgs, setPersonalOrgs] = useState<PersonalOrgEntry[]>([])
+  const [visibility, setVisibility] = useState<Visibility>(DEFAULT_VISIBILITY)
   // 认证企业改名：待审中的新名称（审核通过后生效）
   const [pendingName, setPendingName] = useState('')
   const [cardName, setCardName] = useState('')
@@ -98,6 +107,14 @@ export default function CardEdit() {
           api.personalOrgs().catch(() => ({ items: [] as PersonalOrgEntry[] })),
         ])
         setPersonalOrgs(orgsRes.items ?? [])
+        const vis = c.visibility_settings
+        if (vis) {
+          setVisibility({
+            realname: vis.realname ?? true,
+            tags: (vis.need ?? true) && (vis.offer ?? true) && (vis.industry ?? true),
+            follow: vis.follow ?? true,
+          })
+        }
         setForm({
           ...EMPTY,
           subject_type_code: c.subject_type_code || 'person',
@@ -185,6 +202,13 @@ export default function CardEdit() {
         org_delivery: form.org_delivery || undefined,
         intro: form.intro || undefined,
         contact_phone: form.contact_phone || undefined,
+        visibility_settings: {
+          realname: visibility.realname,
+          need: visibility.tags,
+          offer: visibility.tags,
+          industry: visibility.tags,
+          follow: visibility.follow,
+        },
       })
       if (((updated.name ?? '').trim()) !== form.name.trim()) {
         Taro.showToast({ title: '姓名未保存，请重试', icon: 'none' })
@@ -316,6 +340,23 @@ export default function CardEdit() {
       <FormField label="目标客户" value={form.target_customers} onChange={(v) => set('target_customers', v)} />
       <FormField label="目标渠道" value={form.target_channels} onChange={(v) => set('target_channels', v)} />
       <FormField label="联系方式" value={form.contact_phone} placeholder="手机号（自己可见，会员可查看）" onChange={(v) => set('contact_phone', v)} />
+
+      <View className="detail-block">
+        <Text className="detail-block__title">对外展示设置</Text>
+        <View style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0' }}>
+          <Text>展示个人认证信息</Text>
+          <Switch checked={visibility.realname} color="#2563EB" onChange={(e) => setVisibility({ ...visibility, realname: e.detail.value })} />
+        </View>
+        <View style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0' }}>
+          <Text>展示供需标签</Text>
+          <Switch checked={visibility.tags} color="#2563EB" onChange={(e) => setVisibility({ ...visibility, tags: e.detail.value })} />
+        </View>
+        <View style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0' }}>
+          <Text>允许别人关注我</Text>
+          <Switch checked={visibility.follow} color="#2563EB" onChange={(e) => setVisibility({ ...visibility, follow: e.detail.value })} />
+        </View>
+        <Text className="form-field__hint">关闭「展示供需标签」后，广场不再展示行业、合作需求与合作供给。</Text>
+      </View>
 
       <Button className="btn-primary" loading={saving} onClick={() => void save()}>
         保存

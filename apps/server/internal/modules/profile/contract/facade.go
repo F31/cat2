@@ -41,6 +41,8 @@ type Card struct {
 	// 认证企业改名审核状态（审核期间名片继续用旧名）
 	PendingNameStatus int16  `json:"pending_name_status,omitempty"`
 	PendingName       string `json:"pending_name,omitempty"`
+	// VisibilitySettings 字段级对外展示开关（编辑页读取 + BFF/广场展示权限）
+	VisibilitySettings map[string]bool `json:"visibility_settings,omitempty"`
 }
 
 // IdentityChange 个人/组织身份变更申请。
