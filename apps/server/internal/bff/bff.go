@@ -460,6 +460,8 @@ func (a *Aggregator) handleHomeFeed(w http.ResponseWriter, req *http.Request) {
 	a.enrichCards(req.Context(), latest)
 	rec = withoutSelf(rec, uid)
 	latest = withoutSelf(latest, uid)
+	rec = a.dropDeactivatedCards(req.Context(), rec)
+	latest = a.dropDeactivatedCards(req.Context(), latest)
 	var progress profilecontract.Completion
 	var follow, msgUnread int
 	if uid > 0 {
@@ -539,6 +541,7 @@ func (a *Aggregator) handleSearch(w http.ResponseWriter, req *http.Request) {
 	}
 	// 搜索直接读投影，缺发布者资料与认证信息；在 BFF 统一补全。
 	a.enrichCards(req.Context(), items)
+	items = a.dropDeactivatedCards(req.Context(), items)
 	if items == nil {
 		items = []discoverycontract.Card{}
 	}
@@ -615,6 +618,53 @@ func (a *Aggregator) enrichCardCertMarks(ctx context.Context, cards []discoveryc
 
 // enrichCards 统一补全卡片展示信息：发布者/头像 + 认证标签 + 认证内容。
 // 所有返回 discoverycontract.Card 列表的接口都走这里，避免某个入口漏掉认证信息。
+// isDeactivated 用户是否已注销（注销账号不再展示在广场/详情，也不能被关注）。
+func (a *Aggregator) isDeactivated(ctx context.Context, userID int64) bool {
+	if userID == 0 || a.deps.Identity == nil {
+		return false
+	}
+	b, err := a.deps.Identity.UserBrief(ctx, userID)
+	return err == nil && b.Status == 3
+}
+
+func cardOwnerID(c discoverycontract.Card) int64 {
+	if c.OwnerID != "" {
+		if id, err := strconv.ParseInt(c.OwnerID, 10, 64); err == nil && id > 0 {
+			return id
+		}
+	}
+	if _, id, ok := splitRef(c.Ref); ok {
+		return id
+	}
+	return 0
+}
+
+// dropDeactivatedCards 过滤已注销账号的卡片（用户/组织卡片及其发布内容）。
+func (a *Aggregator) dropDeactivatedCards(ctx context.Context, cards []discoverycontract.Card) []discoverycontract.Card {
+	if a.deps.Identity == nil || len(cards) == 0 {
+		return cards
+	}
+	state := make(map[int64]bool, len(cards))
+	out := cards[:0]
+	for _, c := range cards {
+		owner := cardOwnerID(c)
+		if owner == 0 {
+			out = append(out, c)
+			continue
+		}
+		dead, ok := state[owner]
+		if !ok {
+			dead = a.isDeactivated(ctx, owner)
+			state[owner] = dead
+		}
+		if dead {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
 func (a *Aggregator) enrichCards(ctx context.Context, cards []discoverycontract.Card) {
 	a.enrichCardOwners(ctx, cards)
 	a.enrichCardRealnames(ctx, cards)
@@ -714,6 +764,7 @@ func (a *Aggregator) handleFeed(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	a.enrichCards(req.Context(), cards)
+	cards = a.dropDeactivatedCards(req.Context(), cards)
 	// 认证标识以 verify 为准：投影里的 verified 可能因「先认证、后建画像」或事件时序缺失，
 	// 这里按 ref 批量补齐，避免列表页逐条查询（N+1）。
 	refs := make([]entityref.Ref, 0, len(cards))
@@ -853,6 +904,7 @@ func (a *Aggregator) handleObjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.enrichCards(r.Context(), cards)
+	cards = a.dropDeactivatedCards(r.Context(), cards)
 	writeData(w, map[string]any{"items": cards, "limit": limit, "offset": offset})
 }
 
@@ -880,6 +932,10 @@ func (a *Aggregator) handleObjectDetail(w http.ResponseWriter, req *http.Request
 
 	switch objectType {
 	case "person", "org":
+		if a.isDeactivated(req.Context(), id) {
+			writeErrCode(w, http.StatusNotFound, 1, "用户已注销")
+			return
+		}
 		card, err := a.deps.Profile.CardOf(req.Context(), id)
 		if err != nil {
 			writeErrCode(w, http.StatusNotFound, 1, "对象不存在")
@@ -1035,6 +1091,10 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 
 	switch {
 	case typ == "user" || typ == "org":
+		if a.isDeactivated(req.Context(), id) {
+			writeErrCode(w, http.StatusNotFound, 1, "用户已注销")
+			return
+		}
 		if card, err := a.deps.Profile.CardOf(req.Context(), id); err == nil {
 			if uid == 0 {
 				// 游客：只有分享链接自带的令牌有效时，才返回完整公开资料；

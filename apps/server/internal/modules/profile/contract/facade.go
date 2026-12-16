@@ -74,6 +74,7 @@ type Onboarding struct {
 	RegionCode    string   `json:"region_code,omitempty"`
 	IndustryCodes []string `json:"industry_codes,omitempty"`
 	NeedCodes     []string `json:"need_codes,omitempty"`
+	OfferCodes    []string `json:"offer_codes,omitempty"`
 	IdentityTag   string   `json:"identity_tag,omitempty"`
 	OrgTypeCode   string   `json:"org_type_code,omitempty"`
 	MainDelivery  string   `json:"main_delivery,omitempty"`
@@ -99,6 +100,7 @@ type OnboardingInput struct {
 	RegionCode    string   `json:"region_code"`
 	IndustryCodes []string `json:"industry_codes"`
 	NeedCodes     []string `json:"need_codes"`
+	OfferCodes    []string `json:"offer_codes"`
 	IdentityTag   string   `json:"identity_tag"`
 	OrgTypeCode   string   `json:"org_type_code"`
 	MainDelivery  string   `json:"main_delivery"`

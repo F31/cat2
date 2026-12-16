@@ -254,6 +254,8 @@ func writeSocialErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrInvalidTarget):
 		writeErr(w, codeBadTarget, "目标引用非法")
+	case errors.Is(err, domain.ErrTargetUnavailable):
+		writeErr(w, codeBadTarget, "目标账号已注销，无法关注")
 	case errors.Is(err, domain.ErrKindRequired):
 		writeErr(w, codeBadKind, "不支持的收藏分类")
 	case errors.Is(err, domain.ErrNeedOnboard):

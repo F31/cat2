@@ -14,6 +14,8 @@ var (
 	ErrKindRequired  = errors.New("social: 不支持的收藏分类")
 	// ErrNeedOnboard 关注/收藏需要先完成入驻（身份真实性审核）。
 	ErrNeedOnboard = errors.New("social: 请先完成入驻后再关注或收藏")
+	// ErrTargetUnavailable 目标账号已注销，不能关注。
+	ErrTargetUnavailable = errors.New("social: 目标账号已注销")
 )
 
 // Ref EntityRef 投影。

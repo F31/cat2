@@ -71,6 +71,7 @@ func (s *Service) SubmitOnboarding(ctx context.Context, userID int64, in prfcont
 		"region_code":    in.RegionCode,
 		"industry_codes": in.IndustryCodes,
 		"need_codes":     in.NeedCodes,
+		"offer_codes":    in.OfferCodes,
 		"intro":          strings.TrimSpace(in.Intro),
 	}
 	if in.IdentityType == 1 {
@@ -222,6 +223,7 @@ func (s *Service) applyOnboardingToCard(ctx context.Context, o infra.Onboarding)
 	intro, _ := extra["intro"].(string)
 	industry := toStrings(extra["industry_codes"])
 	need := toStrings(extra["need_codes"])
+	offer := toStrings(extra["offer_codes"])
 	cur.IdentityType = o.IdentityType
 	if o.IdentityType == 2 {
 		cur.SubjectTypeCode = "organ"
@@ -245,6 +247,9 @@ func (s *Service) applyOnboardingToCard(ctx context.Context, o infra.Onboarding)
 	}
 	if len(need) > 0 {
 		cur.NeedCodes = need
+	}
+	if len(offer) > 0 {
+		cur.OfferCodes = offer
 	}
 	if intro != "" {
 		cur.Intro = intro
@@ -323,11 +328,12 @@ func toOnboarding(o infra.Onboarding) prfcontract.Onboarding {
 	intro, _ := o.Extra["intro"].(string)
 	industry := toStrings(o.Extra["industry_codes"])
 	need := toStrings(o.Extra["need_codes"])
+	offer := toStrings(o.Extra["offer_codes"])
 	return prfcontract.Onboarding{
 		ID: o.ID, UserID: o.UserID, IdentityType: prfcontract.Int16(o.IdentityType), Name: o.Name,
 		AvatarFileID: o.AvatarFileID, OrgName: o.OrgName, LicenseFileIDs: prfcontract.FileIDList(o.LicenseFileIDs),
 		Status: o.Status, RejectReason: o.RejectReason, CreatedAt: o.CreatedAt, ReviewedAt: o.ReviewedAt,
-		RegionCode: region, IndustryCodes: industry, NeedCodes: need, OCR: ocrOut, CreditCode: creditCode,
+		RegionCode: region, IndustryCodes: industry, NeedCodes: need, OfferCodes: offer, OCR: ocrOut, CreditCode: creditCode,
 		IdentityTag: tag, OrgTypeCode: orgType, MainDelivery: delivery, Intro: intro,
 	}
 }

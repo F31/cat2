@@ -28,6 +28,7 @@ export default function OnboardingPage() {
   const [region, setRegion] = useState('')
   const [industry, setIndustry] = useState<string[]>([])
   const [need, setNeed] = useState<string[]>([])
+  const [offer, setOffer] = useState<string[]>([])
   const [identityTag, setIdentityTag] = useState('')
   const [orgType, setOrgType] = useState('')
   const [creditCode, setCreditCode] = useState('')
@@ -85,6 +86,7 @@ export default function OnboardingPage() {
       setRegion(current.region_code ?? '')
       setIndustry(current.industry_codes ?? [])
       setNeed(current.need_codes ?? [])
+      setOffer(current.offer_codes ?? [])
       setIdentityTag(current.identity_tag ?? '')
       setOrgType(current.org_type_code ?? '')
       setCreditCode(current.credit_code ?? '')
@@ -130,6 +132,10 @@ export default function OnboardingPage() {
       Taro.showToast({ title: '请选择合作需求', icon: 'none' })
       return
     }
+    if (identityType === 1 && offer.length === 0) {
+      Taro.showToast({ title: '请选择合作提供', icon: 'none' })
+      return
+    }
     if (!intro.trim()) {
       Taro.showToast({ title: '请填写简介', icon: 'none' })
       return
@@ -168,6 +174,7 @@ export default function OnboardingPage() {
         region_code: region,
         industry_codes: industry,
         need_codes: need,
+        offer_codes: identityType === 1 ? offer : undefined,
         identity_tag: identityType === 1 ? identityTag.trim() : undefined,
         org_type_code: identityType === 2 ? orgType.trim() : undefined,
         credit_code: identityType === 2 ? creditCode.trim() : undefined,
@@ -413,6 +420,7 @@ export default function OnboardingPage() {
             <TagPicker label="所属行业 *" dimension="industry" value={industry} onChange={setIndustry} />
             <FormField label="身份标签" required value={identityTag} onChange={setIdentityTag} placeholder="如：产业投资人 / 园区招商" />
             <TagPicker label="合作需求 *" dimension="cooperation_demand" value={need} onChange={setNeed} />
+            <TagPicker label="合作提供 *" dimension="cooperation_supply" value={offer} onChange={setOffer} />
             <FormField label="个人简介" required multiline value={intro} onChange={setIntro} placeholder="一段话介绍自己" />
           </>
         )}

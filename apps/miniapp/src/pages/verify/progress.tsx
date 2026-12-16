@@ -72,9 +72,18 @@ export default function VerifyProgress() {
     6: ['relation_label', 'valid_until'],
   }
   const wantType = Number(router.params.type ?? 0) || 0
+  const latestByType: Record<number, Cert> = {}
+  for (const c of certs) {
+    const cur = latestByType[c.cert_type]
+    if (!cur || new Date(c.submitted_at).getTime() > new Date(cur.submitted_at).getTime()) {
+      latestByType[c.cert_type] = c
+    }
+  }
   const rows = certs
     .slice()
     .filter((c) => (wantType ? c.cert_type === wantType : true))
+    // 同类型已有更新记录时，不再展示旧驳回记录及其驳回原因
+    .filter((c) => c.status !== 2 || latestByType[c.cert_type]?.id === c.id)
     .sort((a, b) => a.cert_type - b.cert_type)
 
   return (

@@ -134,6 +134,11 @@ func (s *Service) Follow(ctx context.Context, followerID int64, target string) e
 		return errors.New("social: 不能关注自己")
 	}
 	ref = s.canonicalRef(ctx, ref)
+	if s.identity != nil {
+		if brief, berr := s.identity.UserBrief(ctx, ref.ID); berr == nil && brief.Status == 3 {
+			return domain.ErrTargetUnavailable
+		}
+	}
 	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
 		// 清理旧身份类型的重复关注（例如账号由个人升级为企业后遗留的 user:ID 记录）
 		if _, err := tx.Exec(ctx, `DELETE FROM soc_follow WHERE follower_id=$1 AND followee_id=$2 AND followee_type=$3`,

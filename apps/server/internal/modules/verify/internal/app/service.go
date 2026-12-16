@@ -445,6 +445,30 @@ func (s *Service) RealnameInfos(ctx context.Context, userIDs []int64) ([]contrac
 }
 
 // RealnameDetail 实名审核详情：解密姓名/证件号并返回正反面材料。
+// MyRealname 本人最近一次实名认证信息（编辑/重新提交时回填姓名、证件号与正反面材料）。
+func (s *Service) MyRealname(ctx context.Context, userID int64) (contract.RealnameDetail, error) {
+	c, err := s.repo.LatestRealname(ctx, userID)
+	if err != nil {
+		if errors.Is(err, infra.ErrNotFound) {
+			return contract.RealnameDetail{}, nil
+		}
+		return contract.RealnameDetail{}, err
+	}
+	out := contract.RealnameDetail{
+		CertID: c.ID, UserID: c.UserID, MaterialFileIDs: c.MaterialIDs,
+		Status: c.Status, SubmittedAt: c.SubmitterAt, Extra: c.Extra,
+	}
+	if s.enc != nil {
+		if raw, derr := s.enc.Decrypt(c.RealNameEnc); derr == nil {
+			out.RealName = string(raw)
+		}
+		if raw, derr := s.enc.Decrypt(c.IDNoEnc); derr == nil {
+			out.IDCardNo = string(raw)
+		}
+	}
+	return out, nil
+}
+
 func (s *Service) RealnameDetail(ctx context.Context, certID int64) (contract.RealnameDetail, error) {
 	c, err := s.repo.GetCert(ctx, certID)
 	if err != nil {

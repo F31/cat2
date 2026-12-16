@@ -75,6 +75,7 @@ func (m *Module) Register(r *module.Registry) error {
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/certs", Handler: m.auth(m.handleCertify)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/certs/mine", Handler: m.auth(m.handleCertsOf)},
+		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/certs/realname", Handler: m.auth(m.handleMyRealname)},
 		// 个人组织信息（可多条，含认证状态与排序；名片编辑只排序）
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/personal-orgs", Handler: m.auth(m.handlePersonalOrgs)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/personal-orgs", Handler: m.auth(m.handleSavePersonalOrgs)},
@@ -361,6 +362,15 @@ func (m *Module) handleCertify(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	writeData(w, cert)
+}
+
+func (m *Module) handleMyRealname(w http.ResponseWriter, req *http.Request) {
+	detail, err := m.svc.MyRealname(req.Context(), userIDFrom(req.Context()))
+	if err != nil {
+		writeErr(w, codeInternal, "服务错误")
+		return
+	}
+	writeData(w, detail)
 }
 
 func (m *Module) handleCertsOf(w http.ResponseWriter, req *http.Request) {

@@ -97,6 +97,29 @@ function isOrgID(v: string): boolean {
   return /^\d{1,19}$/.test(normalizeOrgID(v))
 }
 
+function latestCertOf(certs: Cert[], type: number): Cert | null {
+  let latest: Cert | null = null
+  for (const c of certs) {
+    if (c.cert_type !== type) continue
+    if (!latest) {
+      latest = c
+      continue
+    }
+    const ct = new Date(c.submitted_at).getTime()
+    const lt = new Date(latest.submitted_at).getTime()
+    if (ct > lt) {
+      latest = c
+      continue
+    }
+    if (ct === lt) {
+      const cl = String(c.id)
+      const ll = String(latest.id)
+      if (cl.length > ll.length || (cl.length === ll.length && cl > ll)) latest = c
+    }
+  }
+  return latest
+}
+
 export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
   const [certs, setCerts] = useState<Cert[]>([])
   const [affs, setAffs] = useState<Affiliation[]>([])
@@ -147,6 +170,15 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
       await ensureLogin()
       const res = await api.myCerts()
       setCerts(res.items ?? [])
+      // 编辑/重新提交实名时回填真实姓名、证件号和正反面材料
+      try {
+        const rn = await api.myRealname()
+        if (rn?.real_name) setName(rn.real_name)
+        if (rn?.id_card_no) setIdNo(rn.id_card_no)
+        if (rn?.material_file_ids?.length) setIdFiles(rn.material_file_ids)
+      } catch {
+        /* 忽略回填失败，不影响认证列表 */
+      }
       // 入驻状态：0 待审 / 1 已入驻 / 2 已驳回 / 无记录=去核验
       try {
         const ob = await api.myOnboarding()
@@ -178,7 +210,8 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
       try {
         const [meRes, cardRes] = await Promise.all([api.me(), api.getMyCard()])
         // 名片身份为准（含未选择=0），避免未选身份时页面默认显示成个人
-        if (cardRes.identity_type === 0 || cardRes.identity_type === 1 || cardRes.identity_type === 2) {
+        // 入驻审核期间名片身份仍为 0，不能用 0 覆盖入驻申请已选择的身份
+        if (cardRes.identity_type === 1 || cardRes.identity_type === 2) {
           setIdentityType(cardRes.identity_type)
         }
         setRealnameStatus(meRes.realname_status ?? 0)
@@ -219,7 +252,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
     }
   }, [loading, identityType, focusedKind, kind])
 
-  const realname = certs.find((c) => c.cert_type === 1) ?? null
+  const realname = latestCertOf(certs, 1)
   const realnamePending = realname?.status === 0
   // 实名是否通过：以最新实名认证记录为准（identity.realname_status 可能因历史数据不同步）
   const passed = realname ? realname.status === 1 : realnameStatus === 1
@@ -259,12 +292,25 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
               : '已提交，等待运营审核'
       Taro.showToast({ title, icon: 'success' })
       setIdFiles([])
+      setTimeout(() => void Taro.navigateBack().catch(() => undefined), 600)
       void load()
     } catch (e) {
       Taro.showToast({ title: errText(e, '认证失败，请核对信息并上传身份证正反面'), icon: 'none' })
     } finally {
       setSubmitting(false)
     }
+  }
+
+  const startEditRealname = async () => {
+    try {
+      const rn = await api.myRealname()
+      if (rn?.real_name) setName(rn.real_name)
+      if (rn?.id_card_no) setIdNo(rn.id_card_no)
+      if (rn?.material_file_ids) setIdFiles(rn.material_file_ids)
+    } catch {
+      /* 保留当前表单内容 */
+    }
+    setEditRealname(true)
   }
 
   const submitMaterialCert = async () => {
@@ -431,14 +477,15 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
     if (list.some((s) => s.text === '审核中')) return list.find((s) => s.text === '审核中')!
     return list[0]
   }
-  const statusOf = (type: number) => {    if (type === 1) {
-      const c = certs.find((x) => x.cert_type === 1)
+  const statusOf = (type: number) => {
+    if (type === 1) {
+      const c = latestCertOf(certs, 1)
       if (c?.status === 1 || passed) return { text: '已通过', tone: 'ok' }
       if (c?.status === 0) return { text: '审核中', tone: 'pending' }
       if (c?.status === 2) return { text: '已驳回', tone: 'bad' }
       return { text: '去认证', tone: '' }
     }
-    const c = certs.find((x) => x.cert_type === type)
+    const c = latestCertOf(certs, type)
     if (c?.status === 1) return { text: '已通过', tone: 'ok' }
     if (c?.status === 0) return { text: '审核中', tone: 'pending' }
     if (c?.status === 2) return { text: '已驳回', tone: 'bad' }
@@ -446,11 +493,11 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
   }
 
   // 认证记录中的目标组织/关联组织/所属组织名称（个人组织认证记录展示所属组织）
-  const targetOrgNameOf = (type: number) => certs.find((c) => c.cert_type === type)?.target_org_name || ''
+  const targetOrgNameOf = (type: number) => latestCertOf(certs, type)?.target_org_name || ''
   const reasonOf = (types: number[]) => {
     for (const t of types) {
-      const c = certs.find((x) => x.cert_type === t && x.status === 2)
-      if (c?.reject_reason) return c.reject_reason
+      const c = latestCertOf(certs, t)
+      if (c?.status === 2 && c.reject_reason) return c.reject_reason
     }
     return ''
   }
@@ -687,7 +734,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
             <Button
               className="btn-secondary"
               style={{ marginTop: '16px' }}
-              onClick={() => setEditRealname(true)}
+              onClick={() => void startEditRealname()}
             >
               修改认证信息
             </Button>
@@ -859,6 +906,8 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
         </Button>
 
         {/* 4. 组织管理员核验（管理员视角：红点提醒） */}
+        {identityType === 2 ? (
+          <>
         <View className="detail-block">
           <Text className="detail-block__title">待我核验的归属</Text>
           <Text className="detail-block__body">
@@ -939,7 +988,9 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
         )}
           </>
         ) : null}
-        {focusedKind !== 0 ? (
+          </>
+        ) : null}
+        {focusedKind !== 0 && identityType === 2 ? (
           <>
             <View className="detail-block">
               <Text className="detail-block__title">企业 / 机构审核</Text>

@@ -53,6 +53,7 @@ export interface Me {
   region_code?: string
   industry_codes?: string[]
   need_codes?: string[]
+  offer_codes?: string[]
   identity_tag?: string
   org_type_code?: string
   main_delivery?: string
@@ -411,6 +412,16 @@ export interface Target {
 }
 
 /** 入驻申请（个人：姓名+头像；组织：全称+营业执照/资质）。status: 0待审/1通过/2驳回 */
+export interface RealnameDetail {
+  cert_id?: string
+  user_id?: string
+  real_name?: string
+  id_card_no?: string
+  material_file_ids?: string[]
+  status?: number
+  submitted_at?: string
+}
+
 export interface Onboarding {
   id?: string
   user_id?: string
@@ -422,6 +433,7 @@ export interface Onboarding {
   region_code?: string
   industry_codes?: string[]
   need_codes?: string[]
+  offer_codes?: string[]
   identity_tag?: string
   org_type_code?: string
   main_delivery?: string
@@ -995,6 +1007,7 @@ export function createClient(opts: ClientOptions) {
       region_code?: string
       industry_codes?: string[]
       need_codes?: string[]
+      offer_codes?: string[]
       identity_tag?: string
       org_type_code?: string
       main_delivery?: string
@@ -1006,6 +1019,10 @@ export function createClient(opts: ClientOptions) {
     /** 我的入驻申请状态（无记录时 id 为空、status=0） */
     myOnboarding() {
       return call<Onboarding>('GET', '/onboarding/me')
+    },
+    /** 本人最近一次实名认证信息（编辑/重新提交时回填姓名、证件号、正反面材料）。 */
+    myRealname() {
+      return call<RealnameDetail>('GET', '/certs/realname')
     },
     getObjectDetail(ref: string) {
       return call<ObjectDetailData>('GET', `/objects/detail${qs({ ref })}`)
