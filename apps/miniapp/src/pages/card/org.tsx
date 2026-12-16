@@ -141,6 +141,7 @@ export default function MyOrgCard() {
       })
       setCard(updated)
       Taro.showToast({ title: '名片已保存', icon: 'success' })
+      setTimeout(() => void Taro.navigateBack().catch(() => undefined), 600)
     } catch (e) {
       Taro.showToast({ title: e instanceof Error && e.message ? e.message : '保存失败', icon: 'none' })
     } finally {

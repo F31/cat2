@@ -9,11 +9,13 @@ interface Props {
   value: string
   valueName?: string
   required?: boolean
+  /** 预填搜索关键词（从名片页进入时带出待认证组织名） */
+  initialKeyword?: string
   onChange: (id: string, name: string) => void
 }
 
 // 按名称搜索用户/组织后选择，避免让用户手填账号 ID。
-export default function EntityPicker({ kind, label, value, valueName, required, onChange }: Props) {
+export default function EntityPicker({ kind, label, value, valueName, required, initialKeyword, onChange }: Props) {
   const [open, setOpen] = useState(false)
   const [keyword, setKeyword] = useState('')
   const [items, setItems] = useState<DiscoveryCard[]>([])
@@ -48,8 +50,14 @@ export default function EntityPicker({ kind, label, value, valueName, required, 
           {required ? <Text className="form-field__req">*</Text> : null}
         </Text>
       </View>
-      <View className="org-picker" onClick={() => setOpen(true)}>
-        <Text>{value ? valueName || value : `搜索并选择${kind === 'user' ? '用户' : '组织'}`}</Text>
+      <View
+        className="org-picker"
+        onClick={() => {
+          setKeyword(initialKeyword || valueName || value || '')
+          setOpen(true)
+        }}
+      >
+        <Text>{value ? valueName || value : valueName || `搜索并选择${kind === 'user' ? '用户' : '组织'}`}</Text>
         <Text className="org-picker__arrow">›</Text>
       </View>
       {open ? (

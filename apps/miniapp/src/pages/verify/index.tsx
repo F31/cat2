@@ -304,6 +304,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
         extra: { ...details, ...((kind === 2 || kind === 3) && name ? { real_name: name } : {}), ...(extra ? { note: extra } : {}) },
       })
       Taro.showToast({ title: '已提交，等待审核', icon: 'success' })
+      setTimeout(() => void Taro.navigateBack().catch(() => undefined), 600)
       setKind(0)
       setMaterials([])
       setExtra('')
@@ -344,6 +345,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
       await ensureLogin()
       await api.applyAffiliation(normalizeOrgID(affOrg), affRole.trim(), affProof)
       Taro.showToast({ title: '已提交，等待组织管理员核验', icon: 'success' })
+      setTimeout(() => void Taro.navigateBack().catch(() => undefined), 600)
       setAffOrg('')
       setAffRole('')
       setAffProof([])

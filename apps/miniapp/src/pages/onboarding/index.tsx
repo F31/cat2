@@ -32,8 +32,10 @@ export default function OnboardingPage() {
   const [orgType, setOrgType] = useState('')
   const [creditCode, setCreditCode] = useState('')
   // 实名认证（选填，随入驻一并提交）
+  const [realName, setRealName] = useState('')
   const [idNo, setIdNo] = useState('')
-  const [idFiles, setIdFiles] = useState<string[]>([])
+  const [idFront, setIdFront] = useState('')
+  const [idBack, setIdBack] = useState('')
   const [realnameDone, setRealnameDone] = useState(false)
   const [mainDelivery, setMainDelivery] = useState('')
   const [intro, setIntro] = useState('')
@@ -150,6 +152,11 @@ export default function OnboardingPage() {
         return
       }
     }
+    const hasRealnameInput = Boolean(realName.trim() || idNo.trim() || idFront || idBack)
+    if (hasRealnameInput && (!realName.trim() || !idNo.trim() || !idFront || !idBack)) {
+      Taro.showToast({ title: '请完整填写实名认证信息：真实姓名、身份证号及正反面照片', icon: 'none' })
+      return
+    }
     setSubmitting(true)
     try {
       await api.submitOnboarding({
@@ -169,14 +176,14 @@ export default function OnboardingPage() {
       })
       // 实名材料选填：填了就与入驻一并提交（失败不阻断入驻，只提示后续补交）
       let rnDone = false
-      if (idNo.trim() && idFiles.length > 0) {
+      if (realName.trim() && idNo.trim() && idFront && idBack) {
         try {
           await api.submitCert({
             cert_type: 1,
-            real_name: name.trim(),
+            real_name: realName.trim(),
             id_card_no: idNo.trim().toUpperCase(),
             agreed: true,
-            material_file_ids: idFiles,
+            material_file_ids: [idFront, idBack],
           })
           rnDone = true
         } catch {
@@ -415,15 +422,20 @@ export default function OnboardingPage() {
           <Text className="form-field__label">
             现在填写可与入驻一并提交，审核通过后即可发布内容；不填也可，之后在「猫平方认证」补交。
           </Text>
+          <FormField label="真实姓名" value={realName} onChange={setRealName} placeholder="选填；与身份证一致" />
           <FormField label="身份证号" value={idNo} onChange={setIdNo} placeholder="选填；与证件一致" />
-          {idNo.trim() ? (
-            <Uploader
-              label="身份证照片（正反面，选填）"
-              max={2}
-              value={idFiles}
-              onChange={setIdFiles}
-            />
-          ) : null}
+          <Uploader
+            label="身份证正面（人像面）"
+            max={1}
+            value={idFront ? [idFront] : []}
+            onChange={(v) => setIdFront(v[0] ?? '')}
+          />
+          <Uploader
+            label="身份证反面（国徽面）"
+            max={1}
+            value={idBack ? [idBack] : []}
+            onChange={(v) => setIdBack(v[0] ?? '')}
+          />
         </View>
 
         <Button className="btn-primary" loading={submitting} onClick={() => void submit()}>

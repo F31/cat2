@@ -144,7 +144,7 @@ export default function MyCardPreview() {
                 </Text>
               </View>
             ) : showCert && personalOrgs.length > 0 ? (
-              <PersonalOrgList entries={personalOrgs} title="组织与职务" showStatus publicView />
+              <PersonalOrgList entries={personalOrgs} title="组织与职务" showStatus publicView onOrgClick={(e) => { if (e.org_id) void Taro.navigateTo({ url: `/pages/card/index?ref=${encodeURIComponent('org:' + e.org_id)}` }) }} />
             ) : null}
 
             {!isOrg && showCert && personalCertDetail ? (

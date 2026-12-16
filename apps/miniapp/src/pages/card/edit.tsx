@@ -74,6 +74,10 @@ export default function CardEdit() {
   const [pendingName, setPendingName] = useState('')
   const [cardName, setCardName] = useState('')
   const set = <K extends keyof FormState>(key: K, v: FormState[K]) => setForm((f) => ({ ...f, [key]: v }))
+  const certifyOrg = (entry: PersonalOrgEntry) => {
+    if (!entry.id) return
+    void Taro.navigateTo({ url: `/pages/verify/person-enterprise?id=${encodeURIComponent(entry.id)}` })
+  }
   const moveOrg = (from: number, to: number) => {
     if (to < 0 || to >= personalOrgs.length) return
     setPersonalOrgs((list) => {
@@ -235,6 +239,7 @@ export default function CardEdit() {
           cancelText: '稍后',
         })
         if (r.confirm) void Taro.navigateTo({ url: '/pages/verify/index' })
+        else void Taro.navigateBack().catch(() => undefined)
         return
       }
       Taro.showToast({ title: '已保存', icon: 'success' })
@@ -324,8 +329,7 @@ export default function CardEdit() {
         hint="在「我的认证 · 个人组织认证」填写与认证；这里只调整展示顺序，不改文字。"
         showStatus
         onReorder={moveOrg}
-        manageLabel="编辑认证"
-        onManage={() => void Taro.navigateTo({ url: '/pages/verify/person-enterprise' })}
+        onCertifyEntry={certifyOrg}
       />
       {form.subject_type_code === 'organ' ? (
         <>

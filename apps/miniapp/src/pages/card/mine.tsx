@@ -189,6 +189,7 @@ export default function MyPersonCard() {
       }
       setCard(updated)
       Taro.showToast({ title: '名片已保存', icon: 'success' })
+      setTimeout(() => void Taro.navigateBack().catch(() => undefined), 600)
     } catch (e) {
       Taro.showToast({ title: e instanceof Error && e.message ? e.message : '保存失败', icon: 'none' })
     } finally {
@@ -196,6 +197,10 @@ export default function MyPersonCard() {
     }
   }
 
+  const certifyOrg = (entry: PersonalOrgEntry) => {
+    if (!entry.id) return
+    void Taro.navigateTo({ url: `/pages/verify/person-enterprise?id=${encodeURIComponent(entry.id)}` })
+  }
   const moveOrg = (from: number, to: number) => {
     if (to < 0 || to >= personalOrgs.length) return
     setPersonalOrgs((list) => {
@@ -236,8 +241,7 @@ export default function MyPersonCard() {
           hint="在「我的认证 · 个人组织认证」填写与认证；这里只调整展示顺序，不改文字。"
           showStatus
           onReorder={moveOrg}
-          manageLabel="编辑认证"
-          onManage={() => void Taro.navigateTo({ url: '/pages/verify/person-enterprise' })}
+          onCertifyEntry={certifyOrg}
         />
         <FormField label="个人优势领域" value={advantage} onChange={setAdvantage} placeholder="如：产业基金 / 园区落地" />
         <FormField label="个人背景（选填）" value={background} onChange={setBackground} placeholder="如：某公司创始人" />

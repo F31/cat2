@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import Taro from '@tarojs/taro'
+import Taro, { useRouter } from '@tarojs/taro'
 import { View, Text, Button, Switch } from '@tarojs/components'
 import type { PersonalOrgEntry } from '@catcube/api-client'
 import { api } from '../../services/request'
@@ -26,6 +26,12 @@ const MAX_ORGS = 10
 const statusText = (status: number) =>
   status === 0 ? '审核中' : status === 1 ? '已认证' : status === 2 ? '未通过' : status === 3 ? '未认证' : '待认证'
 
+const newDraft = (unverified: boolean, index = 0): Draft => ({
+  key: `new-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+  id: '', orgId: '', orgName: '', position: '', materialIds: [],
+  status: unverified ? 3 : -1, rejectReason: '', persisted: false,
+})
+
 const toDraft = (e: PersonalOrgEntry): Draft => ({
   key: e.id,
   id: e.id,
@@ -42,6 +48,9 @@ const toDraft = (e: PersonalOrgEntry): Draft => ({
 // 支持多条（最多 10 条）：关闭「暂不认证」= 去认证（搜索组织 + 任职证明 + 组织审核）；
 // 打开「暂不认证」= 只填组织名称和职位，直接保存为未认证。
 export default function PersonalOrgCert() {
+  const router = useRouter()
+  const focusID = (router.params.id ?? '').trim()
+  const fromCard = Boolean(focusID)
   const [entries, setEntries] = useState<Draft[]>([])
   const [unverified, setUnverified] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -53,8 +62,24 @@ export default function PersonalOrgCert() {
     setError(false)
     try {
       await ensureLogin()
+      // 从猫平方认证进入：仅用于初次新增，不加载历史认证数据
+      if (!fromCard) {
+        setEntries([newDraft(false)])
+        setUnverified(false)
+        setError(false)
+        return
+      }
+      // 从名片页进入：仅加载该条未认证/未通过信息，已认证信息不出现
       const res = await api.personalOrgs()
-      setEntries((res.items ?? []).map(toDraft))
+      const found = (res.items ?? []).find((it) => it.id === focusID)
+      if (!found) {
+        setEntries([])
+        setUnverified(false)
+        Taro.showToast({ title: '该组织信息不存在', icon: 'none' })
+        return
+      }
+      setEntries([toDraft(found)])
+      setUnverified(found.status === 3)
     } catch {
       setError(true)
     } finally {
@@ -76,14 +101,7 @@ export default function PersonalOrgCert() {
       Taro.showToast({ title: `最多填写 ${MAX_ORGS} 条组织信息`, icon: 'none' })
       return
     }
-    setEntries((list) => [
-      ...list,
-      {
-        key: `new-${Date.now()}-${list.length}`,
-        id: '', orgId: '', orgName: '', position: '', materialIds: [],
-        status: unverified ? 3 : -1, rejectReason: '', persisted: false,
-      },
-    ])
+    setEntries((list) => [...list, newDraft(unverified, list.length)])
   }
 
   const removeEntry = (key: string) => {
@@ -129,6 +147,9 @@ export default function PersonalOrgCert() {
       })
       setEntries((res.items ?? []).map(toDraft))
       Taro.showToast({ title: unverified ? '已保存' : '已提交认证，等待组织审核', icon: 'success' })
+      setTimeout(() => {
+        void Taro.navigateBack().catch(() => Taro.redirectTo({ url: '/pages/verify/index' }).catch(() => undefined))
+      }, 600)
     } catch (err) {
       Taro.showToast({ title: err instanceof Error && err.message ? err.message : '保存失败', icon: 'none' })
     } finally {
@@ -144,7 +165,10 @@ export default function PersonalOrgCert() {
           <View className="detail-block">
             <Text className="detail-block__title">个人组织认证</Text>
             <Text className="detail-block__body">
-              填写你在组织中的职务。可添加多条（最多 {MAX_ORGS} 条）。已认证由所属组织管理员审核，组织名称与职务会在名片和广场展示。
+              {fromCard
+                ? '从名片页进入：仅编辑该条未认证/未通过的组织信息，已认证的组织信息不会显示。'
+                : '从猫平方认证进入：仅用于初次新增组织信息，不加载历史认证数据。'}
+              {'\n'}填写你在组织中的职务。可添加多条（最多 {MAX_ORGS} 条）。已认证由所属组织管理员审核，组织名称与职务会在名片和广场展示。
             </Text>
           </View>
 
@@ -203,6 +227,7 @@ export default function PersonalOrgCert() {
                         required
                         value={e.orgId}
                         valueName={e.orgName}
+                        initialKeyword={e.orgName}
                         onChange={(id, name) => setDraft(e.key, { orgId: id, orgName: name })}
                       />
                       <Text className="form-field__hint">只能选择已入驻并通过企业/机构认证的组织。</Text>
@@ -228,14 +253,16 @@ export default function PersonalOrgCert() {
                 </View>
               )
             })}
-            <Button
-              className="btn-secondary"
-              style={{ marginTop: '14px' }}
-              disabled={entries.length >= MAX_ORGS}
-              onClick={addEntry}
-            >
-              + 添加组织（{entries.length}/{MAX_ORGS}）
-            </Button>
+            {!fromCard ? (
+              <Button
+                className="btn-secondary"
+                style={{ marginTop: '14px' }}
+                disabled={entries.length >= MAX_ORGS}
+                onClick={addEntry}
+              >
+                + 添加组织（{entries.length}/{MAX_ORGS}）
+              </Button>
+            ) : null}
             <Text className="form-field__hint">两种状态都允许多条填写，最多 {MAX_ORGS} 条；编辑名片只调整展示顺序，不改这里的文字。</Text>
           </View>
 
