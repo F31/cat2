@@ -93,7 +93,7 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
 
           {isOrg && orgRelationMarks.length > 0 ? (
             <MetaRow icon={<MetaIcon kind="relation" />} label="组织关系">
-              <Text style={{ fontSize: '12px', color: '#374151' }}>{orgRelationMarks.join(' ｜ ')}</Text>
+              <Text style={{ fontSize: '12px', color: '#1D4ED8' }}>{orgRelationMarks.join(' ｜ ')}</Text>
             </MetaRow>
           ) : null}
 

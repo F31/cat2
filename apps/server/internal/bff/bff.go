@@ -376,30 +376,31 @@ func cardPreview(card profilecontract.Card) profilecontract.Card {
 // 只剔除联系方式与仅本人可见的状态字段。游客点开分享名片即可看完整资料，无需登录。
 func guestCard(card profilecontract.Card) profilecontract.Card {
 	return profilecontract.Card{
-		UserID:          card.UserID,
-		SubjectTypeCode: card.SubjectTypeCode,
-		OrgTypeCode:     card.OrgTypeCode,
-		IdentityType:    card.IdentityType,
-		Name:            card.Name,
-		AvatarFileID:    card.AvatarFileID,
-		RegionCode:      card.RegionCode,
-		IndustryCodes:   card.IndustryCodes,
-		NeedCodes:       card.NeedCodes,
-		OfferCodes:      card.OfferCodes,
-		AdvantageField:  card.AdvantageField,
-		Background:      card.Background,
-		TargetCustomers: card.TargetCustomers,
-		TargetChannels:  card.TargetChannels,
-		CoreStrength:    card.CoreStrength,
-		OrgHonor:        card.OrgHonor,
-		OrgDelivery:     card.OrgDelivery,
-		Company:         card.Company,
-		JobTitle:        card.JobTitle,
-		Association:     card.Association,
-		IdentityTag:     card.IdentityTag,
-		Intro:           card.Intro,
-		ProfileTier:     card.ProfileTier,
-		HasContact:      card.HasContact,
+		UserID:             card.UserID,
+		SubjectTypeCode:    card.SubjectTypeCode,
+		OrgTypeCode:        card.OrgTypeCode,
+		IdentityType:       card.IdentityType,
+		Name:               card.Name,
+		AvatarFileID:       card.AvatarFileID,
+		RegionCode:         card.RegionCode,
+		IndustryCodes:      card.IndustryCodes,
+		NeedCodes:          card.NeedCodes,
+		OfferCodes:         card.OfferCodes,
+		AdvantageField:     card.AdvantageField,
+		Background:         card.Background,
+		TargetCustomers:    card.TargetCustomers,
+		TargetChannels:     card.TargetChannels,
+		CoreStrength:       card.CoreStrength,
+		OrgHonor:           card.OrgHonor,
+		OrgDelivery:        card.OrgDelivery,
+		Company:            card.Company,
+		JobTitle:           card.JobTitle,
+		Association:        card.Association,
+		IdentityTag:        card.IdentityTag,
+		Intro:              card.Intro,
+		ProfileTier:        card.ProfileTier,
+		HasContact:         card.HasContact,
+		VisibilitySettings: card.VisibilitySettings,
 	}
 }
 
@@ -1136,6 +1137,7 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 	}
 	uid := userIDFrom(req.Context())
 	out := DetailData{Ref: ref, Type: typ}
+	guestFull := false
 
 	switch {
 	case typ == "user" || typ == "org":
@@ -1151,6 +1153,7 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 				full, _ := a.deps.Profile.ShareTokenValid(req.Context(), id, share)
 				if full {
 					card = guestCard(card)
+					guestFull = true
 				} else {
 					card = cardPreview(card)
 				}
@@ -1194,11 +1197,12 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 				out.PersonalOrgs = publicPersonalOrgs(orgs)
 			}
 		}
-		if uid > 0 {
+		// 本人、已登录用户、以及持有效分享令牌的游客看到同一套完整公开名片，
+		// 包括会员状态和已发布内容，避免本人查看与他人查看信息不一致。
+		if uid > 0 || guestFull {
 			if m, active, err := a.deps.Membership.Me(req.Context(), id); err == nil && active {
 				out.Member = &m
 			}
-			// 关联展示该个人/企业已发布的内容（只取展示中，最多 8 条）。
 			if items, err := a.deps.Content.ListByOwner(req.Context(), id, ""); err == nil {
 				works := make([]contentcontract.Item, 0, 8)
 				for _, it := range items {
@@ -1212,6 +1216,8 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 				}
 				out.Works = works
 			}
+		}
+		if uid > 0 {
 			if following, err := a.deps.Social.IsFollowing(req.Context(), uid, ref); err == nil {
 				out.Following = following
 			}

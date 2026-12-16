@@ -74,18 +74,39 @@ export default function CardShow() {
   // 分享封面：姓名 + 认证标识 + 组织与职务（不再前置"个人/企业"）
   const primaryOrg = personalOrgs[0]
   const shareIdentity =
-    card?.identity_type === 2
-      ? [card?.company, card?.job_title].filter(Boolean).join(' · ')
-      : [primaryOrg?.org_name, primaryOrg?.position].filter(Boolean).join(' · ')
-  const shareBadges = useMemo(
-    () => (card?.identity_type === 2 ? VERIFIED_BADGES : NO_BADGES),
-    [card?.identity_type],
-  )
+    card?.visibility_settings?.realname === false
+      ? ''
+      : card?.identity_type === 2
+        ? [card?.company, card?.job_title].filter(Boolean).join(' · ')
+        : [primaryOrg?.org_name, primaryOrg?.position].filter(Boolean).join(' · ')
+  const shareBadges = useMemo(() => {
+    const out: string[] = []
+    if (card?.identity_type === 2) out.push('已认证')
+    else if (realnameVerified) out.push('已实名')
+    if (vipLevel > 0) out.push('VIP')
+    return out.length > 0 ? out : NO_BADGES
+  }, [card?.identity_type, realnameVerified, vipLevel])
+  const shareCertLine = useMemo(() => {
+    if (!card) return ''
+    if (card.identity_type === 2) {
+      const relations = certMarks
+        .filter((m) => m.startsWith('组织关系认证'))
+        .map((m) => simplifyOrgRelationMark(m, card.name))
+        .join(' ｜ ')
+      return relations ? `组织关系：${relations}` : ''
+    }
+    const personal = certMarks
+      .filter((m) => m.startsWith('个人认证'))
+      .map(simplifyPersonalCertMark)
+      .join(' ｜ ')
+    return personal ? `个人认证：${personal}` : ''
+  }, [card, certMarks])
   const shareCover = useShareCover('cardShowShareCover', {
     avatarURL,
     name: card?.name || '猫平方名片',
     identity: shareIdentity,
     badges: shareBadges,
+    certLine: shareCertLine,
     phone: '',
   })
   const [avatarFailed, setAvatarFailed] = useState(false)
@@ -324,7 +345,7 @@ export default function CardShow() {
                 {certMarks
                   .filter((m) => m.startsWith('组织关系认证'))
                   .map((m) => (
-                    <Text key={m} className="detail-block__body">
+                    <Text key={m} className="detail-block__body" style={{ color: '#1D4ED8' }}>
                       {simplifyOrgRelationMark(m, card.name)}
                     </Text>
                   ))}
@@ -349,7 +370,7 @@ export default function CardShow() {
                 {certMarks
                   .filter((m) => m.startsWith('个人认证'))
                   .map((m) => (
-                    <Text key={m} className="detail-block__body">
+                    <Text key={m} className="detail-block__body" style={{ color: '#1D4ED8' }}>
                       {simplifyPersonalCertMark(m)}
                     </Text>
                   ))}

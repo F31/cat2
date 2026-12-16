@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import Taro, { useDidShow, useShareAppMessage } from '@tarojs/taro'
-import { View, Text, Button, Switch, Picker } from '@tarojs/components'
+import { View, Text, Button, Switch, Picker, Canvas } from '@tarojs/components'
 import type { Card } from '@catcube/api-client'
 import { fontClass } from '../../services/font'
 import { api, uploadMedia } from '../../services/request'
@@ -9,6 +9,9 @@ import FormField from '../../components/FormField'
 import TagPicker from '../../components/TagPicker'
 import Uploader from '../../components/Uploader'
 import StateView from '../../components/StateView'
+import { useMediaURL } from '../../hooks/useMediaURL'
+import { useShareCover } from '../../hooks/useShareCover'
+import { simplifyOrgRelationMark } from '../../services/certBadges'
 
 interface Visibility {
   realname: boolean
@@ -17,6 +20,8 @@ interface Visibility {
 }
 
 const DEFAULT_VISIBILITY: Visibility = { realname: true, tags: true, follow: true }
+const NO_BADGES: string[] = []
+const VERIFIED_BADGES: string[] = ['已认证']
 const ORG_TYPES = ['企业', '商协会', '校友会', '高校', '科研机构', '服务机构', '其他']
 const ORG_TYPE_LABELS: Record<string, string> = {
   company: '企业', institution: '机构', association: '商协会', alumni: '校友会',
@@ -44,6 +49,23 @@ export default function MyOrgCard() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [sharePath, setSharePath] = useState('')
+  const [shareCertLine, setShareCertLine] = useState('')
+  const [memberActive, setMemberActive] = useState(false)
+  const avatarURL = useMediaURL(avatar)
+  const shareBadges = useMemo(() => {
+    const out: string[] = ['已认证']
+    if (memberActive) out.push('VIP')
+    return out
+  }, [memberActive])
+  const shareCover = useShareCover('cardOrgShareCover', {
+    avatarURL,
+    name: card?.name || '我的组织',
+    badges: shareBadges,
+    identity: '',
+    certLine: shareCertLine,
+    phone: '',
+  })
 
   const load = async () => {
     setLoading(true)
@@ -59,7 +81,24 @@ export default function MyOrgCard() {
         await Taro.redirectTo({ url: '/pages/card/mine' })
         return
       }
-      const contact = await api.myContact().then((r) => r.phone || '').catch(() => '')
+      const [contact, mem] = await Promise.all([
+        api.myContact().then((r) => r.phone || '').catch(() => ''),
+        api.myMembership().catch(() => null),
+      ])
+      setMemberActive(Boolean(mem?.active && (mem?.member?.level ?? 0) > 0))
+      try {
+        const selfDetail = await api.getDetail(`org:${c.user_id}`)
+        const relations = (selfDetail.cert_marks ?? [])
+          .filter((m) => m.startsWith('组织关系认证'))
+          .map((m) => simplifyOrgRelationMark(m, c.name))
+        setShareCertLine(relations.length > 0 ? `组织关系：${relations.join(' ｜ ')}` : '')
+      } catch {
+        setShareCertLine('')
+      }
+      void api
+        .myShareLink()
+        .then((r) => setSharePath(r.share_path || ''))
+        .catch(() => undefined)
       setCard(c)
       setAvatar(c.avatar_file_id ?? '')
       setName(c.name ?? '')
@@ -93,8 +132,9 @@ export default function MyOrgCard() {
   })
 
   useShareAppMessage(() => ({
-    title: `${card?.name || '我的组织'} · 猫平方名片`,
-    path: `/pages/card/index?ref=${encodeURIComponent(`org:${card?.user_id ?? ''}`)}`,
+    title: `${card?.name || '我的'}的名片`,
+    path: sharePath || `/pages/card/index?ref=${encodeURIComponent(`org:${card?.user_id ?? ''}`)}`,
+    imageUrl: shareCover || avatarURL || undefined,
   }))
 
   const chooseWechatAvatar = async (e: { detail?: { avatarUrl?: string } }) => {
@@ -156,12 +196,19 @@ export default function MyOrgCard() {
 
   return (
     <View className={`card-mine ${fontClass()}`}>
+      <Canvas canvasId="cardOrgShareCover" style={{ position: 'fixed', left: '-2000px', top: 0, width: '500px', height: '400px' }} />
       <View className="card-mine__head">
         <Text className="card-mine__title">我的名片 · 组织</Text>
         <Text className="card-mine__badge">组织身份</Text>
       </View>
 
       <StateView loading={loading} error={error} onRetry={() => void load()}>
+        {visibility.realname && shareCertLine ? (
+          <View className="detail-block">
+            <Text className="detail-block__title">组织关系</Text>
+            <Text className="detail-block__body" style={{ color: '#1D4ED8' }}>{shareCertLine.replace(/^组织关系：/, '')}</Text>
+          </View>
+        ) : null}
         <Uploader label="组织 Logo（上传后展示在广场卡片与名片详情）" square max={1} value={avatar ? [avatar] : []} onChange={(v) => setAvatar(v[0] ?? '')} />
       <Button
         className="btn-secondary"
@@ -220,6 +267,16 @@ export default function MyOrgCard() {
 
         <Button className="btn-primary card-mine__save" loading={saving} onClick={() => void save()}>
           保存名片
+        </Button>
+        <Button
+          className="btn-secondary"
+          style={{ marginTop: '16px' }}
+          onClick={() => {
+            if (!card?.user_id) return
+            void Taro.navigateTo({ url: `/pages/card/index?ref=${encodeURIComponent(`org:${card.user_id}`)}` })
+          }}
+        >
+          查看名片预览
         </Button>
         <Button className="card-mine__share" openType="share">
           分享我的名片到微信

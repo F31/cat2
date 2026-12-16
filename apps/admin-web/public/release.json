@@ -1,9 +1,9 @@
 {
-  "version": "0.1.127",
-  "released_at": "2026-12-16 18:35",
+  "version": "0.1.128",
+  "released_at": "2026-12-16 18:50",
   "changelog": [
     {
-      "version": "0.1.127",
+      "version": "0.1.128",
       "date": "2026-12-11",
       "notes": [
         "版本与更新历史改为独立配置文件（release.json），支持线上动态读取",

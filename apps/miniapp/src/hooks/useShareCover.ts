@@ -4,19 +4,21 @@ import Taro from '@tarojs/taro'
 export interface ShareCoverInfo {
   avatarURL: string
   name: string
-  /** 认证标识（如「已实名」「企业认证」），优先于自我介绍展示 */
+  /** 状态标识（如「已实名」「已认证」「VIP」），与名片详情页保持一致 */
   badges?: string[]
-  /** 身份信息：如「个人 · 智能制造 · 找投资人」 */
+  /** 身份信息：如「组织 · 职务」 */
   identity?: string
-  /** 手机号（本人名片或已揭示时才有） */
+  /** 蓝字认证信息：个人认证（行业·身份）或组织关系（对方组织·关系） */
+  certLine?: string
+  /** 手机号（本人名片或已揭示时才有；当前名片分享不展示） */
   phone?: string
 }
 
-// useShareCover 生成 5:4 分享封面：头像 120px（圆形裁切），右侧三行：姓名 / 身份 / 手机号。
-// 分享卡片上要能一眼看出"是谁、什么身份、怎么联系"，所以手机号与身份信息放在封面里。
+// useShareCover 生成 5:4 分享封面：头像 + 姓名 / 状态标识 / 组织与职务 / 认证信息。
+// 分享封面与名片详情页使用同一套字段口径；展示开关关闭时由调用方传入空内容。
 export function useShareCover(canvasId: string, info: ShareCoverInfo): string {
   const [cover, setCover] = useState('')
-  const { avatarURL, name, identity = '', phone = '', badges = [] } = info
+  const { avatarURL, name, identity = '', certLine = '', phone = '', badges = [] } = info
 
   useEffect(() => {
     let alive = true
@@ -36,7 +38,7 @@ export function useShareCover(canvasId: string, info: ShareCoverInfo): string {
         ctx.setFontSize(30)
         ctx.fillText((name || '猫平方名片').slice(0, 12), 180, 160)
 
-        // 认证标识（已实名/企业认证…）优先于自我介绍，画在姓名下方第一行
+        // 状态标识（已实名/已认证/VIP）
         let y = 196
         const badgeLine = badges.slice(0, 3).join(' · ')
         if (badgeLine) {
@@ -46,38 +48,52 @@ export function useShareCover(canvasId: string, info: ShareCoverInfo): string {
           y += 32
         }
 
-        // 身份信息：超宽自动换行（右侧可用宽度 = 500 - 180 - 24）
-        const idLine = identity || '猫平方用户'
-        ctx.setFillStyle('#3A362F')
-        ctx.setFontSize(22)
         const maxW = 296
-        const chars = Array.from(idLine)
-        const lines: string[] = []
-        let cur = ''
-        for (const ch of chars) {
-          const next = cur + ch
-          let w = 0
-          try {
-            w = ctx.measureText(next).width
-          } catch {
-            w = next.length * 22 // 兜底：按字号估算
+        const drawWrapped = (text: string, color: string, size: number, maxLines: number, startY: number) => {
+          ctx.setFillStyle(color)
+          ctx.setFontSize(size)
+          const chars = Array.from(text)
+          const lines: string[] = []
+          let cur = ''
+          for (const ch of chars) {
+            const next = cur + ch
+            let w = 0
+            try {
+              w = ctx.measureText(next).width
+            } catch {
+              w = next.length * size
+            }
+            if (w > maxW && cur) {
+              lines.push(cur)
+              cur = ch
+            } else {
+              cur = next
+            }
           }
-          if (w > maxW && cur) {
-            lines.push(cur)
-            cur = ch
-          } else {
-            cur = next
+          if (cur) lines.push(cur)
+          const shown = lines.slice(0, maxLines)
+          if (lines.length > maxLines) {
+            shown[maxLines - 1] = `${shown[maxLines - 1].slice(0, Math.max(0, shown[maxLines - 1].length - 1))}…`
           }
+          let lineY = startY
+          shown.forEach((line) => {
+            ctx.fillText(line, 180, lineY)
+            lineY += size + 8
+          })
+          return lineY
         }
-        if (cur) lines.push(cur)
-        // 最多两行，超出用省略号，避免挤掉手机号
-        const shown = lines.slice(0, 2)
-        if (lines.length > 2) shown[1] = `${shown[1].slice(0, Math.max(0, shown[1].length - 1))}…`
-        shown.forEach((line) => {
-          ctx.fillText(line, 180, y)
-          y += 30
-        })
-        y += 4
+
+        // 组织与职务（个人为主；组织名片此段通常为空）
+        if (identity) {
+          y = drawWrapped(identity, '#3A362F', 22, 2, y)
+          y += 4
+        }
+
+        // 蓝字认证信息（个人认证 / 组织关系）
+        if (certLine) {
+          y = drawWrapped(certLine, '#1D4ED8', 20, 2, y)
+          y += 4
+        }
 
         // 手机号（有才画）
         if (phone) {
@@ -90,7 +106,7 @@ export function useShareCover(canvasId: string, info: ShareCoverInfo): string {
         // 品牌落款
         ctx.setFillStyle('#8A857C')
         ctx.setFontSize(18)
-        ctx.fillText('猫平方 · 找对人，办成事', 180, Math.max(y + 10, 300))
+        ctx.fillText('猫平方 · 找对人，办成事', 180, Math.min(Math.max(y + 10, 300), 372))
 
         // 头像：圆形裁切 + cover 绘制
         ctx.save()
@@ -127,7 +143,7 @@ export function useShareCover(canvasId: string, info: ShareCoverInfo): string {
     return () => {
       alive = false
     }
-  }, [avatarURL, canvasId, name, identity, phone, badges])
+  }, [avatarURL, canvasId, name, identity, certLine, phone, badges])
 
   return cover
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import Taro, { useDidShow, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button, Switch, Canvas } from '@tarojs/components'
 import type { Card, Cert, PersonalOrgEntry } from '@catcube/api-client'
@@ -32,6 +32,8 @@ export default function MyPersonCard() {
   const [sharePath, setSharePath] = useState('')
   // 认证标识（已实名/企业认证…），分享封面优先展示
   const [badges, setBadges] = useState<string[]>([])
+  const [shareCertLine, setShareCertLine] = useState('')
+  const [memberActive, setMemberActive] = useState(false)
   const [personalOrgs, setPersonalOrgs] = useState<PersonalOrgEntry[]>([])
   // 企业/机构认证主体换 logo 需后台审核（后端保持旧头像，这里给提示）
   const [orgCertified, setOrgCertified] = useState(false)
@@ -54,12 +56,19 @@ export default function MyPersonCard() {
 
   // 分享封面：姓名 + 认证标识 + 身份信息 + 手机号（不再单独写"个人/企业"，由认证标识表达）
   const primaryOrg = personalOrgs[0]
-  const shareIdentity = [primaryOrg?.org_name, primaryOrg?.position].filter(Boolean).join(' · ')
+  const shareIdentity = visibility.realname ? [primaryOrg?.org_name, primaryOrg?.position].filter(Boolean).join(' · ') : ''
+  const shareBadges = useMemo(() => {
+    const out: string[] = []
+    if (badges.includes('已实名')) out.push('已实名')
+    if (memberActive) out.push('VIP')
+    return out.length > 0 ? out : NO_BADGES
+  }, [badges, memberActive])
   const shareCover = useShareCover('cardShareCover', {
     avatarURL,
     name: card?.name || '猫平方名片',
-    badges: card?.identity_type === 2 ? VERIFIED_BADGES : NO_BADGES,
+    badges: shareBadges,
     identity: shareIdentity,
+    certLine: visibility.realname ? shareCertLine : '',
     phone: '',
   })
 
@@ -79,11 +88,18 @@ export default function MyPersonCard() {
       }
       const contact = await api.myContact().then((r) => r.phone || '').catch(() => '')
       // 认证标识：分享封面优先展示（已实名/企业认证…）
-      const [certs, orgsRes] = await Promise.all([
+      const [certs, orgsRes, mem] = await Promise.all([
         api.myCerts().catch(() => ({ items: [] as Cert[] })),
         api.personalOrgs().catch(() => ({ items: [] as PersonalOrgEntry[] })),
+        api.myMembership().catch(() => null),
       ])
       setBadges(certLabels(certs.items ?? []))
+      setMemberActive(Boolean(mem?.active && (mem?.member?.level ?? 0) > 0))
+      const type2Cert = (certs.items ?? []).find((x) => x.cert_type === 2 && x.status === 1)
+      const certText = type2Cert
+        ? [type2Cert.extra?.industry, type2Cert.extra?.identity_label].filter(Boolean).join('·')
+        : ''
+      setShareCertLine(c.visibility_settings?.realname !== false && certText ? `个人认证：${certText}` : '')
       setPersonalOrgs(orgsRes.items ?? [])
       setOrgCertified(
         (certs.items ?? []).some((c) => (c.cert_type === 4 || c.cert_type === 5) && c.status === 1),
@@ -221,6 +237,13 @@ export default function MyPersonCard() {
         <Text className="card-mine__badge">个人身份</Text>
       </View>
 
+      {visibility.realname && shareCertLine ? (
+        <View className="detail-block">
+          <Text className="detail-block__title">个人认证</Text>
+          <Text className="detail-block__body" style={{ color: '#1D4ED8' }}>{shareCertLine.replace(/^个人认证：/, '')}</Text>
+        </View>
+      ) : null}
+
         <Uploader label="头像（上传后展示在广场卡片与名片详情）" square max={1} value={avatar ? [avatar] : []} onChange={(v) => setAvatar(v[0] ?? '')} />
       <Button
         className="btn-secondary"
@@ -277,6 +300,16 @@ export default function MyPersonCard() {
 
         <Button className="btn-primary card-mine__save" loading={saving} onClick={() => void save()}>
           保存名片
+        </Button>
+        <Button
+          className="btn-secondary"
+          style={{ marginTop: '16px' }}
+          onClick={() => {
+            if (!card?.user_id) return
+            void Taro.navigateTo({ url: `/pages/card/index?ref=${encodeURIComponent(`user:${card.user_id}`)}` })
+          }}
+        >
+          查看名片预览
         </Button>
         <Button className="card-mine__share" openType="share">
           分享我的名片到微信

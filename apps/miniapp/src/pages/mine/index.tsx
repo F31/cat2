@@ -13,6 +13,7 @@ import LoginGate from '../../components/LoginGate'
 import { useRegionName } from '../../hooks/useRegionName'
 import { useMediaURL } from '../../hooks/useMediaURL'
 import { useShareCover } from '../../hooks/useShareCover'
+import { simplifyOrgRelationMark, simplifyPersonalCertMark } from '../../services/certBadges'
 import { useAuthGate } from '../../hooks/useAuthGate'
 
 const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员', 3: 'SVIP 会员' }
@@ -28,6 +29,7 @@ export default function Mine() {
   // 认证标识（已实名/企业认证…）：分享封面优先展示
   const [personalOrgs, setPersonalOrgs] = useState<PersonalOrgEntry[]>([])
   const [member, setMember] = useState<{ member: Member; active: boolean } | null>(null)
+  const [shareCertLine, setShareCertLine] = useState('')
   const [completion, setCompletion] = useState<Completion | null>(null)
   const [userId, setUserId] = useState('')
   const [me, setMe] = useState<Me | null>(null)
@@ -55,22 +57,29 @@ export default function Mine() {
   const avatarURL = useMediaURL(avatarID)
   useEffect(() => setAvatarFailed(false), [avatarURL])
   const primaryOrg = personalOrgs[0]
+  const showCertShare = card?.visibility_settings?.realname !== false
   const shareIdentity = useMemo(
     () =>
-      card?.identity_type === 2
-        ? [card?.company, card?.job_title].filter(Boolean).join(' · ')
-        : [primaryOrg?.org_name, primaryOrg?.position].filter(Boolean).join(' · '),
-    [card?.identity_type, card?.company, card?.job_title, primaryOrg?.org_name, primaryOrg?.position],
+      !showCertShare
+        ? ''
+        : card?.identity_type === 2
+          ? [card?.company, card?.job_title].filter(Boolean).join(' · ')
+          : [primaryOrg?.org_name, primaryOrg?.position].filter(Boolean).join(' · '),
+    [showCertShare, card?.identity_type, card?.company, card?.job_title, primaryOrg?.org_name, primaryOrg?.position],
   )
-  const shareBadges = useMemo(
-    () => (card?.identity_type === 2 ? VERIFIED_BADGES : NO_BADGES),
-    [card?.identity_type],
-  )
+  const shareBadges = useMemo(() => {
+    const out: string[] = []
+    if (card?.identity_type === 2) out.push('已认证')
+    else if (me?.realname_status === 1) out.push('已实名')
+    if (member?.active) out.push('VIP')
+    return out.length > 0 ? out : NO_BADGES
+  }, [card?.identity_type, me?.realname_status, member?.active])
   const shareCover = useShareCover('mineShareCover', {
     avatarURL,
     name: displayName || '猫平方名片',
     badges: shareBadges,
     identity: shareIdentity,
+    certLine: shareCertLine,
     phone: '',
   })
 
@@ -101,6 +110,23 @@ export default function Mine() {
         .then((r) => setSharePath(r.share_path || ''))
         .catch(() => undefined)
       setUserId(info.id)
+      try {
+        const selfDetail = await api.getDetail(`${c.identity_type === 2 ? 'org' : 'user'}:${c.user_id}`)
+        const marks = selfDetail.cert_marks ?? []
+        const line =
+          c.identity_type === 2
+            ? marks
+                .filter((m) => m.startsWith('组织关系认证'))
+                .map((m) => simplifyOrgRelationMark(m, c.name))
+                .join(' ｜ ')
+            : marks
+                .filter((m) => m.startsWith('个人认证'))
+                .map(simplifyPersonalCertMark)
+                .join(' ｜ ')
+        setShareCertLine(line ? `${c.identity_type === 2 ? '组织关系' : '个人认证'}：${line}` : '')
+      } catch {
+        setShareCertLine('')
+      }
       setError(false)
     } catch {
       setError(true)
