@@ -259,6 +259,9 @@ func (s *Service) applyOnboardingToCard(ctx context.Context, o infra.Onboarding)
 	if len(offer) > 0 {
 		cur.OfferCodes = offer
 	}
+	if delivery, _ := extra["main_delivery"].(string); strings.TrimSpace(delivery) != "" {
+		cur.OrgDelivery = strings.TrimSpace(delivery)
+	}
 	if intro != "" {
 		cur.Intro = intro
 	}

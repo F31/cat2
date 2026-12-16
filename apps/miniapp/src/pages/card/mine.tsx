@@ -22,6 +22,7 @@ interface Visibility {
 
 const DEFAULT_VISIBILITY: Visibility = { realname: true, tags: true, follow: true }
 const DEFAULT_AVATAR = require('../../assets/default-avatar.png')
+const NO_BADGES: string[] = []
 
 // 我的名片·个人：入驻资料保存后展示/编辑，含对外展示开关与分享。
 export default function MyPersonCard() {
@@ -56,7 +57,7 @@ export default function MyPersonCard() {
   const shareCover = useShareCover('cardShareCover', {
     avatarURL,
     name: card?.name || '猫平方名片',
-    badges: [],
+    badges: NO_BADGES,
     identity: shareIdentity,
     phone: '',
   })
@@ -122,7 +123,7 @@ export default function MyPersonCard() {
   })
 
   useShareAppMessage(() => ({
-    title: `${card?.name || '我的'} · 猫平方名片`,
+    title: `${card?.name || '我的'}的名片`,
     // 带分享令牌：只有拿到链接的人能看完整资料
     path: sharePath || `/pages/card/index?ref=${encodeURIComponent(`user:${card?.user_id ?? ''}`)}`,
     imageUrl: shareCover || avatarURL || DEFAULT_AVATAR,

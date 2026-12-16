@@ -11,11 +11,13 @@ interface Props {
   required?: boolean
   /** 预填搜索关键词（从名片页进入时带出待认证组织名） */
   initialKeyword?: string
+  /** 只搜索已入驻且通过企业/机构认证的组织（个人组织认证目标） */
+  eligibleOrgOnly?: boolean
   onChange: (id: string, name: string) => void
 }
 
 // 按名称搜索用户/组织后选择，避免让用户手填账号 ID。
-export default function EntityPicker({ kind, label, value, valueName, required, initialKeyword, onChange }: Props) {
+export default function EntityPicker({ kind, label, value, valueName, required, initialKeyword, eligibleOrgOnly, onChange }: Props) {
   const [open, setOpen] = useState(false)
   const [keyword, setKeyword] = useState('')
   const [items, setItems] = useState<DiscoveryCard[]>([])
@@ -25,7 +27,7 @@ export default function EntityPicker({ kind, label, value, valueName, required, 
     if (!keyword.trim()) return
     setLoading(true)
     try {
-      const res = await api.search({ q: keyword.trim(), type: kind, limit: 10 })
+      const res = await api.search({ q: keyword.trim(), type: kind, limit: 10, eligible: eligibleOrgOnly && kind === 'org' ? 1 : undefined })
       setItems((res.items ?? []).filter((x) => x.type === kind))
     } catch {
       setItems([])

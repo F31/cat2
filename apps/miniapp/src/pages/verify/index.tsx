@@ -532,6 +532,8 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
       identityType === 2
         ? [
             { type: 1, title: '实名认证', desc: '姓名 + 身份证号', icon: '证', path: '/pages/verify/person' },
+            { type: 4, title: '企业认证', desc: '营业执照、法定代表人身份证等；平台审核', icon: '企', path: '/pages/verify/enterprise' },
+            { type: 5, title: '机构认证', desc: '机构证件/批文、负责人身份证明等；平台审核', icon: '机', path: '/pages/verify/institution' },
             {
               type: 6, types: [6], title: '组织关系认证',
               desc: '申请认证与其它组织的关系；审核并批准加入本组织的个人申请 / 组织申请', icon: '关', path: '/pages/verify/org-relation',
@@ -547,6 +549,8 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
             },
           ]
         : []
+    const personalRowCount = identityType === 2 ? 1 : 2
+
     return (
       <View className={`verify-page ${fontClass()}`}>
         <StateView loading={loading} error={error} onRetry={() => void load()}>
@@ -588,7 +592,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
           {rows.length > 0 ? (
             <>
           <Text className="verify-section">个人认证</Text>
-          {rows.slice(0, 2).map((r) => (
+          {rows.slice(0, personalRowCount).map((r) => (
             <View key={r.type} className="verify-card" onClick={() => (r.path ? openCert(r.path, r.type) : setKind(r.type))}>
               <View className="verify-card__icon">{r.icon}</View>
               <View className="verify-card__body">
@@ -613,7 +617,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
           ))}
 
           <Text className="verify-section">组织认证</Text>
-          {rows.slice(2).map((r) => (
+          {rows.slice(personalRowCount).map((r) => (
             <View key={r.type} className="verify-card" onClick={() => (r.path ? openCert(r.path, r.type) : setKind(r.type))}>
               <View className="verify-card__icon">{r.icon}</View>
               <View className="verify-card__body">
@@ -827,6 +831,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
                   kind="org"
                   label={kind === 6 ? '关联组织（审核方）' : '目标组织'}
                   required
+                  eligibleOrgOnly={kind === 3}
                   value={targetOrg}
                   valueName={targetOrgName}
                   onChange={(id, orgName) => {

@@ -1,5 +1,5 @@
 import { fontClass } from '../../services/font'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Taro, { useDidShow, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button, Input, Canvas, Image } from '@tarojs/components'
 import type { Card, Cert, Completion, Member, Me, PersonalOrgEntry } from '@catcube/api-client'
@@ -17,6 +17,7 @@ import { useShareCover } from '../../hooks/useShareCover'
 import { useAuthGate } from '../../hooks/useAuthGate'
 
 const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员', 3: 'SVIP 会员' }
+const NO_BADGES: string[] = []
 
 // 我的 Tab：名片摘要 + 会员状态 + 完善资料 + 收藏/发布/关注入口。
 export default function Mine() {
@@ -55,13 +56,22 @@ export default function Mine() {
   const avatarURL = useMediaURL(avatarID)
   useEffect(() => setAvatarFailed(false), [avatarURL])
   const primaryOrg = personalOrgs[0]
+  const shareIdentity = useMemo(
+    () =>
+      card?.identity_type === 2
+        ? [card?.company, card?.job_title].filter(Boolean).join(' · ')
+        : [primaryOrg?.org_name, primaryOrg?.position].filter(Boolean).join(' · '),
+    [card?.identity_type, card?.company, card?.job_title, primaryOrg?.org_name, primaryOrg?.position],
+  )
+  const shareBadges = useMemo(
+    () => (card?.identity_type === 2 ? badges.filter((l) => l !== '已实名' && l !== '实名认证') : NO_BADGES),
+    [card?.identity_type, badges],
+  )
   const shareCover = useShareCover('mineShareCover', {
     avatarURL,
     name: displayName || '猫平方名片',
-    badges: [],
-    // 组织与职务：主组织 · 地区（个人组织认证统一来源）
-    identity: [primaryOrg?.org_name, primaryOrg?.position, regionName].filter(Boolean).join(' · '),
-    // 个人名片不展示电话
+    badges: shareBadges,
+    identity: shareIdentity,
     phone: '',
   })
 
@@ -87,6 +97,13 @@ export default function Mine() {
       setOnboardingAvatar(onboarding?.avatar_file_id || '')
       // 认证标识（只在已通过时展示），分享封面优先用它们表达身份
       setBadges(certLabels(certs.items ?? []))
+      // 与名片详情/分享封面保持同一认证标签口径（含关联组织的组织关系认证）
+      try {
+        const selfDetail = await api.getDetail(`${c.identity_type === 2 ? 'org' : 'user'}:${c.user_id}`)
+        if (selfDetail?.cert_labels) setBadges(selfDetail.cert_labels)
+      } catch {
+        /* 保留本人认证标签作为兜底 */
+      }
       setPersonalOrgs(orgsRes.items ?? [])
       // 预签分享令牌（失败不阻塞页面）
       void api
@@ -228,7 +245,12 @@ export default function Mine() {
           <View className="profile-head__actions">
             <Text
               className="profile-head__card-link"
-              onClick={() => Taro.navigateTo({ url: '/pages/card/preview' })}
+              onClick={() => {
+                const uid = card?.user_id || userId
+                if (!uid) return
+                const typ = card?.identity_type === 2 ? 'org' : 'user'
+                void Taro.navigateTo({ url: `/pages/card/index?ref=${encodeURIComponent(`${typ}:${uid}`)}` })
+              }}
             >
               我的名片 ›
             </Text>

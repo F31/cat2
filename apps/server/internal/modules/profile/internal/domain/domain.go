@@ -49,6 +49,7 @@ type Card struct {
 	TargetCustomers string
 	TargetChannels  string
 	CoreStrength    string
+	OrgDelivery     string
 	Intro           string
 	HasContact      bool
 }
@@ -72,7 +73,11 @@ func Completion(c Card) (missing []string, complete bool, tier int16) {
 	if len(nonEmpty(c.NeedCodes)) == 0 {
 		missing = append(missing, FieldNeed)
 	}
-	if len(nonEmpty(c.OfferCodes)) == 0 {
+	if c.IdentityType == 2 {
+		if strings.TrimSpace(c.OrgDelivery) == "" && len(nonEmpty(c.OfferCodes)) == 0 {
+			missing = append(missing, FieldOffer)
+		}
+	} else if len(nonEmpty(c.OfferCodes)) == 0 {
 		missing = append(missing, FieldOffer)
 	}
 	if strings.TrimSpace(c.Intro) == "" {

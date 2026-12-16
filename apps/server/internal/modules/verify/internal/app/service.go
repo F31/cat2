@@ -35,6 +35,8 @@ type Repo interface {
 	LatestCertTypes(ctx context.Context, userIDs []int64) (map[int64][]int16, error)
 	// LatestApprovedCerts 每个用户每类最新一条且已通过的认证记录（带 extra/目标组织）。
 	LatestApprovedCerts(ctx context.Context, userIDs []int64) (map[int64][]infra.Cert, error)
+	// OrgRelationCertsByTargets 以指定组织为关联组织（target_org_id）的已通过组织关系认证。
+	OrgRelationCertsByTargets(ctx context.Context, orgIDs []int64) (map[int64][]infra.Cert, error)
 	InsertPending(ctx context.Context, tx db.Tx, c infra.Cert, reviewerType int16, extra []byte) error
 	DecideCert(ctx context.Context, tx db.Tx, id, reviewerID int64, status int16, reason string) (bool, error)
 	// SetCertExtraKey 往认证 extra 写键（认证通过时快照企业名称）。
@@ -502,17 +504,11 @@ func (s *Service) BadgesOfMany(ctx context.Context, refs []entityref.Ref) (map[s
 
 // CertLabelsOf 某账号已通过的认证展示标签（按类型升序）。
 func (s *Service) CertLabelsOf(ctx context.Context, userID int64) ([]string, error) {
-	m, err := s.repo.LatestCertTypes(ctx, []int64{userID})
+	m, err := s.CertLabelsOfMany(ctx, []int64{userID})
 	if err != nil {
 		return nil, err
 	}
-	out := make([]string, 0, len(m[userID]))
-	for _, t := range m[userID] {
-		if l := certLabel(t); l != "" {
-			out = append(out, l)
-		}
-	}
-	return out, nil
+	return m[userID], nil
 }
 
 // CertLabelsOfMany 批量取认证展示标签（列表页避免 N+1）。
@@ -531,6 +527,28 @@ func (s *Service) CertLabelsOfMany(ctx context.Context, userIDs []int64) (map[in
 		}
 		if len(labels) > 0 {
 			out[uid] = labels
+		}
+	}
+	// 组织关系认证：关联组织（target_org_id）同样展示「组织关系认证」标签。
+	targetRelations, err := s.repo.OrgRelationCertsByTargets(ctx, userIDs)
+	if err != nil {
+		return nil, err
+	}
+	relationLabel := certLabel(contract.CertOrgRelation)
+	for uid, certs := range targetRelations {
+		if len(certs) == 0 {
+			continue
+		}
+		labels := out[uid]
+		found := false
+		for _, l := range labels {
+			if l == relationLabel {
+				found = true
+				break
+			}
+		}
+		if !found {
+			out[uid] = append(labels, relationLabel)
 		}
 	}
 	return out, nil
@@ -590,11 +608,11 @@ func (s *Service) certDetail(ctx context.Context, c infra.Cert) string {
 
 // CertMarksOf 某账号已通过认证的展示内容（名称 + 明细）。
 func (s *Service) CertMarksOf(ctx context.Context, userID int64) ([]contract.CertMark, error) {
-	m, err := s.repo.LatestApprovedCerts(ctx, []int64{userID})
+	m, err := s.CertMarksOfMany(ctx, []int64{userID})
 	if err != nil {
 		return nil, err
 	}
-	return s.buildCertMarks(ctx, m[userID]), nil
+	return m[userID], nil
 }
 
 // CertMarksOfMany 批量取已通过认证的展示内容。
@@ -608,6 +626,32 @@ func (s *Service) CertMarksOfMany(ctx context.Context, userIDs []int64) (map[int
 		marks := s.buildCertMarks(ctx, certs)
 		if len(marks) > 0 {
 			out[uid] = marks
+		}
+	}
+	// 组织关系认证也展示在关联组织（target_org_id）的名片上。
+	targetRelations, err := s.repo.OrgRelationCertsByTargets(ctx, userIDs)
+	if err != nil {
+		return nil, err
+	}
+	for uid, certs := range targetRelations {
+		if len(certs) == 0 {
+			continue
+		}
+		marks := s.buildCertMarks(ctx, certs)
+		if len(marks) == 0 {
+			continue
+		}
+		existing := make(map[string]bool, len(out[uid]))
+		for _, mk := range out[uid] {
+			existing[mk.Label+"\x00"+mk.Detail] = true
+		}
+		for _, mk := range marks {
+			key := mk.Label + "\x00" + mk.Detail
+			if existing[key] {
+				continue
+			}
+			existing[key] = true
+			out[uid] = append(out[uid], mk)
 		}
 	}
 	return out, nil

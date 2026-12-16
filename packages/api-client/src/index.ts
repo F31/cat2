@@ -834,6 +834,8 @@ export interface SearchParams {
   industry?: string[]
   need?: string[]
   offer?: string[]
+  /** 仅搜索可认证组织（已入驻且已通过企业/机构认证） */
+  eligible?: number
   limit?: number
   cursor?: string
 }
@@ -978,6 +980,7 @@ export function createClient(opts: ClientOptions) {
           industry: p.industry?.join(','),
           need: p.need?.join(','),
           offer: p.offer?.join(','),
+          eligible: p.eligible,
           limit: p.limit,
           cursor: p.cursor,
         })}`,

@@ -228,6 +228,7 @@ export default function PersonalOrgCert() {
                         value={e.orgId}
                         valueName={e.orgName}
                         initialKeyword={e.orgName}
+                        eligibleOrgOnly
                         onChange={(id, name) => setDraft(e.key, { orgId: id, orgName: name })}
                       />
                       <Text className="form-field__hint">只能选择已入驻并通过企业/机构认证的组织。</Text>

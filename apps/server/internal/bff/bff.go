@@ -526,6 +526,7 @@ type FromCircle struct {
 func (a *Aggregator) handleSearch(w http.ResponseWriter, req *http.Request) {
 	q := req.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
+	eligible := q.Get("eligible") == "1"
 	items, next, err := a.deps.Discovery.SearchPage(req.Context(), discoverycontract.SearchQuery{
 		Keyword: q.Get("q"), Type: q.Get("type"), Region: q.Get("region"),
 		Industry: csv(q.Get("industry")), Need: csv(q.Get("need")), Offer: csv(q.Get("offer")),
@@ -542,6 +543,9 @@ func (a *Aggregator) handleSearch(w http.ResponseWriter, req *http.Request) {
 	// 搜索直接读投影，缺发布者资料与认证信息；在 BFF 统一补全。
 	a.enrichCards(req.Context(), items)
 	items = a.dropDeactivatedCards(req.Context(), items)
+	if eligible {
+		items = a.filterCertifiableOrgs(req.Context(), items)
+	}
 	if items == nil {
 		items = []discoverycontract.Card{}
 	}
@@ -637,6 +641,50 @@ func cardOwnerID(c discoverycontract.Card) int64 {
 		return id
 	}
 	return 0
+}
+
+// isCertifiableOrg 组织是否可被选为个人组织认证目标：正常状态、已入驻、已通过企业/机构认证。
+func (a *Aggregator) isCertifiableOrg(ctx context.Context, orgID int64) bool {
+	if orgID == 0 || a.isDeactivated(ctx, orgID) {
+		return false
+	}
+	if a.deps.Identity != nil {
+		if b, err := a.deps.Identity.UserBrief(ctx, orgID); err != nil || b.Status != 0 {
+			return false
+		}
+	}
+	if a.deps.Profile != nil {
+		if on, err := a.deps.Profile.IsOnboarded(ctx, orgID); err != nil || !on {
+			return false
+		}
+	}
+	if a.deps.Verify != nil {
+		if certs, err := a.deps.Verify.CertsOf(ctx, orgID); err == nil {
+			for _, c := range certs {
+				if c.Status == 1 && (c.CertType == verifycontract.CertEnterprise || c.CertType == verifycontract.CertInstitution) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// filterCertifiableOrgs 仅保留可提交个人组织认证的组织。
+func (a *Aggregator) filterCertifiableOrgs(ctx context.Context, cards []discoverycontract.Card) []discoverycontract.Card {
+	if len(cards) == 0 {
+		return cards
+	}
+	out := cards[:0]
+	for _, c := range cards {
+		if c.Type != "org" {
+			continue
+		}
+		if _, id, ok := splitRef(c.Ref); ok && a.isCertifiableOrg(ctx, id) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // dropDeactivatedCards 过滤已注销账号的卡片（用户/组织卡片及其发布内容）。

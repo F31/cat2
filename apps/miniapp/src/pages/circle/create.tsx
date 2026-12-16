@@ -68,7 +68,31 @@ export default function CircleCreate() {
     })()
   }, [])
 
+  const showVipGate = () => {
+    Taro.showModal({
+      title: '大猫圈需要 VIP',
+      content: '大猫圈需要 VIP 及以上会员权益；小猫圈可创建 1 个。',
+      confirmText: '去开通',
+      cancelText: '暂不',
+      success: (r) => {
+        if (r.confirm) void Taro.navigateTo({ url: '/pages/member/open' })
+      },
+    })
+  }
+
+  const selectType = (next: number) => {
+    if (next === 2 && !vip) {
+      showVipGate()
+      return
+    }
+    setType(next)
+  }
+
   const submit = async () => {
+    if (type === 2 && !vip) {
+      showVipGate()
+      return
+    }
     if (smallCount >= 1 && type === 1) {
       Taro.showToast({ title: '小猫圈只能创建 1 个', icon: 'none' })
       setType(2)
@@ -175,7 +199,7 @@ export default function CircleCreate() {
         >
           小猫圈{smallCount >= 1 ? '（已达上限）' : ''}
         </Text>
-        <Text className={type === 2 ? 'tabs__item tabs__item--active' : 'tabs__item'} onClick={() => setType(2)}>
+        <Text className={type === 2 ? 'tabs__item tabs__item--active' : 'tabs__item'} onClick={() => selectType(2)}>
           大猫圈
         </Text>
       </View>

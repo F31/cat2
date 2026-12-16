@@ -1055,7 +1055,7 @@ func toDomain(c infra.Card) domain.Card {
 		RegionCode: c.RegionCode, IndustryCodes: c.IndustryCodes, NeedCodes: c.NeedCodes,
 		OfferCodes: c.OfferCodes, AdvantageField: c.AdvantageField, Background: c.Background,
 		TargetCustomers: c.TargetCustomers, TargetChannels: c.TargetChannels,
-		CoreStrength: c.CoreStrength, Intro: c.Intro, HasContact: len(c.ContactPhoneEnc) > 0,
+		CoreStrength: c.CoreStrength, OrgDelivery: c.OrgDelivery, Intro: c.Intro, HasContact: len(c.ContactPhoneEnc) > 0,
 	}
 }
 

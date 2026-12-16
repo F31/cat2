@@ -1,5 +1,5 @@
 import { fontClass } from '../../services/font'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Taro, { useRouter, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button, Image, Canvas } from '@tarojs/components'
 import { ApiError, type Card, type PersonalOrgEntry } from '@catcube/api-client'
@@ -12,6 +12,7 @@ import { useRegionName } from '../../hooks/useRegionName'
 import { useShareCover } from '../../hooks/useShareCover'
 import { useLoginState } from '../../hooks/useLoginState'
 import PersonalOrgList from '../../components/PersonalOrgList'
+import { openCardEditor } from '../../services/cardEntry'
 
 const IDENTITY: Record<number, string> = { 1: '个人', 2: '企业/机构' }
 // 组织主体类型（详情页"组织信息"差异化展示用）
@@ -34,6 +35,7 @@ const ORG_KIND: Record<string, string> = {
 }
 const KIND_LABEL: Record<string, string> = { project: '项目', product: '产品', meeting: '会议', event: '活动' }
 const DEFAULT_AVATAR = require('../../assets/default-avatar.png')
+const NO_BADGES: string[] = []
 
 // 名片分享页：/pages/card/index?ref=user:<id>（游客可看公开字段；手机号按会员权益/本人可见）
 export default function CardShow() {
@@ -73,13 +75,16 @@ export default function CardShow() {
     card?.identity_type === 2
       ? [card?.company, card?.job_title].filter(Boolean).join(' · ')
       : [primaryOrg?.org_name, primaryOrg?.position].filter(Boolean).join(' · ')
+  const shareBadges = useMemo(
+    () => (card?.identity_type === 2 ? certLabels.filter((l) => l !== '实名认证' && l !== '已实名') : NO_BADGES),
+    [card?.identity_type, certLabels],
+  )
   const shareCover = useShareCover('cardShowShareCover', {
     avatarURL,
     name: card?.name || '猫平方名片',
     identity: shareIdentity,
-    // 个人名片不展示已认证/实名标识与电话；组织名片仍按原规则
-    badges: card?.identity_type === 1 ? [] : badges,
-    phone: card?.identity_type === 1 ? '' : revealed || myPhone,
+    badges: shareBadges,
+    phone: '',
   })
   const [avatarFailed, setAvatarFailed] = useState(false)
   useEffect(() => setAvatarFailed(false), [avatarURL])
@@ -454,6 +459,11 @@ export default function CardShow() {
                     发消息
                   </Button>
                 </>
+              ) : null}
+              {isOwner ? (
+                <Button className="btn-secondary" onClick={() => void openCardEditor('mine')}>
+                  编辑资料
+                </Button>
               ) : null}
               <Button className="btn-primary" openType="share">
                 分享名片
