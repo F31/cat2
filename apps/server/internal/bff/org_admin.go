@@ -27,16 +27,48 @@ var orgCategories = []orgCategory{
 	{Code: "company", Label: "企业"},
 }
 
+// normalizeOrgCategory 兼容入驻表单历史存储的中文类型，以及后台使用的英文分类。
+func normalizeOrgCategory(code string) string {
+	switch strings.TrimSpace(code) {
+	case "company", "企业":
+		return "company"
+	case "association", "商协会", "校友会":
+		return "association"
+	case "research", "高校", "科研机构":
+		return "research"
+	case "service_org", "服务机构":
+		return "service_org"
+	case "gov_service":
+		return "gov_service"
+	case "other", "其他":
+		return "other"
+	}
+	return strings.TrimSpace(code)
+}
+
 func orgCategoryLabel(code string) string {
-	for _, c := range orgCategories {
-		if c.Code == code {
-			return c.Label
+	raw := strings.TrimSpace(code)
+	switch raw {
+	case "company", "企业":
+		return "企业"
+	case "association", "商协会", "校友会":
+		return "商协会 / 校友会"
+	case "research", "高校", "科研机构":
+		if raw == "高校" || raw == "科研机构" {
+			return raw
 		}
-	}
-	if code == "gov_service" {
+		return "大学 / 科研"
+	case "service_org", "服务机构":
+		return "服务机构"
+	case "gov_service":
 		return "服务机构（政府）"
+	case "other", "其他":
+		return "其他"
 	}
-	return "未分类"
+	if raw == "" {
+		return "未分类"
+	}
+	return raw
 }
 
 func (a *Aggregator) handleAdminOrgs(w http.ResponseWriter, req *http.Request) {
@@ -68,7 +100,7 @@ func (a *Aggregator) handleAdminOrgs(w http.ResponseWriter, req *http.Request) {
 				continue
 			}
 		}
-		if category != "" && card.OrgTypeCode != category {
+		if category != "" && normalizeOrgCategory(card.OrgTypeCode) != normalizeOrgCategory(category) {
 			continue
 		}
 		items = append(items, a.orgListItem(ctx, r.ID, r.Nickname, r.Status, r.RealnameStatus, r.PhoneMasked,
@@ -95,8 +127,11 @@ func (a *Aggregator) orgListItem(ctx context.Context, id int64, nickname string,
 	item := map[string]any{
 		"id": strconv.FormatInt(id, 10), "name": name, "nickname": nickname,
 		"status": status, "realname_status": realnameStatus, "phone_masked": phoneMasked, "real_name": realName,
-		"id_card_masked": idCardMasked, "category": orgType, "category_label": orgCategoryLabel(orgType),
+		"id_card_masked": idCardMasked, "category": normalizeOrgCategory(orgType), "category_label": orgCategoryLabel(orgType),
 		"region_code": region, "industry_codes": industry, "created_at": createdAt,
+	}
+	if ob, err := a.deps.Profile.MyOnboarding(ctx, id); err == nil && ob.ID != 0 {
+		item["onboarding_status"] = ob.Status
 	}
 	if certs, err := a.deps.Verify.CertsOf(ctx, id); err == nil {
 		if cert := latestOrgCert(certs); cert != nil {

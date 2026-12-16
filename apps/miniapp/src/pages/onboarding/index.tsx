@@ -384,7 +384,16 @@ export default function OnboardingPage() {
             <FormField label="统一社会信用代码" value={creditCode} onChange={setCreditCode} placeholder="选填；填了会与营业执照识别结果比对" />
             <FormField label="主要交付" required value={mainDelivery} onChange={setMainDelivery} placeholder="对外提供的核心产品或服务" />
             <TagPicker label="合作需求 *" dimension="cooperation_demand" value={need} onChange={setNeed} />
-            <FormField label="组织简介" required multiline value={intro} onChange={setIntro} placeholder="一段话介绍组织" />
+            <FormField
+              label="组织简介"
+              required
+              multiline
+              maxLength={5000}
+              value={intro}
+              onChange={setIntro}
+              placeholder="组织介绍（≤5000 字）"
+            />
+            <Text className="card-mine__counter">{intro.length}/5000</Text>
             {orgCertified ? (
               <Text className="form-field__hint">已通过企业/机构认证：免传营业执照，提交后直接通过。</Text>
             ) : (
@@ -421,7 +430,16 @@ export default function OnboardingPage() {
             <FormField label="身份标签" required value={identityTag} onChange={setIdentityTag} placeholder="如：产业投资人 / 园区招商" />
             <TagPicker label="合作需求 *" dimension="cooperation_demand" value={need} onChange={setNeed} />
             <TagPicker label="合作提供 *" dimension="cooperation_supply" value={offer} onChange={setOffer} />
-            <FormField label="个人简介" required multiline value={intro} onChange={setIntro} placeholder="一段话介绍自己" />
+            <FormField
+              label="个人简介"
+              required
+              multiline
+              maxLength={500}
+              value={intro}
+              onChange={setIntro}
+              placeholder="一段话介绍自己（≤500 字）"
+            />
+            <Text className="card-mine__counter">{intro.length}/500</Text>
           </>
         )}
 

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -65,6 +66,13 @@ func (s *Service) SubmitOnboarding(ctx context.Context, userID int64, in prfcont
 		return prfcontract.Onboarding{}, domain.ErrInvalidInput
 	}
 	if in.IdentityType == 2 && (strings.TrimSpace(in.OrgTypeCode) == "" || strings.TrimSpace(in.MainDelivery) == "") {
+		return prfcontract.Onboarding{}, domain.ErrInvalidInput
+	}
+	introLimit := 500
+	if in.IdentityType == 2 {
+		introLimit = 5000
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(in.Intro)) > introLimit {
 		return prfcontract.Onboarding{}, domain.ErrInvalidInput
 	}
 	extra := map[string]any{

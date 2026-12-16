@@ -32,6 +32,8 @@ export default function Mine() {
   const [userId, setUserId] = useState('')
   const [me, setMe] = useState<Me | null>(null)
   const [contactPhone, setContactPhone] = useState('')
+  const [onboardingAvatar, setOnboardingAvatar] = useState('')
+  const [avatarFailed, setAvatarFailed] = useState(false)
   const [editingNick, setEditingNick] = useState(false)
   const [nickInput, setNickInput] = useState('')
   const nickRef = useRef('')
@@ -49,7 +51,9 @@ export default function Mine() {
   const maskPhone = (p: string) => p.replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2')
   const phoneDisplay = contactPhone ? maskPhone(contactPhone) : phoneMasked
   const regionName = useRegionName(card?.region_code)
-  const avatarURL = useMediaURL(card?.avatar_file_id || '')
+  const avatarID = card?.avatar_file_id || me?.avatar_file_id || onboardingAvatar
+  const avatarURL = useMediaURL(avatarID)
+  useEffect(() => setAvatarFailed(false), [avatarURL])
   const primaryOrg = personalOrgs[0]
   const shareCover = useShareCover('mineShareCover', {
     avatarURL,
@@ -65,7 +69,7 @@ export default function Mine() {
     setLoading(true)
     try {
       await ensureLogin()
-      const [c, m, comp, info, phone, certs, orgsRes] = await Promise.all([
+      const [c, m, comp, info, phone, certs, orgsRes, onboarding] = await Promise.all([
         api.getMyCard(),
         api.myMembership(),
         api.getCompletion(),
@@ -73,12 +77,14 @@ export default function Mine() {
         api.myContact().then((r) => r.phone || '').catch(() => ''),
         api.myCerts().catch(() => ({ items: [] as Cert[] })),
         api.personalOrgs().catch(() => ({ items: [] as PersonalOrgEntry[] })),
+        api.myOnboarding().catch(() => null),
       ])
       setCard(c)
       setMember(m)
       setCompletion(comp)
       setMe(info)
       setContactPhone(phone)
+      setOnboardingAvatar(onboarding?.avatar_file_id || '')
       // 认证标识（只在已通过时展示），分享封面优先用它们表达身份
       setBadges(certLabels(certs.items ?? []))
       setPersonalOrgs(orgsRes.items ?? [])
@@ -188,8 +194,13 @@ export default function Mine() {
         <View className="profile-head">
           <View className="profile-head__top">
             <View className="profile-head__avatar">
-              {avatarURL ? (
-                <Image src={avatarURL} mode="aspectFill" style={{ width: 56, height: 56, borderRadius: 28 }} />
+              {avatarURL && !avatarFailed ? (
+                <Image
+                  className="profile-head__avatar-img"
+                  src={avatarURL}
+                  mode="aspectFill"
+                  onError={() => setAvatarFailed(true)}
+                />
               ) : (
                 <Text>{(displayName || '猫').slice(0, 1)}</Text>
               )}

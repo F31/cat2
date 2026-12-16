@@ -18,6 +18,11 @@ interface Visibility {
 
 const DEFAULT_VISIBILITY: Visibility = { realname: true, tags: true, follow: true }
 const ORG_TYPES = ['企业', '商协会', '校友会', '高校', '科研机构', '服务机构', '其他']
+const ORG_TYPE_LABELS: Record<string, string> = {
+  company: '企业', institution: '机构', association: '商协会', alumni: '校友会',
+  research: '科研机构', service_org: '服务机构', gov_service: '服务机构', other: '其他',
+}
+const orgTypeLabel = (raw?: string) => (raw ? ORG_TYPE_LABELS[raw] ?? raw : '')
 
 // 我的名片·组织：组织入驻保存后展示/编辑。
 export default function MyOrgCard() {
@@ -62,7 +67,7 @@ export default function MyOrgCard() {
       setRegion(c.region_code ?? '')
       setIndustry(c.industry_codes ?? [])
       setNeed(c.need_codes ?? [])
-      setOrgType(c.org_type_code ?? '')
+      setOrgType(orgTypeLabel(c.org_type_code))
       setQuals(c.qualification_file_ids ?? [])
       setDelivery(c.org_delivery ?? '')
       setHonor(c.org_honor ?? '')

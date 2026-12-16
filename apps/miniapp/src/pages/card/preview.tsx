@@ -17,6 +17,17 @@ const ORG_KIND: Record<string, string> = {
   institution: '机构',
   association: '商协会',
   alumni: '校友会',
+  research: '科研机构',
+  service_org: '服务机构',
+  gov_service: '服务机构',
+  other: '其他',
+  企业: '企业',
+  商协会: '商协会',
+  校友会: '校友会',
+  高校: '高校',
+  科研机构: '科研机构',
+  服务机构: '服务机构',
+  其他: '其他',
 }
 
 // 我的名片（预览态）：完整展示已填写的资料，先看样式再编辑；分享路径带令牌。

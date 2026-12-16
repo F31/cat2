@@ -59,17 +59,34 @@ function errText(e: unknown): string {
   return e instanceof Error ? e.message : '操作失败'
 }
 
+const CATEGORY_LABELS: Record<string, string> = {
+  company: '企业', association: '商协会 / 校友会', research: '大学 / 科研',
+  service_org: '服务机构', gov_service: '服务机构（政府）', other: '其他',
+  企业: '企业', 商协会: '商协会', 校友会: '校友会', 高校: '高校',
+  科研机构: '科研机构', 服务机构: '服务机构', 其他: '其他',
+}
 function typeLabel(code?: string): string {
-  return code ? TYPE_LABEL.get(code) ?? code : '未分类'
+  if (!code) return '未分类'
+  return TYPE_LABEL.get(code) ?? CATEGORY_LABELS[code] ?? code
 }
 
 function CertTag({ row }: { row: AdminOrg }) {
-  if (row.cert_status === undefined) return <Tag>未认证</Tag>
-  const s = CERT_STATUS[row.cert_status] ?? { text: String(row.cert_status), color: 'default' }
+  const onboarded = row.onboarding_status === 1
+  let certTag: JSX.Element | null = null
+  if (row.cert_status !== undefined) {
+    const s = CERT_STATUS[row.cert_status] ?? { text: String(row.cert_status), color: 'default' }
+    certTag = (
+      <Tag color={s.color}>
+        {CERT_TYPE[row.cert_type ?? 0] ?? '认证'} · {s.text}
+      </Tag>
+    )
+  }
+  if (!onboarded && !certTag) return <Tag>未认证</Tag>
   return (
-    <Tag color={s.color}>
-      {CERT_TYPE[row.cert_type ?? 0] ?? '认证'} · {s.text}
-    </Tag>
+    <Space size={4} wrap>
+      {onboarded ? <Tag color="blue">已入驻</Tag> : null}
+      {certTag}
+    </Space>
   )
 }
 
@@ -192,7 +209,7 @@ export default function Organizations() {
     form.setFieldsValue({
       name: card?.name || row.name,
       phone: '',
-      category: card?.org_type_code || row.category || 'company',
+      category: row.category || card?.org_type_code || 'company',
       region_code: card?.region_code || row.region_code,
       industry_codes: card?.industry_codes ?? row.industry_codes ?? [],
       need_codes: card?.need_codes ?? [],

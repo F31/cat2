@@ -15,6 +15,7 @@ export interface AdminOrg {
   category_label?: string
   region_code?: string
   industry_codes?: string[]
+  onboarding_status?: number
   cert_status?: number
   cert_type?: number
   cert_submitted_at?: string

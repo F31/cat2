@@ -1106,6 +1106,12 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
 function orgTypeLabel(raw?: string): string {
   const s = (raw || '').trim()
   if (!s) return '组织'
+  if (s === 'company') return '企业'
+  if (s === 'association') return '商协会'
+  if (s === 'research') return '科研机构'
+  if (s === 'service_org' || s === 'gov_service') return '服务机构'
+  if (s === 'institution') return '机构'
+  if (s === 'other') return '其他'
   if (s.includes('企业')) return '企业'
   if (s.includes('商协会')) return '商协会'
   if (s.includes('校友')) return '校友会'
