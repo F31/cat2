@@ -62,10 +62,10 @@ export default function CardShow() {
   const shareCover = useShareCover('cardShowShareCover', {
     avatarURL,
     name: card?.name || '猫平方名片',
-    badges,
     identity: shareIdentity,
-    // 只有已揭示时（会员）或本人名片才把号码放进封面，避免把他人联系方式画进可转发的图里
-    phone: revealed || myPhone,
+    // 个人名片不展示已认证/实名标识与电话；组织名片仍按原规则
+    badges: card?.identity_type === 1 ? [] : badges,
+    phone: card?.identity_type === 1 ? '' : revealed || myPhone,
   })
   const [avatarFailed, setAvatarFailed] = useState(false)
   useEffect(() => setAvatarFailed(false), [avatarURL])
@@ -254,12 +254,6 @@ export default function CardShow() {
   const name = card?.name || '未命名'
   const tags = [...(card?.industry_codes ?? [])]
   const regionName = card?.region_code ? names[card.region_code] ?? card.region_code : ''
-  const heroPhone = card?.identity_type === 1
-    ? isOwner
-      ? myPhone
-      : revealed || card?.contact_phone || ''
-    : ''
-
   // 详情页差异：组织主体（企业/机构）与个人展示不同区块
   const isOrg = card?.identity_type === 2
 
@@ -282,13 +276,12 @@ export default function CardShow() {
                 <Text className="card-hero__name">{name}</Text>
                 {/* VIP 展示：名片页公开展示会员标识 */}
                 {vipLevel > 0 ? <Text className="card-hero__vip">VIP</Text> : null}
-                {heroPhone ? <Text className="card-hero__phone">{heroPhone}</Text> : null}
               </View>
               <Text className="card-hero__sub">
                 {IDENTITY[card.identity_type] ?? '用户'}
                 {regionName ? ` · ${regionName}` : ''}
               </Text>
-              {certLabels.length > 0 ? (
+              {isOrg && certLabels.length > 0 ? (
                 <View className="card-hero__tags">
                   {certLabels.map((l) => (
                     <Text key={`cert-${l}`} className="card-hero__tag card-hero__tag--cert">
@@ -308,7 +301,7 @@ export default function CardShow() {
               ) : null}
             </View>
 
-            {certMarks.length > 0 ? (
+            {isOrg && certMarks.length > 0 ? (
               <View className="detail-block">
                 <Text className="detail-block__title">认证信息</Text>
                 {certMarks.map((m) => (
@@ -420,23 +413,6 @@ export default function CardShow() {
                     <Text className="card-work__arrow">›</Text>
                   </View>
                 ))}
-              </View>
-            ) : null}
-
-            {card.identity_type === 1 ? (
-              <View className="detail-block">
-                <Text className="detail-block__title">联系方式</Text>
-                {isOwner ? (
-                  <Text className="detail-block__body">{myPhone || '尚未配置手机号'}</Text>
-                ) : revealed || card.contact_phone ? (
-                  <Text className="detail-block__body">{revealed || card.contact_phone}</Text>
-                ) : card.has_contact ? (
-                  <Button className="btn-secondary" loading={contactBusy} onClick={() => void revealContact()}>
-                    查看手机号（会员权益）
-                  </Button>
-                ) : (
-                  <Text className="detail-block__body">对方暂未公开联系方式</Text>
-                )}
               </View>
             ) : null}
 

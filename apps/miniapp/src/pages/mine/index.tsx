@@ -54,11 +54,11 @@ export default function Mine() {
   const shareCover = useShareCover('mineShareCover', {
     avatarURL,
     name: displayName || '猫平方名片',
-    badges,
+    badges: [],
     // 组织与职务：主组织 · 地区（个人组织认证统一来源）
     identity: [primaryOrg?.org_name, primaryOrg?.position, regionName].filter(Boolean).join(' · '),
-    // 自己的手机号：优先明文（本人可见），无则用脱敏号
-    phone: contactPhone || phoneMasked,
+    // 个人名片不展示电话
+    phone: '',
   })
 
   const load = async () => {

@@ -5,6 +5,7 @@ import { View, Text } from '@tarojs/components'
 import type { HomeFeedData } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { requirePublishReady } from '../../services/onboardGate'
+import { openCardEditor } from '../../services/cardEntry'
 import ContentCard from '../../components/ContentCard'
 import ProfilePromptBar from '../../components/ProfilePromptBar'
 import StateView from '../../components/StateView'
@@ -133,7 +134,7 @@ export default function Square() {
       {getToken() && data ? (
         <ProfilePromptBar
           completion={data.profile_progress}
-          onTap={() => Taro.navigateTo({ url: '/pages/card/edit' })}
+          onTap={() => void openCardEditor('edit')}
         />
       ) : null}
 

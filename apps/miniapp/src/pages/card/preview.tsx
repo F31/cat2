@@ -8,6 +8,7 @@ import { ensureLogin } from '../../services/auth'
 import { useMediaURL } from '../../hooks/useMediaURL'
 import StateView from '../../components/StateView'
 import PersonalOrgList from '../../components/PersonalOrgList'
+import { openCardEditor } from '../../services/cardEntry'
 
 const DEFAULT_AVATAR = require('../../assets/default-avatar.png')
 const ORG_KIND: Record<string, string> = {
@@ -107,21 +108,11 @@ export default function MyCardPreview() {
               </View>
               <View className="card-hero__title">
                 <Text className="card-hero__name">{card.name || '未命名'}</Text>
-                {phone ? <Text className="card-hero__phone">{phone}</Text> : null}
               </View>
               <Text className="card-hero__sub">
                 {isOrg ? '企业/机构' : '个人'}
                 {card.region_code && names[card.region_code] ? ` · ${names[card.region_code]}` : ''}
               </Text>
-              {badges.length > 0 ? (
-                <View className="card-hero__tags">
-                  {badges.map((t) => (
-                    <Text key={t} className="card-hero__tag">
-                      {badgeText(t)}
-                    </Text>
-                  ))}
-                </View>
-              ) : null}
             </View>
 
             <Text className="form-field__hint">这是他人看到的你的名片样式；如需修改资料，点下方「编辑资料」。</Text>
@@ -202,7 +193,7 @@ export default function MyCardPreview() {
             ) : null}
 
             <View className="detail-actions">
-              <Button className="btn-primary" onClick={() => void Taro.navigateTo({ url: '/pages/card/mine' })}>
+              <Button className="btn-primary" onClick={() => void openCardEditor('mine')}>
                 编辑资料
               </Button>
               <Button className="btn-secondary" openType="share">

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Taro, { useDidShow, useRouter } from '@tarojs/taro'
 import { View, Text, Button, Picker } from '@tarojs/components'
 import type { Onboarding } from '@catcube/api-client'
-import { api } from '../../services/request'
+import { api, uploadMedia } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import FormField from '../../components/FormField'
 import Uploader from '../../components/Uploader'
@@ -22,6 +22,7 @@ export default function OnboardingPage() {
   const [identityType, setIdentityType] = useState(typeParam === 2 ? 2 : 1)
   const [name, setName] = useState('')
   const [avatar, setAvatar] = useState('')
+  const [avatarBusy, setAvatarBusy] = useState(false)
   const [orgName, setOrgName] = useState('')
   const [licenses, setLicenses] = useState<string[]>([])
   const [region, setRegion] = useState('')
@@ -93,6 +94,21 @@ export default function OnboardingPage() {
   // 用带参数的页面跳转进入表单：每次选择都拿到干净状态，避免停留在选择页无响应
   const pick = (t: number) => {
     void Taro.redirectTo({ url: '/pages/onboarding/index?type=' + String(t) })
+  }
+
+  const chooseWechatAvatar = async (e: { detail?: { avatarUrl?: string } }) => {
+    const url = e.detail?.avatarUrl
+    if (!url) return
+    setAvatarBusy(true)
+    try {
+      const fileID = await uploadMedia(url)
+      setAvatar(fileID)
+      Taro.showToast({ title: '微信头像已选择', icon: 'success' })
+    } catch {
+      Taro.showToast({ title: '头像上传失败，请重试', icon: 'none' })
+    } finally {
+      setAvatarBusy(false)
+    }
   }
 
   const submit = async () => {
@@ -377,6 +393,15 @@ export default function OnboardingPage() {
               value={avatar ? [avatar] : []}
               onChange={(v) => setAvatar(v[0] ?? '')}
             />
+            <Button
+              className="btn-secondary"
+              openType="chooseAvatar"
+              loading={avatarBusy}
+              onChooseAvatar={chooseWechatAvatar as never}
+              style={{ marginBottom: '16px' }}
+            >
+              使用微信头像
+            </Button>
             <TagPicker label="所属区域 *" dimension="region" multiple={false} value={region ? [region] : []} onChange={(v) => setRegion(v[0] ?? '')} />
             <TagPicker label="所属行业 *" dimension="industry" value={industry} onChange={setIndustry} />
             <FormField label="身份标签" required value={identityTag} onChange={setIdentityTag} placeholder="如：产业投资人 / 园区招商" />

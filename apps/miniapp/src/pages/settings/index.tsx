@@ -4,6 +4,7 @@ import Taro, { useDidShow } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
 import { clearTokens, getToken, isLoggedOut, markLoggedOut } from '../../utils/token'
 import { api } from '../../services/request'
+import { openCardEditor } from '../../services/cardEntry'
 
 function formatAt(v?: string | null): string {
   if (!v) return ''
@@ -83,7 +84,7 @@ export default function Settings() {
   return (
     <View className={`page ${fontClass()}`}>
       <View className="menu">
-        <View className="menu__item" onClick={() => Taro.navigateTo({ url: '/pages/card/edit' })}>
+        <View className="menu__item" onClick={() => void openCardEditor('edit')}>
           <Text>编辑资料</Text>
         </View>
         <View className="menu__item" onClick={() => Taro.navigateTo({ url: '/pages/settings/font' })}>

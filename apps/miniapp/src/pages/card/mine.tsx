@@ -56,9 +56,9 @@ export default function MyPersonCard() {
   const shareCover = useShareCover('cardShareCover', {
     avatarURL,
     name: card?.name || '猫平方名片',
-    badges,
+    badges: [],
     identity: shareIdentity,
-    phone,
+    phone: '',
   })
 
   const load = async () => {
@@ -208,12 +208,12 @@ export default function MyPersonCard() {
   return (
     <View className={`card-mine ${fontClass()}`}>
       <Canvas canvasId="cardShareCover" style={{ position: 'fixed', left: '-2000px', top: 0, width: '500px', height: '400px' }} />
+      <StateView loading={loading} error={error} onRetry={() => void load()}>
       <View className="card-mine__head">
         <Text className="card-mine__title">我的名片 · 个人</Text>
         <Text className="card-mine__badge">个人身份</Text>
       </View>
 
-      <StateView loading={loading} error={error} onRetry={() => void load()}>
         <Uploader label="头像（上传后展示在广场卡片与名片详情）" square max={1} value={avatar ? [avatar] : []} onChange={(v) => setAvatar(v[0] ?? '')} />
       <Button
         className="btn-secondary"
