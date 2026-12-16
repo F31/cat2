@@ -4,6 +4,7 @@ import type { DiscoveryCard } from '@catcube/api-client'
 import { useRegionName } from '../hooks/useRegionName'
 import { useDictName } from '../hooks/useDictName'
 import { useMediaURL } from '../hooks/useMediaURL'
+import { simplifyOrgRelationMark, simplifyPersonalCertMark } from '../services/certBadges'
 
 const DEFAULT_AVATAR = require('../assets/default-avatar.png')
 
@@ -30,10 +31,11 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
   const offer = Array.isArray(card.offer) ? card.offer : []
   const need = Array.isArray(card.need) ? card.need : []
   const personalCertMarks = !isOrg
-    ? (card.cert_marks ?? []).filter((m) => m.startsWith('个人认证'))
+    ? (card.cert_marks ?? []).filter((m) => m.startsWith('个人认证')).map(simplifyPersonalCertMark)
     : []
-  const orgCertLabels = isOrg ? (card.cert_labels ?? []) : []
-  const orgCertMarks = isOrg ? (card.cert_marks ?? []) : []
+  const orgRelationMarks = isOrg
+    ? (card.cert_marks ?? []).filter((m) => m.startsWith('组织关系认证')).map((m) => simplifyOrgRelationMark(m, card.title))
+    : []
   const fallbackCompany = company || (isOrg ? card.owner_sub || '' : '')
 
   return (
@@ -47,6 +49,9 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
             <Text className="person-card__name">{card.title || '未命名'}</Text>
             {card.realname && !isOrg ? (
               <Text style={{ fontSize: '11px', color: '#9CA3AF', marginLeft: '6px' }}>已实名</Text>
+            ) : null}
+            {isOrg ? (
+              <Text style={{ marginLeft: '6px', padding: '1px 6px', borderRadius: '999px', fontSize: '11px', color: '#1D4ED8', background: '#DBEAFE', border: '1px solid #BFDBFE' }}>已认证</Text>
             ) : null}
             {level > 0 ? <Text className="person-card__member">{isOrg ? '会员企业' : 'VIP'}</Text> : null}
           </View>
@@ -81,25 +86,14 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
           {personalCertMarks.length > 0 ? (
             <MetaRow icon="✦" label="个人认证">
               <Text style={{ fontSize: '12px', color: '#1D4ED8' }}>
-                {personalCertMarks.map((m) => m.replace(/^个人认证：/, '')).join(' ｜ ')}
+                {personalCertMarks.join(' ｜ ')}
               </Text>
             </MetaRow>
           ) : null}
 
-          {isOrg && orgCertLabels.length > 0 ? (
-            <MetaRow icon="✦" label="认证">
-              <View style={{ display: 'flex', flexWrap: 'wrap' }}>
-                {orgCertLabels.slice(0, 4).map((l) => (
-                  <Text key={`cert-${l}`} className="person-card__member person-card__cert" style={{ marginRight: '4px' }}>
-                    {l}
-                  </Text>
-                ))}
-              </View>
-            </MetaRow>
-          ) : null}
-          {isOrg && orgCertMarks.length > 0 ? (
-            <MetaRow icon="✓" label="认证信息">
-              <Text style={{ fontSize: '12px', color: '#6B7280' }}>{orgCertMarks.join(' ｜ ')}</Text>
+          {isOrg && orgRelationMarks.length > 0 ? (
+            <MetaRow icon="◈" label="组织关系">
+              <Text style={{ fontSize: '12px', color: '#374151' }}>{orgRelationMarks.join(' ｜ ')}</Text>
             </MetaRow>
           ) : null}
 

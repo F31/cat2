@@ -10,6 +10,7 @@ import StateView from '../../components/StateView'
 import { useMediaURL } from '../../hooks/useMediaURL'
 import { useRegionName } from '../../hooks/useRegionName'
 import { useShareCover } from '../../hooks/useShareCover'
+import { simplifyOrgRelationMark, simplifyPersonalCertMark } from '../../services/certBadges'
 import { useLoginState } from '../../hooks/useLoginState'
 import PersonalOrgList from '../../components/PersonalOrgList'
 import { openCardEditor } from '../../services/cardEntry'
@@ -36,6 +37,7 @@ const ORG_KIND: Record<string, string> = {
 const KIND_LABEL: Record<string, string> = { project: '项目', product: '产品', meeting: '会议', event: '活动' }
 const DEFAULT_AVATAR = require('../../assets/default-avatar.png')
 const NO_BADGES: string[] = []
+const VERIFIED_BADGES: string[] = ['已认证']
 
 // 名片分享页：/pages/card/index?ref=user:<id>（游客可看公开字段；手机号按会员权益/本人可见）
 export default function CardShow() {
@@ -76,8 +78,8 @@ export default function CardShow() {
       ? [card?.company, card?.job_title].filter(Boolean).join(' · ')
       : [primaryOrg?.org_name, primaryOrg?.position].filter(Boolean).join(' · ')
   const shareBadges = useMemo(
-    () => (card?.identity_type === 2 ? certLabels.filter((l) => l !== '实名认证' && l !== '已实名') : NO_BADGES),
-    [card?.identity_type, certLabels],
+    () => (card?.identity_type === 2 ? VERIFIED_BADGES : NO_BADGES),
+    [card?.identity_type],
   )
   const shareCover = useShareCover('cardShowShareCover', {
     avatarURL,
@@ -292,9 +294,12 @@ export default function CardShow() {
               </View>
               <View className="card-hero__title">
                 <Text className="card-hero__name">{name}</Text>
-                {/* 实名仅小字提示；VIP 用标识，不作为认证重点 */}
+                {/* 实名仅小字提示；组织用户统一展示已认证；VIP 用独立标识 */}
                 {realnameVerified && !isOrg ? (
                   <Text style={{ fontSize: '11px', color: '#9CA3AF', marginLeft: '6px' }}>已实名</Text>
+                ) : null}
+                {isOrg ? (
+                  <Text style={{ marginLeft: '6px', padding: '1px 6px', borderRadius: '999px', fontSize: '11px', color: '#1D4ED8', background: '#DBEAFE', border: '1px solid #BFDBFE' }}>已认证</Text>
                 ) : null}
                 {vipLevel > 0 ? <Text className="card-hero__vip">VIP</Text> : null}
               </View>
@@ -302,15 +307,6 @@ export default function CardShow() {
                 {IDENTITY[card.identity_type] ?? '用户'}
                 {regionName ? ` · ${regionName}` : ''}
               </Text>
-              {isOrg && certLabels.length > 0 ? (
-                <View className="card-hero__tags">
-                  {certLabels.map((l) => (
-                    <Text key={`cert-${l}`} className="card-hero__tag card-hero__tag--cert">
-                      {l}
-                    </Text>
-                  ))}
-                </View>
-              ) : null}
               {tags.length > 0 ? (
                 <View className="card-hero__tags">
                   {tags.map((c) => (
@@ -322,14 +318,16 @@ export default function CardShow() {
               ) : null}
             </View>
 
-            {isOrg && certMarks.length > 0 ? (
+            {isOrg && certMarks.some((m) => m.startsWith('组织关系认证')) ? (
               <View className="detail-block">
-                <Text className="detail-block__title">认证信息</Text>
-                {certMarks.map((m) => (
-                  <Text key={`mark-${m}`} className="detail-block__body">
-                    {m}
-                  </Text>
-                ))}
+                <Text className="detail-block__title">组织关系</Text>
+                {certMarks
+                  .filter((m) => m.startsWith('组织关系认证'))
+                  .map((m) => (
+                    <Text key={m} className="detail-block__body">
+                      {simplifyOrgRelationMark(m, card.name)}
+                    </Text>
+                  ))}
               </View>
             ) : null}
 
@@ -348,11 +346,13 @@ export default function CardShow() {
             {!isOrg && certMarks.some((m) => m.startsWith('个人认证')) ? (
               <View className="detail-block">
                 <Text className="detail-block__title">个人认证</Text>
-                {certMarks.filter((m) => m.startsWith('个人认证')).map((m) => (
-                  <Text key={m} className="detail-block__body">
-                    {m.replace(/^个人认证：/, '')}
-                  </Text>
-                ))}
+                {certMarks
+                  .filter((m) => m.startsWith('个人认证'))
+                  .map((m) => (
+                    <Text key={m} className="detail-block__body">
+                      {simplifyPersonalCertMark(m)}
+                    </Text>
+                  ))}
               </View>
             ) : null}
 

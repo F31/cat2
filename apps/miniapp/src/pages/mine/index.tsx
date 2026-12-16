@@ -2,10 +2,9 @@ import { fontClass } from '../../services/font'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Taro, { useDidShow, useShareAppMessage } from '@tarojs/taro'
 import { View, Text, Button, Input, Canvas, Image } from '@tarojs/components'
-import type { Card, Cert, Completion, Member, Me, PersonalOrgEntry } from '@catcube/api-client'
+import type { Card, Completion, Member, Me, PersonalOrgEntry } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
-import { certLabels } from '../../services/certBadges'
 import { consumeAuthBack } from '../../utils/authBack'
 import { getToken } from '../../utils/token'
 import StateView from '../../components/StateView'
@@ -18,6 +17,7 @@ import { useAuthGate } from '../../hooks/useAuthGate'
 
 const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员', 3: 'SVIP 会员' }
 const NO_BADGES: string[] = []
+const VERIFIED_BADGES: string[] = ['已认证']
 
 // 我的 Tab：名片摘要 + 会员状态 + 完善资料 + 收藏/发布/关注入口。
 export default function Mine() {
@@ -26,7 +26,6 @@ export default function Mine() {
   // 分享路径（带令牌）
   const [sharePath, setSharePath] = useState('')
   // 认证标识（已实名/企业认证…）：分享封面优先展示
-  const [badges, setBadges] = useState<string[]>([])
   const [personalOrgs, setPersonalOrgs] = useState<PersonalOrgEntry[]>([])
   const [member, setMember] = useState<{ member: Member; active: boolean } | null>(null)
   const [completion, setCompletion] = useState<Completion | null>(null)
@@ -64,8 +63,8 @@ export default function Mine() {
     [card?.identity_type, card?.company, card?.job_title, primaryOrg?.org_name, primaryOrg?.position],
   )
   const shareBadges = useMemo(
-    () => (card?.identity_type === 2 ? badges.filter((l) => l !== '已实名' && l !== '实名认证') : NO_BADGES),
-    [card?.identity_type, badges],
+    () => (card?.identity_type === 2 ? VERIFIED_BADGES : NO_BADGES),
+    [card?.identity_type],
   )
   const shareCover = useShareCover('mineShareCover', {
     avatarURL,
@@ -79,13 +78,12 @@ export default function Mine() {
     setLoading(true)
     try {
       await ensureLogin()
-      const [c, m, comp, info, phone, certs, orgsRes, onboarding] = await Promise.all([
+      const [c, m, comp, info, phone, orgsRes, onboarding] = await Promise.all([
         api.getMyCard(),
         api.myMembership(),
         api.getCompletion(),
         api.me(),
         api.myContact().then((r) => r.phone || '').catch(() => ''),
-        api.myCerts().catch(() => ({ items: [] as Cert[] })),
         api.personalOrgs().catch(() => ({ items: [] as PersonalOrgEntry[] })),
         api.myOnboarding().catch(() => null),
       ])
@@ -96,14 +94,6 @@ export default function Mine() {
       setContactPhone(phone)
       setOnboardingAvatar(onboarding?.avatar_file_id || '')
       // 认证标识（只在已通过时展示），分享封面优先用它们表达身份
-      setBadges(certLabels(certs.items ?? []))
-      // 与名片详情/分享封面保持同一认证标签口径（含关联组织的组织关系认证）
-      try {
-        const selfDetail = await api.getDetail(`${c.identity_type === 2 ? 'org' : 'user'}:${c.user_id}`)
-        if (selfDetail?.cert_labels) setBadges(selfDetail.cert_labels)
-      } catch {
-        /* 保留本人认证标签作为兜底 */
-      }
       setPersonalOrgs(orgsRes.items ?? [])
       // 预签分享令牌（失败不阻塞页面）
       void api
