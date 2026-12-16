@@ -15,7 +15,7 @@ interface PersonCardProps {
 }
 
 // 个人/企业名片卡：上区头像+资料；组织与职务全部排在名字下方，
-// 之后依次是个人认证信息（组织用户无）、地域、行业、供需。
+// 之后依次是个人认证信息（组织用户无）、地域、行业、供、需。
 export default function PersonCard({ card, showScore: forceScore, onClick }: PersonCardProps) {
   const isOrg = card.type === 'org'
   const avatarURL = useMediaURL(typeof card.avatar === 'string' ? card.avatar : '')
@@ -84,7 +84,7 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
           ) : null}
 
           {personalCertMarks.length > 0 ? (
-            <MetaRow icon="✦" label="个人认证">
+            <MetaRow icon={<MetaIcon kind="personal" />} label="个人认证">
               <Text style={{ fontSize: '12px', color: '#1D4ED8' }}>
                 {personalCertMarks.join(' ｜ ')}
               </Text>
@@ -92,19 +92,19 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
           ) : null}
 
           {isOrg && orgRelationMarks.length > 0 ? (
-            <MetaRow icon="◈" label="组织关系">
+            <MetaRow icon={<MetaIcon kind="relation" />} label="组织关系">
               <Text style={{ fontSize: '12px', color: '#374151' }}>{orgRelationMarks.join(' ｜ ')}</Text>
             </MetaRow>
           ) : null}
 
           {card.region ? (
-            <MetaRow icon="◎" label="地域">
+            <MetaRow icon={<MetaIcon kind="region" />} label="地域">
               <Text style={{ fontSize: '12px', color: '#374151' }}>{regionName || card.region}</Text>
             </MetaRow>
           ) : null}
 
           {industry.length > 0 ? (
-            <MetaRow icon="▦" label="行业">
+            <MetaRow icon={<MetaIcon kind="industry" />} label="行业">
               {industry.slice(0, 3).map((c) => (
                 <DictTag key={`i-${c}`} dimension="industry" code={c} tone="industry" />
               ))}
@@ -112,33 +112,31 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
           ) : null}
 
           {offer.length > 0 || need.length > 0 ? (
-            <MetaRow icon="⇄" label="供需">
+            <View style={{ marginTop: '3px' }}>
               {offer.length > 0 ? (
-                <>
-                  <Text className="person-card__prefix person-card__prefix--offer">供：</Text>
+                <MetaRow icon={<MetaIcon kind="supply" />} label="供" tight>
                   {offer.slice(0, 2).map((c) => (
                     <DictTag key={`o-${c}`} dimension="cooperation_supply" code={c} tone="offer" />
                   ))}
-                </>
+                </MetaRow>
               ) : null}
               {need.length > 0 ? (
-                <>
-                  <Text className="person-card__prefix person-card__prefix--need">需：</Text>
+                <MetaRow icon={<MetaIcon kind="demand" />} label="需" tight>
                   {need.slice(0, 2).map((c) => (
                     <DictTag key={`n-${c}`} dimension="cooperation_demand" code={c} tone="need" />
                   ))}
-                </>
+                </MetaRow>
               ) : null}
-            </MetaRow>
+            </View>
           ) : null}
 
           {card.owner_advantage ? (
-            <MetaRow icon="◇" label="优势">
+            <MetaRow icon={<MetaIcon kind="advantage" />} label="优势">
               <Text style={{ fontSize: '12px', color: '#374151' }}>{card.owner_advantage}</Text>
             </MetaRow>
           ) : null}
           {card.owner_identity ? (
-            <MetaRow icon="◆" label="身份">
+            <MetaRow icon={<MetaIcon kind="identity" />} label="身份">
               <Text style={{ fontSize: '12px', color: '#374151' }}>{card.owner_identity}</Text>
             </MetaRow>
           ) : null}
@@ -154,14 +152,69 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
   )
 }
 
-function MetaRow({ icon, label, children }: { icon: string; label: string; children: ReactNode }) {
+function MetaRow({
+  icon, label, children, tight = false,
+}: { icon: ReactNode; label: string; children: ReactNode; tight?: boolean }) {
   return (
-    <View style={{ display: 'flex', alignItems: 'flex-start', marginTop: '6px' }}>
-      <Text style={{ width: '18px', flexShrink: 0, fontSize: '12px', color: '#6B7280', lineHeight: '20px' }}>{icon}</Text>
+    <View style={{ display: 'flex', alignItems: 'flex-start', marginTop: tight ? '3px' : '6px' }}>
+      <View style={{ width: '20px', height: '20px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        {icon}
+      </View>
       <View style={{ flex: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center' }}>
         <Text style={{ fontSize: '12px', color: '#6B7280', marginRight: '4px' }}>{label}：</Text>
         {children}
       </View>
+    </View>
+  )
+}
+
+type MetaIconKind = 'region' | 'industry' | 'supply' | 'demand' | 'personal' | 'relation' | 'advantage' | 'identity'
+
+const META_GLYPHS: Record<Exclude<MetaIconKind, 'region'>, string> = {
+  industry: '▦',
+  supply: '↑',
+  demand: '↓',
+  personal: '✓',
+  relation: '∞',
+  advantage: '★',
+  identity: '◆',
+}
+
+// 统一风格的小图标：浅蓝渐变圆角底板 + 内阴影；地域使用立体坐标针。
+function MetaIcon({ kind }: { kind: MetaIconKind }) {
+  if (kind === 'region') {
+    return (
+      <View style={{ width: '18px', height: '20px', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <View
+          style={{
+            width: '13px', height: '13px', borderRadius: '7px 7px 7px 2px',
+            transform: 'rotate(-45deg)',
+            background: 'linear-gradient(135deg, #93C5FD 0%, #2563EB 100%)',
+            border: '1px solid rgba(37,99,235,0.35)',
+            boxShadow: '0 2px 4px rgba(37,99,235,0.35), inset 1px 1px 2px rgba(255,255,255,0.65)',
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute', width: '4px', height: '4px', borderRadius: '50%',
+            background: '#FFFFFF', top: '6px', left: '6px',
+            boxShadow: 'inset 0 0 2px rgba(37,99,235,0.45)',
+          }}
+        />
+      </View>
+    )
+  }
+  return (
+    <View
+      style={{
+        width: '17px', height: '17px', borderRadius: '6px',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        background: 'linear-gradient(135deg, #F8FAFC 0%, #DCE9F9 100%)',
+        border: '1px solid #C7DAF1',
+        boxShadow: '0 1px 2px rgba(30,64,175,0.12), inset 0 1px 0 rgba(255,255,255,0.8)',
+      }}
+    >
+      <Text style={{ fontSize: '10px', fontWeight: 700, color: '#3B6EA5', lineHeight: '14px' }}>{META_GLYPHS[kind]}</Text>
     </View>
   )
 }
