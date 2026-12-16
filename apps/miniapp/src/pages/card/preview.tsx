@@ -23,6 +23,8 @@ export default function MyCardPreview() {
   const [card, setCard] = useState<Card | null>(null)
   const [certs, setCerts] = useState<Cert[]>([])
   const [personalOrgs, setPersonalOrgs] = useState<PersonalOrgEntry[]>([])
+  const [visibility, setVisibility] = useState<Record<string, boolean>>({})
+  const [vip, setVip] = useState(false)
   const [phone, setPhone] = useState('')
   const [sharePath, setSharePath] = useState('')
   const [names, setNames] = useState<Record<string, string>>({})
@@ -59,14 +61,17 @@ export default function MyCardPreview() {
         return
       }
       setCard(c)
-      const [mc, cs, orgsRes] = await Promise.all([
+      setVisibility(c.visibility_settings ?? {})
+      const [mc, cs, orgsRes, membership] = await Promise.all([
         api.myContact().catch(() => ({ phone: '' })),
         api.myCerts(),
         api.personalOrgs().catch(() => ({ items: [] as PersonalOrgEntry[] })),
+        api.myMembership().catch(() => null),
       ])
       setPhone(mc.phone || '')
       setCerts(cs.items ?? [])
       setPersonalOrgs(orgsRes.items ?? [])
+      setVip(Boolean(membership?.active && (membership?.member?.level ?? 0) > 0))
       const link = await api.myShareLink().catch(() => null)
       if (link?.share_path) setSharePath(link.share_path)
       setError(false)
@@ -96,6 +101,16 @@ export default function MyCardPreview() {
   const badgeText = (t: number) =>
     t === 1 ? '已实名' : t === 2 ? '个人认证' : t === 3 ? '个人组织认证' : t === 4 ? '企业认证' : t === 5 ? '机构认证' : t === 6 ? '组织关系' : '认证'
   const isOrg = card?.identity_type === 2
+  const showCert = visibility.realname !== false
+  const realnameVerified = certs.some((c) => c.cert_type === 1 && c.status === 1)
+  const type2Cert = certs.find((c) => c.cert_type === 2 && c.status === 1)
+  const personalCertDetail = type2Cert
+    ? [
+        type2Cert.extra?.identity_label ? `身份：${type2Cert.extra.identity_label}` : '',
+        type2Cert.extra?.industry ? `行业：${type2Cert.extra.industry}` : '',
+        type2Cert.extra?.intro ? `简介：${type2Cert.extra.intro}` : '',
+      ].filter(Boolean).join(' · ')
+    : ''
 
   return (
     <View className={`page ${fontClass()}`}>
@@ -108,6 +123,10 @@ export default function MyCardPreview() {
               </View>
               <View className="card-hero__title">
                 <Text className="card-hero__name">{card.name || '未命名'}</Text>
+                {realnameVerified && !isOrg ? (
+                  <Text style={{ fontSize: '11px', color: '#9CA3AF', marginLeft: '6px' }}>已实名</Text>
+                ) : null}
+                {vip ? <Text className="card-hero__vip">VIP</Text> : null}
               </View>
               <Text className="card-hero__sub">
                 {isOrg ? '企业/机构' : '个人'}
@@ -124,11 +143,18 @@ export default function MyCardPreview() {
                   主体类型：{ORG_KIND[card.org_type_code ?? ''] ?? '企业/机构'}
                 </Text>
               </View>
-            ) : personalOrgs.length > 0 ? (
+            ) : showCert && personalOrgs.length > 0 ? (
               <PersonalOrgList entries={personalOrgs} title="组织与职务" showStatus publicView />
             ) : null}
 
-            {card.industry_codes && card.industry_codes.length > 0 ? (
+            {!isOrg && showCert && personalCertDetail ? (
+              <View className="detail-block">
+                <Text className="detail-block__title">个人认证</Text>
+                <Text className="detail-block__body">{personalCertDetail}</Text>
+              </View>
+            ) : null}
+
+            {visibility.industry !== false && card.industry_codes && card.industry_codes.length > 0 ? (
               <View className="detail-block">
                 <Text className="detail-block__title">所属行业</Text>
                 <Text className="detail-block__body">
@@ -137,7 +163,7 @@ export default function MyCardPreview() {
               </View>
             ) : null}
 
-            {card.need_codes && card.need_codes.length > 0 ? (
+            {visibility.need !== false && card.need_codes && card.need_codes.length > 0 ? (
               <View className="detail-block">
                 <Text className="detail-block__title">合作需求</Text>
                 <Text className="detail-block__body">
@@ -146,7 +172,7 @@ export default function MyCardPreview() {
               </View>
             ) : null}
 
-            {card.offer_codes && card.offer_codes.length > 0 ? (
+            {visibility.offer !== false && card.offer_codes && card.offer_codes.length > 0 ? (
               <View className="detail-block">
                 <Text className="detail-block__title">合作提供</Text>
                 <Text className="detail-block__body">

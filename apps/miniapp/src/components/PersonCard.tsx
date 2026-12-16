@@ -45,6 +45,9 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
         <View className="person-card__body">
           <View className="person-card__name-row">
             <Text className="person-card__name">{card.title || '未命名'}</Text>
+            {card.realname && !isOrg ? (
+              <Text style={{ fontSize: '11px', color: '#9CA3AF', marginLeft: '6px' }}>已实名</Text>
+            ) : null}
             {level > 0 ? <Text className="person-card__member">{isOrg ? '会员企业' : 'VIP'}</Text> : null}
           </View>
 
@@ -77,7 +80,9 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
 
           {personalCertMarks.length > 0 ? (
             <MetaRow icon="✦" label="个人认证">
-              <Text style={{ fontSize: '12px', color: '#1D4ED8' }}>{personalCertMarks.join(' ｜ ')}</Text>
+              <Text style={{ fontSize: '12px', color: '#1D4ED8' }}>
+                {personalCertMarks.map((m) => m.replace(/^个人认证：/, '')).join(' ｜ ')}
+              </Text>
             </MetaRow>
           ) : null}
 

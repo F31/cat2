@@ -344,7 +344,7 @@ export default function CardEdit() {
       <View className="detail-block">
         <Text className="detail-block__title">对外展示设置</Text>
         <View style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0' }}>
-          <Text>展示个人认证信息</Text>
+          <Text>展示认证项</Text>
           <Switch checked={visibility.realname} color="#2563EB" onChange={(e) => setVisibility({ ...visibility, realname: e.detail.value })} />
         </View>
         <View style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0' }}>

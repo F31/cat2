@@ -199,7 +199,7 @@ export default function MyOrgCard() {
         <Text className="card-mine__section">对外展示设置</Text>
         <View className="card-mine__switch-card">
           <View className="card-mine__switch-row">
-            <Text>展示认证标识</Text>
+            <Text>展示认证项</Text>
             <Switch checked={visibility.realname} color="#2563EB" onChange={(e) => setVisibility({ ...visibility, realname: e.detail.value })} />
           </View>
           <View className="card-mine__switch-row">

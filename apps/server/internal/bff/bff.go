@@ -293,13 +293,23 @@ func (a *Aggregator) enrichCardOwners(ctx context.Context, cards []discoverycont
 			cards[f.idx].Offer = p.OfferCodes
 		}
 		if p.IdentityType == 1 {
-			// 个人组织信息统一来自「个人组织认证」；公开名片只展示已认证/未认证两条口径
-			orgs := publicOwnerOrgs(personalOrgs[f.ownerID])
-			cards[f.idx].OwnerOrgs = orgs
-			if len(orgs) > 0 {
-				cards[f.idx].OwnerOrg = orgs[0].OrgName
-				cards[f.idx].OwnerSub = strings.Trim(strings.Join([]string{orgs[0].OrgName, orgs[0].Position}, " · "), " ·")
+			// 个人组织信息受「展示认证项」开关控制；关闭时名片/广场不展示组织与职务
+			showCert := true
+			if v, ok := p.VisibilitySettings["realname"]; ok {
+				showCert = v
+			}
+			if showCert {
+				orgs := publicOwnerOrgs(personalOrgs[f.ownerID])
+				cards[f.idx].OwnerOrgs = orgs
+				if len(orgs) > 0 {
+					cards[f.idx].OwnerOrg = orgs[0].OrgName
+					cards[f.idx].OwnerSub = strings.Trim(strings.Join([]string{orgs[0].OrgName, orgs[0].Position}, " · "), " · ")
+				} else {
+					cards[f.idx].OwnerOrg = p.Name
+					cards[f.idx].OwnerSub = ""
+				}
 			} else {
+				cards[f.idx].OwnerOrgs = nil
 				cards[f.idx].OwnerOrg = p.Name
 				cards[f.idx].OwnerSub = ""
 			}
@@ -607,8 +617,43 @@ func (a *Aggregator) enrichCardCertMarks(ctx context.Context, cards []discoveryc
 // 所有返回 discoverycontract.Card 列表的接口都走这里，避免某个入口漏掉认证信息。
 func (a *Aggregator) enrichCards(ctx context.Context, cards []discoverycontract.Card) {
 	a.enrichCardOwners(ctx, cards)
+	a.enrichCardRealnames(ctx, cards)
 	a.enrichCardCertLabels(ctx, cards)
 	a.enrichCardCertMarks(ctx, cards)
+}
+
+// enrichCardRealnames 批量补实名标记（小字“已实名”，不属于认证展示开关控制范围）。
+func (a *Aggregator) enrichCardRealnames(ctx context.Context, cards []discoverycontract.Card) {
+	ids := make([]int64, 0, len(cards))
+	for i := range cards {
+		if cards[i].Type != "user" && cards[i].Type != "org" {
+			continue
+		}
+		if _, id, ok := splitRef(cards[i].Ref); ok && id != 0 {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	infos, err := a.deps.Verify.RealnameInfos(ctx, ids)
+	if err != nil {
+		return
+	}
+	realname := make(map[int64]bool, len(infos))
+	for _, info := range infos {
+		if info.UserID != 0 {
+			realname[info.UserID] = true
+		}
+	}
+	for i := range cards {
+		if cards[i].Type != "user" && cards[i].Type != "org" {
+			continue
+		}
+		if _, id, ok := splitRef(cards[i].Ref); ok && realname[id] {
+			cards[i].Realname = true
+		}
+	}
 }
 
 // enrichCardCertLabels 给用户/企业卡片补认证标签（批量，避免 N+1）。
@@ -1024,13 +1069,15 @@ func (a *Aggregator) handleDetail(w http.ResponseWriter, req *http.Request) {
 		if marks, err := a.deps.Verify.CertMarksOf(req.Context(), id); err == nil {
 			out.CertMarks = certMarkStrings(marks)
 		}
+		showCert := true
 		if out.Card != nil {
 			if v, ok := out.Card.VisibilitySettings["realname"]; ok && !v {
+				showCert = false
 				out.CertLabels = nil
 				out.CertMarks = nil
 			}
 		}
-		if out.Card != nil && out.Card.IdentityType == 1 {
+		if out.Card != nil && out.Card.IdentityType == 1 && showCert {
 			if ident, err := a.deps.Verify.PersonalIdentityOf(req.Context(), id); err == nil &&
 				(ident.IdentityLabel != "" || ident.OrgName != "" || ident.Position != "") {
 				out.PersonalIdentity = &ident

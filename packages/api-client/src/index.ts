@@ -149,6 +149,8 @@ export interface DiscoveryCard {
   score: number
   member_level: number
   verified: boolean
+  /** 是否已实名（名片/广场小字“已实名”，不作为认证展示重点） */
+  realname?: boolean
   /** 已通过认证标签（实名认证/个人认证/个人组织认证/企业认证…） */
   cert_labels?: string[]
   /** 已通过认证的展示内容（由认证类型定义驱动，如「个人认证：身份：… · 行业：…」） */

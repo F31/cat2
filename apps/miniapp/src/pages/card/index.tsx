@@ -48,6 +48,7 @@ export default function CardShow() {
   // 已通过认证标签（个人认证/个人组织认证/企业认证…）
   const [certLabels, setCertLabels] = useState<string[]>([])
   const [personalOrgs, setPersonalOrgs] = useState<PersonalOrgEntry[]>([])
+  const [realnameVerified, setRealnameVerified] = useState(false)
   // 已通过认证展示内容（名称 + 明细）
   const [certMarks, setCertMarks] = useState<string[]>([])
   // VIP 等级（公开展示；0=非会员）
@@ -116,6 +117,7 @@ export default function CardShow() {
       setFollowing(Boolean(d.following))
       setWorks((d.works ?? []).map((w) => ({ id: w.id, kind: w.kind, title: w.title })))
       setBadges((d.badges ?? []).map((b) => b.label))
+      setRealnameVerified((d.badges ?? []).some((b) => b.code === 'realname' || b.label === '实名' || b.label === '已实名'))
       setCertLabels(d.cert_labels ?? [])
       // 个人组织信息由下方「组织与职务」列表展示，认证信息里不再重复个人组织认证
       setCertMarks((d.cert_marks ?? []).filter((m) => !m.startsWith('个人组织认证')))
@@ -274,7 +276,10 @@ export default function CardShow() {
               </View>
               <View className="card-hero__title">
                 <Text className="card-hero__name">{name}</Text>
-                {/* VIP 展示：名片页公开展示会员标识 */}
+                {/* 实名仅小字提示；VIP 用标识，不作为认证重点 */}
+                {realnameVerified && !isOrg ? (
+                  <Text style={{ fontSize: '11px', color: '#9CA3AF', marginLeft: '6px' }}>已实名</Text>
+                ) : null}
                 {vipLevel > 0 ? <Text className="card-hero__vip">VIP</Text> : null}
               </View>
               <Text className="card-hero__sub">
@@ -322,6 +327,17 @@ export default function CardShow() {
               </View>
             ) : personalOrgs.length > 0 ? (
               <PersonalOrgList entries={personalOrgs} title="组织与职务" showStatus publicView />
+            ) : null}
+
+            {!isOrg && certMarks.some((m) => m.startsWith('个人认证')) ? (
+              <View className="detail-block">
+                <Text className="detail-block__title">个人认证</Text>
+                {certMarks.filter((m) => m.startsWith('个人认证')).map((m) => (
+                  <Text key={m} className="detail-block__body">
+                    {m.replace(/^个人认证：/, '')}
+                  </Text>
+                ))}
+              </View>
             ) : null}
 
             {card.intro ? (

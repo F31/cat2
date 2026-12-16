@@ -45,7 +45,9 @@ type Card struct {
 	Score       float64         `json:"score"`
 	MemberLevel int16           `json:"member_level"`
 	Verified    bool            `json:"verified"`
-	CertLabels  []string        `json:"cert_labels,omitempty"`
+	// Realname 是否已实名（小字“已实名”，不作为认证重点）
+	Realname   bool     `json:"realname,omitempty"`
+	CertLabels []string `json:"cert_labels,omitempty"`
 	// CertMarks 已通过认证的展示内容（由认证类型定义驱动，如「个人认证：身份：… · 行业：…」）
 	CertMarks []string `json:"cert_marks,omitempty"`
 	Need      []string `json:"need,omitempty"`
