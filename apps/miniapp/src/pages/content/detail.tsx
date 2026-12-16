@@ -8,6 +8,7 @@ import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { getToken } from '../../utils/token'
 import { useLoginState } from '../../hooks/useLoginState'
+import { useRegionName } from '../../hooks/useRegionName'
 import StateView from '../../components/StateView'
 import SubscribeAsk from '../../components/SubscribeAsk'
 import { askSubscribe } from '../../services/subscribe'
@@ -139,13 +140,14 @@ export default function ContentDetail() {
   const [favoriteBusy, setFavoriteBusy] = useState(false)
   const [signup, setSignup] = useState<SignupState | null>(null)
   const [myUserId, setMyUserId] = useState('')
-  const [regionNames, setRegionNames] = useState<Record<string, string>>({})
   const [mounting, setMounting] = useState(false)
   const [mounts, setMounts] = useState<CircleMount[]>([])
   const [schemas, setSchemas] = useState<Record<string, ContentKindSchema>>({})
   // 登录态必须是可响应的：冷启动瞬间令牌可能尚未恢复，直接用 getToken() 会把页面
   // 固化成"未登录"（一直显示「去登录」），直到下次进入页面才恢复。
   const { logged: loggedIn, settling: authSettling } = useLoginState()
+  const cardRegionName = useRegionName(detail?.card?.region_code)
+  const contentRegionName = useRegionName(detail?.content?.region_code)
 
   const load = async () => {
     if (getToken() && !(await requireOnboarded())) return
@@ -154,18 +156,6 @@ export default function ContentDetail() {
     try {
       const data = await api.getDetail(ref)
       setDetail(data)
-      const codes = [data.card?.region_code, data.content?.region_code].filter(
-        (v, i, arr): v is string => !!v && arr.indexOf(v) === i,
-      )
-      for (const code of codes) {
-        void api
-          .listDict('region', undefined, code)
-          .then((res) => {
-            const hit = (res.items ?? []).find((x) => x.code === code)
-            if (hit?.name) setRegionNames((prev) => ({ ...prev, [code]: hit.name }))
-          })
-          .catch(() => undefined)
-      }
       const kind = data.content?.kind
       if (loggedIn) {
         try {
@@ -521,8 +511,8 @@ export default function ContentDetail() {
           <Text className="cd-hero__title">{title}</Text>
           <Text className="cd-hero__meta">
             {typeName}
-            {card?.region_code ? ` · ${regionNames[card.region_code] || card.region_code}` : ''}
-            {content?.region_code ? ` · ${regionNames[content.region_code] || content.region_code}` : ''}
+            {card?.region_code ? ` · ${cardRegionName || card.region_code}` : ''}
+            {content?.region_code ? ` · ${contentRegionName || content.region_code}` : ''}
           </Text>
           {detail.owner?.name ? (
             <Text className="cd-hero__owner" onClick={openPublisher}>
@@ -623,7 +613,7 @@ export default function ContentDetail() {
             )
           ) : null}
           {content.region_code ? (
-            <Block title="区域">{regionNames[content.region_code] || content.region_code}</Block>
+            <Block title="区域">{contentRegionName || content.region_code}</Block>
           ) : null}
           {content.reject_reason ? <Block title="审核备注">{content.reject_reason}</Block> : null}
           {loggedIn && SIGNUP_KINDS.has(content.kind) ? (

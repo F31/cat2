@@ -6,6 +6,7 @@ import type { Card, Cert, PersonalOrgEntry } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { useMediaURL } from '../../hooks/useMediaURL'
+import { useRegionName } from '../../hooks/useRegionName'
 import StateView from '../../components/StateView'
 import PersonalOrgList from '../../components/PersonalOrgList'
 import { openCardEditor } from '../../services/cardEntry'
@@ -32,6 +33,7 @@ export default function MyCardPreview() {
   const [error, setError] = useState(false)
 
   const avatarURL = useMediaURL(card?.avatar_file_id)
+  const regionName = useRegionName(card?.region_code)
 
   const resolveNames = async (dimension: string, codes: string[] | undefined) => {
     if (!codes || codes.length === 0) return
@@ -75,7 +77,6 @@ export default function MyCardPreview() {
       const link = await api.myShareLink().catch(() => null)
       if (link?.share_path) setSharePath(link.share_path)
       setError(false)
-      void resolveNames('region', c.region_code ? [c.region_code] : [])
       void resolveNames('industry', c.industry_codes)
       void resolveNames('cooperation_demand', c.need_codes)
       void resolveNames('cooperation_supply', c.offer_codes)
@@ -130,7 +131,7 @@ export default function MyCardPreview() {
               </View>
               <Text className="card-hero__sub">
                 {isOrg ? '企业/机构' : '个人'}
-                {card.region_code && names[card.region_code] ? ` · ${names[card.region_code]}` : ''}
+                {card.region_code && regionName ? ` · ${regionName}` : ''}
               </Text>
             </View>
 

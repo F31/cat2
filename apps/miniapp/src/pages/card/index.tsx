@@ -8,6 +8,7 @@ import { isOnboardRequiredError, promptOnboardRequired } from '../../services/on
 import { ensureLogin } from '../../services/auth'
 import StateView from '../../components/StateView'
 import { useMediaURL } from '../../hooks/useMediaURL'
+import { useRegionName } from '../../hooks/useRegionName'
 import { useShareCover } from '../../hooks/useShareCover'
 import { useLoginState } from '../../hooks/useLoginState'
 import PersonalOrgList from '../../components/PersonalOrgList'
@@ -54,6 +55,7 @@ export default function CardShow() {
   // VIP 等级（公开展示；0=非会员）
   const [vipLevel, setVipLevel] = useState(0)
   const avatarURL = useMediaURL(card?.avatar_file_id || '')
+  const regionName = useRegionName(card?.region_code)
   // 分享封面：姓名 + 认证标识 + 组织与职务（不再前置"个人/企业"）
   const primaryOrg = personalOrgs[0]
   const shareIdentity =
@@ -124,7 +126,6 @@ export default function CardShow() {
       setPersonalOrgs(d.personal_orgs ?? [])
       setVipLevel(Number(d.vip_level) || 0)
       setError(false)
-      void resolveNames('region', c.region_code ? [c.region_code] : [])
       void resolveNames('industry', c.industry_codes)
       void resolveNames('cooperation_demand', c.need_codes)
       void resolveNames('cooperation_supply', c.offer_codes)
@@ -255,7 +256,6 @@ export default function CardShow() {
 
   const name = card?.name || '未命名'
   const tags = [...(card?.industry_codes ?? [])]
-  const regionName = card?.region_code ? names[card.region_code] ?? card.region_code : ''
   // 详情页差异：组织主体（企业/机构）与个人展示不同区块
   const isOrg = card?.identity_type === 2
 
