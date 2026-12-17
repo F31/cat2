@@ -31,11 +31,11 @@ var (
 	ErrInviteNotFound     = errors.New("verify: 邀请不存在或已确认")
 	ErrOrgIDRequired      = errors.New("verify: 缺少目标组织")
 	ErrRealnameRequired   = errors.New("verify: 请先完成实名认证")
-	ErrOrgNotReady        = errors.New("verify: 组织不存在、已停用或尚未通过认证")
+	ErrOrgNotReady        = errors.New("verify: 组织不存在、已停用或尚未完成入驻")
 	// ErrOnboardRequired 实名认证的前置：先完成身份核验（入驻）。
 	ErrOnboardRequired = errors.New("verify: 请先完成身份核验（入驻）后再实名认证")
 	// ErrRelationInvalid 组织关系认证入参不合法（主体组织/关联组织/关系描述/有效期）。
-	ErrRelationInvalid  = errors.New("verify: 请选择关联组织，并填写关系名称（有效期格式为 YYYY-MM-DD）")
+	ErrRelationInvalid  = errors.New("verify: 请选择关联组织，并填写关系名称（最多40字，有效期格式为 YYYY-MM-DD）")
 	ErrAffAlreadyExists = errors.New("verify: 该用户已是组织成员")
 	ErrCertPending      = errors.New("verify: 认证审核中，请勿重复提交")
 	ErrIDCardMaterials  = errors.New("verify: 请上传身份证正反面两张图片")
@@ -203,8 +203,13 @@ func (s *Service) certifyOrgRelation(ctx context.Context, userID int64, in contr
 		}
 	}
 	// 当前组织账号须仍是组织管理员（主体组织即本人组织）。
+	// 历史入驻账号可能缺少 vfy_org_admin 记录，按当前组织账号自愈补一条管理员记录。
 	if ok, err := s.repo.ActiveOrgAdmin(ctx, anchorID, userID); err != nil || !ok {
-		return contract.Cert{}, ErrNoPermission
+		if e := s.pool.InTx(ctx, func(tx db.Tx) error {
+			return s.repo.UpsertActiveOrgAdmin(ctx, tx, int64(ids.New()), anchorID, userID)
+		}); e != nil {
+			return contract.Cert{}, ErrNoPermission
+		}
 	}
 	// 两个组织都必须是入驻用户（关联组织即审核方）
 	if !s.onboarded(ctx, anchorID) || !s.onboarded(ctx, in.TargetOrgID) {
@@ -587,18 +592,16 @@ func (s *Service) RemoveAffiliation(ctx context.Context, orgID, userID, operator
 	return nil
 }
 
-// requireOrgReady 组织必须存在且已通过企业/机构认证（平台侧辅助加入不强制认证）。
+// requireOrgReady 组织必须正常且已完成入驻（企业/机构认证入口已下线，不再作为前提）。
 func (s *Service) requireOrgReady(ctx context.Context, orgID int64) error {
 	b, err := s.identity.UserBrief(ctx, orgID)
 	if err != nil || b.Status != 0 {
 		return ErrOrgNotReady
 	}
-	for _, t := range []int16{contract.CertEnterprise, contract.CertInstitution} {
-		if c, err := s.repo.LatestOfType(ctx, orgID, t); err == nil && c.Status == contract.CertApproved {
-			return nil
-		}
+	if !s.onboarded(ctx, orgID) {
+		return ErrOrgNotReady
 	}
-	return ErrOrgNotReady
+	return nil
 }
 
 // AffiliationsOf 归属列表（一人多单位：置灰/红框由 status 驱动）。

@@ -21,6 +21,7 @@ import (
 	"catcube/internal/modules/cube/internal/infra"
 	idcontract "catcube/internal/modules/identity/contract"
 	msgcontract "catcube/internal/modules/msg/contract"
+	profilecontract "catcube/internal/modules/profile/contract"
 	tradecontract "catcube/internal/modules/trade/contract"
 	"catcube/internal/shared/entityref"
 	"catcube/pkg/ids"
@@ -113,6 +114,7 @@ type Options struct {
 	Bus       *eventbus.Bus
 	Policy    *policy.Engine
 	Identity  idcontract.Facade
+	Profile   profilecontract.Facade
 	Encryptor *sensitive.Encryptor
 	Trade     tradecontract.Facade
 	Settings  *settings.Registry
@@ -128,6 +130,7 @@ type Service struct {
 	bus      *eventbus.Bus
 	policy   *policy.Engine
 	identity idcontract.Facade
+	profile  profilecontract.Facade
 	enc      *sensitive.Encryptor
 	trade    tradecontract.Facade
 	settings *settings.Registry
@@ -138,8 +141,49 @@ type Service struct {
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, policy: o.Policy,
-		identity: o.Identity, enc: o.Encryptor, trade: o.Trade, settings: o.Settings,
+		identity: o.Identity, profile: o.Profile, enc: o.Encryptor, trade: o.Trade, settings: o.Settings,
 		content: o.Content, entities: o.Entities, msg: o.Msg}
+}
+
+// DisplayName 优先取最新名片展示名，再回退账号昵称，保证改名后同步。
+func (s *Service) DisplayName(ctx context.Context, userID int64) string {
+	return s.DisplayNames(ctx, []int64{userID})[userID]
+}
+
+// DisplayNames 批量解析最新名片名称，避免成员列表逐条查询。
+func (s *Service) DisplayNames(ctx context.Context, ids []int64) map[int64]string {
+	out := make(map[int64]string, len(ids))
+	if len(ids) == 0 {
+		return out
+	}
+	unique := make([]int64, 0, len(ids))
+	seen := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		if id != 0 && !seen[id] {
+			seen[id] = true
+			unique = append(unique, id)
+		}
+	}
+	if s.profile != nil {
+		if cards, err := s.profile.CardsOfMany(ctx, unique); err == nil {
+			for id, c := range cards {
+				if name := strings.TrimSpace(c.Name); name != "" {
+					out[id] = name
+				}
+			}
+		}
+	}
+	if s.identity != nil {
+		for _, id := range unique {
+			if out[id] != "" {
+				continue
+			}
+			if b, err := s.identity.UserBrief(ctx, id); err == nil {
+				out[id] = strings.TrimSpace(b.Nickname)
+			}
+		}
+	}
+	return out
 }
 
 const inviteTTL = 7 * 24 * time.Hour
@@ -280,7 +324,6 @@ func (s *Service) JoinByCode(ctx context.Context, userID int64, code string) (co
 	if err != nil {
 		return contract.CubeBrief{}, err
 	}
-	_ = s.identity.AuthzBump(ctx, userID)
 	return s.brief(c, n+1), nil
 }
 
@@ -579,16 +622,17 @@ func (s *Service) Members(ctx context.Context, cubeID int64) ([]contract.Member,
 	if err != nil {
 		return nil, err
 	}
+	ids := make([]int64, 0, len(ms))
+	for _, m := range ms {
+		ids = append(ids, m.UserID)
+	}
+	names := s.DisplayNames(ctx, ids)
 	out := make([]contract.Member, 0, len(ms))
 	for _, m := range ms {
 		item := contract.Member{UserID: m.UserID, Role: m.Role, Status: m.Status, JoinedAt: m.JoinedAt}
-		if s.identity != nil {
-			if b, err := s.identity.UserBrief(ctx, m.UserID); err == nil {
-				item.Nickname = b.Nickname
-			}
-		}
+		item.Nickname = names[m.UserID]
 		if item.Nickname == "" {
-			item.Nickname = "用户" + strconv.FormatInt(m.UserID%10000, 10)
+			item.Nickname = "立方成员"
 		}
 		out = append(out, item)
 	}

@@ -25,6 +25,7 @@ import (
 	"catcube/internal/ports"
 	"catcube/internal/shared/entityref"
 	mediacontract "catcube/internal/shared/media/contract"
+	"catcube/pkg/ids"
 )
 
 // Deps 装配依赖。
@@ -71,6 +72,9 @@ func (m *Module) Register(r *module.Registry) error {
 	})
 	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
 		Topic: "identity.UserDeactivated.v1", Handler: m.handleUserDeactivated,
+	})
+	r.EventSubs = append(r.EventSubs, eventbus.Subscription{
+		Topic: "identity.IdentityTypeChanged.v1", Handler: m.handleIdentityTypeChanged,
 	})
 	r.Routes = append(r.Routes,
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/certs", Handler: m.auth(m.handleCertify)},
@@ -596,6 +600,20 @@ func (p capProvider) Has(ctx context.Context, userID int64, capability string) (
 	default:
 		return false, nil
 	}
+}
+
+// 入驻身份切换为组织后，自动把当前组织账号登记为管理员（历史账号缺失记录由补偿/提交时自愈）。
+func (m *Module) handleIdentityTypeChanged(ctx context.Context, e eventbus.Event) error {
+	var p struct {
+		UserID       int64 `json:"user_id,string"`
+		IdentityType int16 `json:"identity_type"`
+	}
+	if err := json.Unmarshal(e.Payload, &p); err != nil || p.UserID == 0 || p.IdentityType != 2 {
+		return nil
+	}
+	return m.deps.Pool.InTx(ctx, func(tx db.Tx) error {
+		return m.store.UpsertActiveOrgAdmin(ctx, tx, int64(ids.New()), p.UserID, p.UserID)
+	})
 }
 
 func (m *Module) handleUserDeactivated(ctx context.Context, e eventbus.Event) error {

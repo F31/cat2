@@ -416,10 +416,7 @@ func (m *Module) handleAdminDetail(w http.ResponseWriter, req *http.Request) {
 	members, _ := m.svc.Members(req.Context(), id)
 	memberItems := make([]map[string]any, 0, len(members))
 	for _, mb := range members {
-		nick := ""
-		if b, err := m.deps.Identity.UserBrief(req.Context(), mb.UserID); err == nil {
-			nick = b.Nickname
-		}
+		nick := m.svc.DisplayName(req.Context(), mb.UserID)
 		memberItems = append(memberItems, map[string]any{"user_id": strconv.FormatInt(mb.UserID, 10),
 			"nickname": nick, "role": mb.Role, "status": mb.Status, "joined_at": mb.JoinedAt.Unix()})
 	}
@@ -544,10 +541,7 @@ func (m *Module) handleAdminChats(w http.ResponseWriter, req *http.Request) {
 	for _, sess := range history {
 		msgs := make([]map[string]any, 0, len(sess.Messages))
 		for _, msg := range sess.Messages {
-			nick := ""
-			if b, err := m.deps.Identity.UserBrief(req.Context(), msg.SenderID); err == nil {
-				nick = b.Nickname
-			}
+			nick := m.svc.DisplayName(req.Context(), msg.SenderID)
 			msgs = append(msgs, map[string]any{"id": strconv.FormatInt(msg.ID, 10), "seq": msg.Seq,
 				"sender_id": strconv.FormatInt(msg.SenderID, 10), "sender_name": nick,
 				"msg_type": msg.MsgType, "content": msg.Content, "created_at": msg.CreatedAt.Unix()})

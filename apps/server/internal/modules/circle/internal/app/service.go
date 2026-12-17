@@ -119,20 +119,46 @@ func New(o Options) *Service {
 		enc: o.Encryptor, content: o.Content, cube: o.Cube, settings: o.Settings}
 }
 
-// DisplayName 优先取名片展示名（组织账号为组织名），再无昵称时回退身份昵称。
+// DisplayName 优先取最新名片展示名（组织账号为组织名），再无昵称时回退身份昵称。
 // 组织账号的 idn_user.nickname 可能为空，圈子成员/动态不能因此显示用户 ID。
 func (s *Service) DisplayName(ctx context.Context, uid int64) string {
+	return s.DisplayNames(ctx, []int64{uid})[uid]
+}
+
+// DisplayNames 批量解析最新名片名称，避免成员/动态列表逐条查询。
+func (s *Service) DisplayNames(ctx context.Context, ids []int64) map[int64]string {
+	out := make(map[int64]string, len(ids))
+	if len(ids) == 0 {
+		return out
+	}
+	unique := make([]int64, 0, len(ids))
+	seen := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		if id != 0 && !seen[id] {
+			seen[id] = true
+			unique = append(unique, id)
+		}
+	}
 	if s.profile != nil {
-		if c, err := s.profile.CardOf(ctx, uid); err == nil && strings.TrimSpace(c.Name) != "" {
-			return strings.TrimSpace(c.Name)
+		if cards, err := s.profile.CardsOfMany(ctx, unique); err == nil {
+			for id, c := range cards {
+				if name := strings.TrimSpace(c.Name); name != "" {
+					out[id] = name
+				}
+			}
 		}
 	}
 	if s.identity != nil {
-		if b, err := s.identity.UserBrief(ctx, uid); err == nil {
-			return strings.TrimSpace(b.Nickname)
+		for _, id := range unique {
+			if out[id] != "" {
+				continue
+			}
+			if b, err := s.identity.UserBrief(ctx, id); err == nil {
+				out[id] = strings.TrimSpace(b.Nickname)
+			}
 		}
 	}
-	return ""
+	return out
 }
 
 // settingInt 读运营参数（后台可改）；未配置/读取失败时回落默认值，保证不影响主流程。
@@ -372,11 +398,16 @@ func (s *Service) Discover(ctx context.Context, viewerID int64, f contract.Disco
 		return nil, "", err
 	}
 	out := make([]contract.CircleDiscoverItem, 0, len(rows))
+	ownerIDs := make([]int64, 0, len(rows))
+	for _, c := range rows {
+		ownerIDs = append(ownerIDs, c.OwnerUserID)
+	}
+	ownerNames := s.DisplayNames(ctx, ownerIDs)
 	for _, c := range rows {
 		item := contract.CircleDiscoverItem{
 			CircleBrief: toBrief(c), Intro: c.Intro, RegionCode: c.RegionCode, CreatedAt: c.CreatedAt,
 		}
-		item.OwnerName = s.DisplayName(ctx, c.OwnerUserID)
+		item.OwnerName = ownerNames[c.OwnerUserID]
 		if viewerID > 0 {
 			if c.OwnerUserID == viewerID {
 				item.Joined, item.ApplyStatus = true, contract.ApplyApproved
@@ -409,9 +440,15 @@ func (s *Service) MemberItems(ctx context.Context, circleID, viewerID int64) ([]
 		return nil, err
 	}
 	out := make([]contract.CircleMember, 0, len(rows)+1)
+	memberIDs := make([]int64, 0, len(rows)+1)
+	memberIDs = append(memberIDs, c.OwnerUserID)
+	for _, m := range rows {
+		memberIDs = append(memberIDs, m.UserID)
+	}
+	memberNames := s.DisplayNames(ctx, memberIDs)
 	seenOwner := false
 	add := func(uid int64, role, via int16, at time.Time) {
-		nick := s.DisplayName(ctx, uid)
+		nick := memberNames[uid]
 		out = append(out, contract.CircleMember{UserID: uid, Nickname: nick, Role: role, JoinedVia: via, JoinedAt: at})
 		if uid == c.OwnerUserID {
 			seenOwner = true
@@ -440,10 +477,15 @@ func (s *Service) ListFeeds(ctx context.Context, circleID, viewerID int64, limit
 		return nil, err
 	}
 	out := make([]contract.CircleFeed, 0, len(rows))
+	authorIDs := make([]int64, 0, len(rows))
+	for _, f := range rows {
+		authorIDs = append(authorIDs, f.AuthorID)
+	}
+	authorNames := s.DisplayNames(ctx, authorIDs)
 	for _, f := range rows {
 		item := contract.CircleFeed{ID: f.ID, CircleID: f.CircleID, AuthorID: f.AuthorID, Text: f.Text,
 			ImageFileIDs: f.ImageFileIDs, IsAnnouncement: f.IsAnnouncement, CreatedAt: f.CreatedAt}
-		item.AuthorName = s.DisplayName(ctx, f.AuthorID)
+		item.AuthorName = authorNames[f.AuthorID]
 		out = append(out, item)
 	}
 	return out, nil
@@ -488,10 +530,15 @@ func (s *Service) ListApplications(ctx context.Context, circleID, ownerID int64,
 		return nil, err
 	}
 	out := make([]contract.CircleApplication, 0, len(rows))
+	applicantIDs := make([]int64, 0, len(rows))
+	for _, a := range rows {
+		applicantIDs = append(applicantIDs, a.ApplicantID)
+	}
+	applicantNames := s.DisplayNames(ctx, applicantIDs)
 	for _, a := range rows {
 		item := contract.CircleApplication{ID: a.ID, CircleID: a.CircleID, ApplicantID: a.ApplicantID,
 			Status: contractApplyStatus(a.Status), Reason: a.Reason, CreatedAt: a.CreatedAt}
-		item.Nickname = s.DisplayName(ctx, a.ApplicantID)
+		item.Nickname = applicantNames[a.ApplicantID]
 		out = append(out, item)
 	}
 	return out, nil
@@ -1070,10 +1117,15 @@ func (s *Service) ListDemands(ctx context.Context, circleID, viewerID int64, lim
 		return nil, err
 	}
 	member := s.hasCap(ctx, viewerID, "member.active")
+	authorIDs := make([]int64, 0, len(rows))
+	for _, d := range rows {
+		authorIDs = append(authorIDs, d.AuthorID)
+	}
+	authorNames := s.DisplayNames(ctx, authorIDs)
 	out := make([]contract.Demand, 0, len(rows))
 	for _, d := range rows {
 		cd := toDemand(d)
-		cd.AuthorName = s.DisplayName(ctx, d.AuthorID)
+		cd.AuthorName = authorNames[d.AuthorID]
 		if member && s.enc != nil {
 			if enc, err := s.repoDemandContact(ctx, d.ID); err == nil && len(enc) > 0 {
 				if plain, err := s.enc.Decrypt(enc); err == nil {

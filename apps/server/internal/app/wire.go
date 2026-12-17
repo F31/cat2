@@ -393,8 +393,8 @@ func Wire(ctx context.Context, cfg config.Config) (*App, error) {
 		PayEnabled: cfg.WeChatPayMchID != "" || (cfg.PayDev && !cfg.IsProduction()),
 	})
 	cubeMod := cube.New(cube.Deps{
-		Pool: pool, Bus: bus, Identity: identityMod.Facade(), Policy: policyEngine, Entities: entityReg,
-		Audit: auditRec, Encryptor: encryptor, Trade: tradeMod.Facade(), Settings: settingsReg,
+		Pool: pool, Bus: bus, Identity: identityMod.Facade(), Profile: profileMod.Facade(), Policy: policyEngine,
+		Entities: entityReg, Audit: auditRec, Encryptor: encryptor, Trade: tradeMod.Facade(), Settings: settingsReg,
 		Content: contentMod.Facade(), Msg: msgMod.Facade(),
 	})
 	// cube 注册注销守卫：仍是进行中猫立方的猫王时不允许注销（identity 不认识 cube 的表）

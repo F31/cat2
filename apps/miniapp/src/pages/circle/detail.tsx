@@ -63,22 +63,20 @@ export default function CircleDetail() {
         // 成员数据失败只影响对应区块，不能把整页打成「加载失败」
         try {
           await ensureLogin()
-          const [f, d, m, ms, me] = await Promise.all([
+          const [f, d, m, ms, me, apps] = await Promise.all([
             api.listCircleFeeds(id),
             api.listCircleDemands(id),
             api.circleMounts(id),
             api.circleMembers(id),
             api.me(),
+            c.my_role === 1 ? api.listCircleApplications(id, 1).catch(() => null) : Promise.resolve(null),
           ])
           setFeeds(f.items ?? [])
           setDemands(d.items ?? [])
           setMounts(m.items ?? [])
           setMembers(ms.items ?? [])
           setMyUserId(me.id)
-          if (c.my_role === 1) {
-            const apps = await api.listCircleApplications(id, 1)
-            setPendingCount((apps.items ?? []).length)
-          }
+          if (apps) setPendingCount((apps.items ?? []).length)
         } catch (e) {
           console.warn('[circle] 成员数据加载失败', e)
         }

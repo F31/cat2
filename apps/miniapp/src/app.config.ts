@@ -38,6 +38,11 @@ export default defineAppConfig({
     { root: 'pages/support', pages: ['index'] },
     { root: 'pages/channel', pages: ['index', 'join'] },
   ],
+  preloadRule: {
+    'pages/discover/index': { network: 'all', packages: ['pages/circle'] },
+    'pages/home-circle/index': { network: 'all', packages: ['pages/circle'] },
+    'pages/messages/index': { network: 'all', packages: ['pages/circle'] },
+  },
   window: {
     backgroundTextStyle: 'light',
     navigationBarBackgroundColor: '#F8F7F4',

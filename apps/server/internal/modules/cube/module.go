@@ -31,6 +31,7 @@ import (
 	"catcube/internal/modules/cube/internal/infra"
 	idcontract "catcube/internal/modules/identity/contract"
 	msgcontract "catcube/internal/modules/msg/contract"
+	profilecontract "catcube/internal/modules/profile/contract"
 	tradecontract "catcube/internal/modules/trade/contract"
 	"catcube/internal/shared/entityref"
 	"catcube/pkg/phone"
@@ -41,6 +42,7 @@ type Deps struct {
 	Pool      *db.Pool
 	Bus       *eventbus.Bus
 	Identity  idcontract.Facade
+	Profile   profilecontract.Facade
 	Policy    *policy.Engine
 	Entities  *entityref.Registry
 	Audit     *audit.Recorder
@@ -83,9 +85,11 @@ func (m *Module) allowHoneyLookup(uid int64) bool {
 	return true
 }
 
-func (m *Module) Name() string        { return "cube" }
-func (m *Module) Rank() module.Rank   { return module.RankR3 }
-func (m *Module) DependsOn() []string { return []string{"identity", "content", "trade", "msg"} }
+func (m *Module) Name() string      { return "cube" }
+func (m *Module) Rank() module.Rank { return module.RankR3 }
+func (m *Module) DependsOn() []string {
+	return []string{"identity", "profile", "content", "trade", "msg"}
+}
 
 // cube 错误码（contracts/errors/README.md 13 段）。
 const (
@@ -112,7 +116,7 @@ const (
 func (m *Module) Register(r *module.Registry) error {
 	m.svc = app.New(app.Options{
 		Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus,
-		Policy: m.deps.Policy, Identity: m.deps.Identity, Encryptor: m.deps.Encryptor,
+		Policy: m.deps.Policy, Identity: m.deps.Identity, Profile: m.deps.Profile, Encryptor: m.deps.Encryptor,
 		Trade: m.deps.Trade, Settings: m.deps.Settings, Content: m.deps.Content, Entities: m.deps.Entities,
 		Msg: m.deps.Msg,
 	})
@@ -429,7 +433,7 @@ func (m *Module) handleHoneyLookup(w http.ResponseWriter, req *http.Request) {
 	}
 	writeData(w, map[string]any{
 		"found": true, "user_id": strconv.FormatInt(uid, 10),
-		"nickname": b.Nickname, "realname": b.RealnameStatus == 1,
+		"nickname": m.svc.DisplayName(req.Context(), uid), "realname": b.RealnameStatus == 1,
 	})
 }
 

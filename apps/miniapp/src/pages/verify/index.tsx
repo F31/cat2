@@ -27,7 +27,7 @@ const CERT_LABELS: Record<number, string> = {
 }
 const CERT_HINT: Record<number, string> = {
   2: '上传专业资质/证书图片（≤3），并填写个人身份信息，平台审核 1-3 个工作日',
-  3: '目标组织须已入驻猫平方并通过企业/机构认证；上传任职证明（≤3），由该组织管理员审核',
+  3: '目标组织须已入驻猫平方；上传任职证明（≤3），由该组织管理员审核',
   4: '填写企业信息并上传营业执照、法人身份证（≤3），平台审核',
   5: '填写机构信息并上传证件/批文、负责人身份证明、授权书（≤3），平台审核',
   6: '主体组织固定为当前组织账号；关联组织须为入驻用户；上传关系证明（≤3），由关联组织管理员确认。有效期可留空（长期）',
@@ -70,7 +70,8 @@ const AFF_STATUS: Record<number, string> = { 0: '待核验', 1: '已核验', 2: 
 const CERT_ERR_TEXT: Record<number, string> = {
   100002: '姓名与证件号不一致，请核对后重试',
   100008: '请先完成实名认证',
-  100009: '目标组织不存在、已停用或尚未通过企业/机构认证',
+  100007: '当前组织账号没有管理员权限，无法提交组织关系认证',
+  100009: '目标组织不存在、已停用或尚未完成入驻',
   100010: '认证审核中，请勿重复提交',
   100011: '请选择目标企业/组织',
   100012: '身份证照片与填写的姓名/证件号不一致，请核对后重新提交',
@@ -81,8 +82,11 @@ function errText(e: unknown, fallback: string): string {
   const mapped = CERT_ERR_TEXT[code]
   if (mapped) return mapped
   const msg = e instanceof Error ? e.message : ''
-  // 不把 "verify: ..." 这类内部错误原文抛给用户
-  if (msg && !/^verify:/i.test(msg)) return msg
+  // 后端业务原因已带中文说明，去掉模块前缀后直接展示，避免只显示“提交失败”。
+  if (msg) {
+    const cleaned = msg.replace(/^(verify|profile|identity|circle|content|cube|trade|membership):\s*/i, '').trim()
+    if (cleaned) return cleaned
+  }
   return fallback
 }
 

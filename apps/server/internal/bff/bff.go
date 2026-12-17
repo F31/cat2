@@ -644,7 +644,8 @@ func cardOwnerID(c discoverycontract.Card) int64 {
 	return 0
 }
 
-// isCertifiableOrg 组织是否可被选为个人组织认证目标：正常状态、已入驻、已通过企业/机构认证。
+// isCertifiableOrg 组织是否可被选为个人组织认证目标：正常状态且已入驻。
+// 企业/机构认证入口已下线，目标资格与组织关系认证保持同一口径。
 func (a *Aggregator) isCertifiableOrg(ctx context.Context, orgID int64) bool {
 	if orgID == 0 || a.isDeactivated(ctx, orgID) {
 		return false
@@ -654,21 +655,13 @@ func (a *Aggregator) isCertifiableOrg(ctx context.Context, orgID int64) bool {
 			return false
 		}
 	}
-	if a.deps.Profile != nil {
-		if on, err := a.deps.Profile.IsOnboarded(ctx, orgID); err != nil || !on {
-			return false
-		}
+	if a.deps.Profile == nil {
+		return false
 	}
-	if a.deps.Verify != nil {
-		if certs, err := a.deps.Verify.CertsOf(ctx, orgID); err == nil {
-			for _, c := range certs {
-				if c.Status == 1 && (c.CertType == verifycontract.CertEnterprise || c.CertType == verifycontract.CertInstitution) {
-					return true
-				}
-			}
-		}
+	if on, err := a.deps.Profile.IsOnboarded(ctx, orgID); err != nil || !on {
+		return false
 	}
-	return false
+	return true
 }
 
 // filterCertifiableOrgs 仅保留可提交个人组织认证的组织。
