@@ -517,7 +517,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
         <View className="detail-block">
           <Text className="detail-block__title">请先完成实名认证</Text>
           <Text className="detail-block__body">
-            个人认证、个人组织认证、企业认证、机构认证均以实名认证为前提。完成实名认证后再提交对应材料。
+            各项认证均以实名认证为前提。完成实名认证后再提交对应材料。
           </Text>
           <Button className="btn-primary" onClick={() => Taro.redirectTo({ url: '/pages/verify/person' })}>
             去实名认证
@@ -532,8 +532,6 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
       identityType === 2
         ? [
             { type: 1, title: '实名认证', desc: '姓名 + 身份证号', icon: '证', path: '/pages/verify/person' },
-            { type: 4, title: '企业认证', desc: '营业执照、法定代表人身份证等；平台审核', icon: '企', path: '/pages/verify/enterprise' },
-            { type: 5, title: '机构认证', desc: '机构证件/批文、负责人身份证明等；平台审核', icon: '机', path: '/pages/verify/institution' },
             {
               type: 6, types: [6], title: '组织关系认证',
               desc: '申请认证与其它组织的关系；审核并批准加入本组织的个人申请 / 组织申请', icon: '关', path: '/pages/verify/org-relation',
@@ -549,7 +547,30 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
             },
           ]
         : []
-    const personalRowCount = identityType === 2 ? 1 : 2
+
+    const renderRow = (r: (typeof rows)[number]) => (
+      <View key={r.type} className="verify-card" onClick={() => (r.path ? openCert(r.path, r.type) : setKind(r.type))}>
+        <View className="verify-card__icon">{r.icon}</View>
+        <View className="verify-card__body">
+          <View className="verify-card__head">
+            <Text className="verify-card__title">{r.title}</Text>
+            <Text className={`verify-card__status verify-card__status--${statusOf(r.type).tone}`}>{statusOf(r.type).text}</Text>
+          </View>
+          <Text className="verify-card__desc">{r.desc}</Text>
+          {targetOrgNameOf(r.type) ? (
+            <Text className="verify-card__desc">
+              {r.type === 6 ? '关联组织' : r.type === 3 ? '所属组织' : '目标组织'}：{targetOrgNameOf(r.type)}
+            </Text>
+          ) : null}
+          {reasonOf(r.types ?? [r.type]) ? (
+            <Text className="verify-card__desc" style={{ color: '#cf1322', marginTop: 4 }}>
+              驳回原因：{reasonOf(r.types ?? [r.type])}
+            </Text>
+          ) : null}
+        </View>
+        <Text className="verify-card__arrow">›</Text>
+      </View>
+    )
 
     return (
       <View className={`verify-page ${fontClass()}`}>
@@ -590,58 +611,20 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
           </View>
 
           {rows.length > 0 ? (
-            <>
-          <Text className="verify-section">个人认证</Text>
-          {rows.slice(0, personalRowCount).map((r) => (
-            <View key={r.type} className="verify-card" onClick={() => (r.path ? openCert(r.path, r.type) : setKind(r.type))}>
-              <View className="verify-card__icon">{r.icon}</View>
-              <View className="verify-card__body">
-                <View className="verify-card__head">
-                  <Text className="verify-card__title">{r.title}</Text>
-                  <Text className={`verify-card__status verify-card__status--${statusOf(r.type).tone}`}>{statusOf(r.type).text}</Text>
-                </View>
-                <Text className="verify-card__desc">{r.desc}</Text>
-                {targetOrgNameOf(r.type) ? (
-                  <Text className="verify-card__desc">
-                    {r.type === 6 ? '关联组织' : r.type === 3 ? '所属组织' : '目标组织'}：{targetOrgNameOf(r.type)}
-                  </Text>
-                ) : null}
-                {reasonOf(r.types ?? [r.type]) ? (
-                  <Text className="verify-card__desc" style={{ color: '#cf1322', marginTop: 4 }}>
-                    驳回原因：{reasonOf(r.types ?? [r.type])}
-                  </Text>
-                ) : null}
-              </View>
-              <Text className="verify-card__arrow">›</Text>
-            </View>
-          ))}
+            identityType === 2 ? (
+              <>
+                <Text className="verify-section">组织认证</Text>
+                {rows.map(renderRow)}
+              </>
+            ) : (
+              <>
+                <Text className="verify-section">个人认证</Text>
+                {rows.slice(0, 2).map(renderRow)}
 
-          <Text className="verify-section">组织认证</Text>
-          {rows.slice(personalRowCount).map((r) => (
-            <View key={r.type} className="verify-card" onClick={() => (r.path ? openCert(r.path, r.type) : setKind(r.type))}>
-              <View className="verify-card__icon">{r.icon}</View>
-              <View className="verify-card__body">
-                <View className="verify-card__head">
-                  <Text className="verify-card__title">{r.title}</Text>
-                  <Text className={`verify-card__status verify-card__status--${statusOf(r.type).tone}`}>{statusOf(r.type).text}</Text>
-                </View>
-                <Text className="verify-card__desc">{r.desc}</Text>
-                {targetOrgNameOf(r.type) ? (
-                  <Text className="verify-card__desc">
-                    {r.type === 6 ? '关联组织' : r.type === 3 ? '所属组织' : '目标组织'}：{targetOrgNameOf(r.type)}
-                  </Text>
-                ) : null}
-                {reasonOf(r.types ?? [r.type]) ? (
-                  <Text className="verify-card__desc" style={{ color: '#cf1322', marginTop: 4 }}>
-                    驳回原因：{reasonOf(r.types ?? [r.type])}
-                  </Text>
-                ) : null}
-              </View>
-              <Text className="verify-card__arrow">›</Text>
-            </View>
-          ))}
-
-            </>
+                <Text className="verify-section">组织认证</Text>
+                {rows.slice(2).map(renderRow)}
+              </>
+            )
           ) : null}
 
           <Text className="verify-section">认证进度</Text>
@@ -710,14 +693,6 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
             </View>
             <View className="menu__row" style={{ padding: '10px 0' }} onClick={() => Taro.navigateTo({ url: '/pages/verify/person-enterprise' })}>
               <Text>个人企业身份</Text>
-              <Text className="row-tag">去认证</Text>
-            </View>
-            <View className="menu__row" style={{ padding: '10px 0' }} onClick={() => Taro.navigateTo({ url: '/pages/verify/enterprise' })}>
-              <Text>企业认证</Text>
-              <Text className="row-tag">去认证</Text>
-            </View>
-            <View className="menu__row" style={{ padding: '10px 0' }} onClick={() => Taro.navigateTo({ url: '/pages/verify/institution' })}>
-              <Text>机构认证</Text>
               <Text className="row-tag">去认证</Text>
             </View>
           </View>
