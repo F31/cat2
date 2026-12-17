@@ -737,7 +737,7 @@ func (m *Module) handleKinds(w http.ResponseWriter, req *http.Request) {
 			})
 		}
 		items = append(items, map[string]any{
-			"kind": k.Name(), "fields": fields,
+			"kind": k.Name(), "label": k.Label(), "fields": fields,
 			"card_fields": k.CardFields(), "detail_fields": k.DetailFields(), "member_fields": k.MemberFields(),
 		})
 	}

@@ -380,11 +380,17 @@ export default function ContentDetail() {
   const card = detail.card
   const content = detail.content
   const title = card?.name ?? String(content?.title ?? '未命名')
-  const typeName = card ? (card.identity_type === 2 ? '企业/机构详情' : '个人详情') : (KIND_TITLE[detail.type] ?? KIND_TITLE[`content.${detail.type}`] ?? '详情')
+  const contentSchema = content ? schemas[content.kind] : undefined
+  const typeName = card
+    ? card.identity_type === 2
+      ? '企业/机构详情'
+      : '个人详情'
+    : contentSchema?.label
+      ? `${contentSchema.label}详情`
+      : (KIND_TITLE[detail.type] ?? KIND_TITLE[`content.${detail.type}`] ?? '详情')
   const signupEnded = !!content && SIGNUP_KINDS.has(content.kind) && isPast(content.fields?.end_at)
   const isOwner = !!content && !!myUserId && detail.owner?.user_id === myUserId
   const fields = content?.fields ?? {}
-  const contentSchema = content ? schemas[content.kind] : undefined
   const fieldLabel = (key: string) =>
     contentSchema?.fields.find((f) => f.key === key)?.label || FIELD_LABELS[key] || key
   const ordered = content

@@ -10,7 +10,8 @@ import (
 
 type projectKind struct{}
 
-func (projectKind) Name() string { return "project" }
+func (projectKind) Name() string  { return "project" }
+func (projectKind) Label() string { return "项目" }
 func (projectKind) Fields() []FieldDef {
 	return []FieldDef{
 		{Key: "project_type", Label: "项目类型", Options: []string{"产业园区", "智能制造", "能源环保", "数字基建", "文旅文创", "其他"}, Type: TypeText, Required: true},
@@ -56,7 +57,8 @@ func (k projectKind) ReviewImages(cover int64, f map[string]any) []string {
 
 type productKind struct{}
 
-func (productKind) Name() string { return "product" }
+func (productKind) Name() string  { return "product" }
+func (productKind) Label() string { return "产品" }
 func (productKind) Fields() []FieldDef {
 	return []FieldDef{
 		{Key: "category", Label: "产品分类", Options: []string{"智能装备", "工业软件", "硬件终端", "耗材配件", "服务方案", "其他"}, Type: TypeText, Required: true},
@@ -102,7 +104,8 @@ func (k productKind) ReviewImages(cover int64, f map[string]any) []string {
 
 type meetingKind struct{}
 
-func (meetingKind) Name() string { return "meeting" }
+func (meetingKind) Name() string  { return "meeting" }
+func (meetingKind) Label() string { return "会议" }
 func (meetingKind) Fields() []FieldDef {
 	return []FieldDef{
 		{Key: "theme", Label: "会议主题", Type: TypeText, Required: true, MaxLen: 128},
@@ -140,7 +143,8 @@ func (k meetingKind) ReviewImages(cover int64, f map[string]any) []string {
 
 type eventKind struct{}
 
-func (eventKind) Name() string { return "event" }
+func (eventKind) Name() string  { return "event" }
+func (eventKind) Label() string { return "活动" }
 func (eventKind) Fields() []FieldDef {
 	return []FieldDef{
 		{Key: "event_type", Label: "活动类型", Options: []string{"行业峰会", "闭门对接", "展会展览", "培训沙龙", "其他"}, Type: TypeText, Required: true, MaxLen: 64},

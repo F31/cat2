@@ -854,6 +854,7 @@ export interface ContentKindField {
 
 export interface ContentKindSchema {
   kind: string
+  label?: string
   card_fields: string[]
   detail_fields: string[]
   member_fields: string[]

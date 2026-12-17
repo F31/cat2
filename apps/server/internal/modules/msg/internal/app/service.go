@@ -22,6 +22,7 @@ import (
 	"catcube/internal/modules/msg/contract"
 	"catcube/internal/modules/msg/internal/domain"
 	"catcube/internal/modules/msg/internal/infra"
+	"catcube/internal/shared/displayname"
 	"catcube/internal/shared/entityref"
 	"catcube/pkg/ids"
 )
@@ -94,12 +95,14 @@ type Service struct {
 	storage        Storage
 	memberResolver contract.SessionMemberResolver
 	identity       idcontract.Facade
+	names          *displayname.Resolver
 	retentionDays  func(ctx context.Context) int
 	settings       *settings.Registry
 }
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, policy: o.Policy,
+		resolver: o.Resolver, names: displayname.NewFromEntities(o.Resolver, o.Identity),
 		memberResolver: o.MemberResolver, storage: o.Storage, retentionDays: o.RetentionDays, settings: o.Settings,
 		identity: o.Identity}
 }
@@ -552,19 +555,9 @@ func (s *Service) peer(ctx context.Context, userID int64) *contract.Peer {
 	return p
 }
 
-// displayName 优先名片姓名，其次账号昵称，避免消息列表只显示用户 ID。
+// displayName 使用统一解析器：entityref 最新名片名优先，账号昵称兜底。
 func (s *Service) displayName(ctx context.Context, userID int64) string {
-	if s.resolver != nil {
-		if info, err := s.resolver.Resolve(ctx, entityref.Ref{Type: "user", ID: userID}); err == nil && strings.TrimSpace(info.Title) != "" {
-			return strings.TrimSpace(info.Title)
-		}
-	}
-	if s.identity != nil {
-		if b, err := s.identity.UserBrief(ctx, userID); err == nil {
-			return strings.TrimSpace(b.Nickname)
-		}
-	}
-	return ""
+	return s.names.Name(ctx, userID)
 }
 
 func (s *Service) toMessage(ctx context.Context, m infra.MessageRow) contract.Message {

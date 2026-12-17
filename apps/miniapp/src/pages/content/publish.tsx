@@ -325,7 +325,7 @@ export default function Publish() {
                 setAutoCircle(false)
               }}
             >
-              {k.label}
+              {schema[k.key]?.label || k.label}
             </Text>
           ))}
         </View>

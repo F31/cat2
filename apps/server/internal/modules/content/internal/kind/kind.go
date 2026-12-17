@@ -36,6 +36,7 @@ type FieldDef struct {
 // Kind 内容类型插件。
 type Kind interface {
 	Name() string
+	Label() string
 	Fields() []FieldDef
 	CardFields() []string
 	DetailFields() []string
