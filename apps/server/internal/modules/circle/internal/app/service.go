@@ -1053,6 +1053,7 @@ func (s *Service) PublishDemand(ctx context.Context, circleID, userID int64, in 
 		return contract.Demand{}, err
 	}
 	out := toDemand(d)
+	out.AuthorName = s.DisplayName(ctx, userID)
 	if s.hasCap(ctx, userID, "member.active") {
 		out.ContactPhone = in.ContactPhone
 	}
@@ -1072,6 +1073,7 @@ func (s *Service) ListDemands(ctx context.Context, circleID, viewerID int64, lim
 	out := make([]contract.Demand, 0, len(rows))
 	for _, d := range rows {
 		cd := toDemand(d)
+		cd.AuthorName = s.DisplayName(ctx, d.AuthorID)
 		if member && s.enc != nil {
 			if enc, err := s.repoDemandContact(ctx, d.ID); err == nil && len(enc) > 0 {
 				if plain, err := s.enc.Decrypt(enc); err == nil {

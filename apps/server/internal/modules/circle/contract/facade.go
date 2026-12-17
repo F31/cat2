@@ -130,6 +130,7 @@ type Demand struct {
 	ID            int64     `json:"id,string"`
 	CircleID      int64     `json:"circle_id,string"`
 	AuthorID      int64     `json:"author_id,string"`
+	AuthorName    string    `json:"author_name,omitempty"`
 	Title         string    `json:"title"`
 	Content       string    `json:"content"`
 	DemandType    string    `json:"demand_type,omitempty"`

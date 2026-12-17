@@ -35,7 +35,7 @@ var (
 	// ErrOnboardRequired 实名认证的前置：先完成身份核验（入驻）。
 	ErrOnboardRequired = errors.New("verify: 请先完成身份核验（入驻）后再实名认证")
 	// ErrRelationInvalid 组织关系认证入参不合法（主体组织/关联组织/关系描述/有效期）。
-	ErrRelationInvalid  = errors.New("verify: 请选择主体组织与关联组织，并填写关系名称（有效期格式为 YYYY-MM-DD）")
+	ErrRelationInvalid  = errors.New("verify: 请选择关联组织，并填写关系名称（有效期格式为 YYYY-MM-DD）")
 	ErrAffAlreadyExists = errors.New("verify: 该用户已是组织成员")
 	ErrCertPending      = errors.New("verify: 认证审核中，请勿重复提交")
 	ErrIDCardMaterials  = errors.New("verify: 请上传身份证正反面两张图片")
@@ -176,7 +176,7 @@ func (s *Service) onboarded(ctx context.Context, userID int64) bool {
 }
 
 // certifyOrgRelation 组织↔组织关系认证（理事单位/授权合作方/二级分会…）。
-// 规则：申请人必须是主体组织的管理员；主体组织与关联组织都必须是入驻用户；
+// 规则：主体组织固定为当前组织账号，不再由用户填写账号 ID；关联组织与主体组织都必须入驻；
 // 审核人 = 关联组织管理员（对方确认）；有效期可选（不填=长期）。
 func (s *Service) certifyOrgRelation(ctx context.Context, userID int64, in contract.CertifyInput, requireRealname bool) (contract.Cert, error) {
 	if !in.Agreed {
@@ -185,7 +185,8 @@ func (s *Service) certifyOrgRelation(ctx context.Context, userID int64, in contr
 	if len(in.MaterialFileIDs) == 0 || len(in.MaterialFileIDs) > s.maxMaterials() {
 		return contract.Cert{}, ErrMaterialsRequired
 	}
-	anchorID, _ := strconv.ParseInt(strings.TrimSpace(in.Extra["anchor_org_id"]), 10, 64)
+	// 主体组织就是当前组织账号，避免用户填写自己也不知道的账号 ID。
+	anchorID := userID
 	label := strings.TrimSpace(in.Extra["relation_label"])
 	validUntil := strings.TrimSpace(in.Extra["valid_until"])
 	if anchorID == 0 || in.TargetOrgID == 0 || anchorID == in.TargetOrgID || label == "" || len([]rune(label)) > 40 {
@@ -201,7 +202,7 @@ func (s *Service) certifyOrgRelation(ctx context.Context, userID int64, in contr
 			return contract.Cert{}, ErrRealnameRequired
 		}
 	}
-	// 申请人须为主体组织管理员
+	// 当前组织账号须仍是组织管理员（主体组织即本人组织）。
 	if ok, err := s.repo.ActiveOrgAdmin(ctx, anchorID, userID); err != nil || !ok {
 		return contract.Cert{}, ErrNoPermission
 	}

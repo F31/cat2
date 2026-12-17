@@ -752,6 +752,7 @@ export interface CircleDemand {
   id: string
   circle_id: string
   author_id: string
+  author_name?: string
   title: string
   content: string
   demand_type?: string

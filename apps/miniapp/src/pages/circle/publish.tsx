@@ -14,12 +14,13 @@ export default function CirclePublish() {
   const router = useRouter()
   const id = router.params.id ?? ''
   const isOwner = router.params.owner === '1'
-  const [tab, setTab] = useState<'demand' | 'feed'>('demand')
+  const startInFeed = isOwner || router.params.tab === 'feed'
+  const [tab, setTab] = useState<'demand' | 'feed'>(startInFeed ? 'feed' : 'demand')
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
   const [feedContent, setFeedContent] = useState('')
   const [scope, setScope] = useState(1)
-  const [announcement, setAnnouncement] = useState(false)
+  const [announcement, setAnnouncement] = useState(isOwner || router.params.announcement === '1')
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {

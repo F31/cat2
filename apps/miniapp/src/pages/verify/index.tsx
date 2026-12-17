@@ -30,7 +30,7 @@ const CERT_HINT: Record<number, string> = {
   3: '目标组织须已入驻猫平方并通过企业/机构认证；上传任职证明（≤3），由该组织管理员审核',
   4: '填写企业信息并上传营业执照、法人身份证（≤3），平台审核',
   5: '填写机构信息并上传证件/批文、负责人身份证明、授权书（≤3），平台审核',
-  6: '主体组织须由你管理，关联组织须为入驻用户；上传关系证明（≤3），由关联组织管理员确认。有效期可留空（长期）',
+  6: '主体组织固定为当前组织账号；关联组织须为入驻用户；上传关系证明（≤3），由关联组织管理员确认。有效期可留空（长期）',
 }
 
 // 各认证类型保留的原有字段（提交时写入 cert.extra，后台审核可见）。
@@ -57,9 +57,8 @@ const EXTRA_FIELDS: Record<number, Array<{ key: string; label: string; required?
     { key: 'legal_person', label: '负责人', required: true, placeholder: '机构负责人姓名' },
     { key: 'contact', label: '联系人', placeholder: '选填，姓名 / 电话' },
   ],
-  // 组织↔组织关系认证：主体组织（你担任管理员）+ 关联组织（审核方，从下方"目标组织"选）
+  // 组织↔组织关系认证：主体组织固定为当前组织账号 + 关联组织（审核方，从下方"目标组织"选）
   6: [
-    { key: 'anchor_org_id', label: '主体组织账号 ID', required: true, placeholder: '你担任管理员的组织账号 ID' },
     { key: 'relation_label', label: '关系名称', required: true, placeholder: '如：××协会 理事单位' },
     { key: 'valid_until', label: '有效期（选填）', placeholder: 'YYYY-MM-DD，留空为长期' },
   ],
@@ -151,6 +150,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
   const [details, setDetails] = useState<Record<string, string>>({})
   const [targetOrg, setTargetOrg] = useState('')
   const [targetOrgName, setTargetOrgName] = useState('')
+  const [myUserId, setMyUserId] = useState('')
 
   // 单位归属表单
   const [affOrg, setAffOrg] = useState('')
@@ -214,6 +214,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
         if (cardRes.identity_type === 1 || cardRes.identity_type === 2) {
           setIdentityType(cardRes.identity_type)
         }
+        setMyUserId(String(meRes.id || cardRes.user_id || ''))
         setRealnameStatus(meRes.realname_status ?? 0)
         // 姓名变更后重新认证：用名片中的新姓名预填
         if (!name.trim() && cardRes.name && cardRes.name !== '猫平方用户') {
@@ -330,8 +331,8 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
       Taro.showToast({ title: '请选择关联组织（审核方）', icon: 'none' })
       return
     }
-    if (kind === 6 && String(details.anchor_org_id ?? '').trim() === String(normalizeOrgID(targetOrg))) {
-      Taro.showToast({ title: '主体组织与关联组织不能相同', icon: 'none' })
+    if (kind === 6 && myUserId && normalizeOrgID(targetOrg) === myUserId) {
+      Taro.showToast({ title: '关联组织不能是当前组织', icon: 'none' })
       return
     }
     const missing = (EXTRA_FIELDS[kind] ?? []).find((f) => f.required && !(details[f.key] ?? '').trim())

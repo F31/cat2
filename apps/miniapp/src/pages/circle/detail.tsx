@@ -347,7 +347,7 @@ export default function CircleDetail() {
               <Button className="btn-secondary" onClick={() => Taro.navigateTo({ url: `/pages/circle/applications?id=${id}` })}>
                 入圈申请{pendingCount > 0 ? `（${pendingCount}）` : ''}
               </Button>
-              <Button className="btn-primary" onClick={() => Taro.navigateTo({ url: `/pages/circle/publish?id=${id}&owner=${isOwner ? 1 : 0}` })}>
+              <Button className="btn-primary" onClick={() => Taro.navigateTo({ url: `/pages/circle/publish?id=${id}&owner=1&tab=feed&announcement=1` })}>
                 发布公告 / 需求
               </Button>
             </View>
@@ -407,6 +407,7 @@ export default function CircleDetail() {
             {demands.map((d) => (
               <View key={d.id} className="menu__item menu__item--block">
                 <Text className="circle-demand__title">{d.title}</Text>
+                <Text className="form-field__label">发布者：{d.author_name || '圈成员'}</Text>
                 <Text className="detail-block__body circle-demand__body">{d.content}</Text>
                 <View className="menu__row-extra">
                   <Text className="row-tag">{d.transfer_ref ? '已转入猫立方' : DEMAND_STATUS[d.status] ?? d.status}</Text>
