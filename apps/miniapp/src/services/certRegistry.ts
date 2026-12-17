@@ -237,16 +237,6 @@ export function certSections(identityType: number): Array<{
   return sections
 }
 
-export const CERT_LABELS: Record<number, string> = Object.fromEntries(
-  CERT_DEFINITIONS.map((d) => [d.type, d.label]),
-)
-export const CERT_HINT: Record<number, string> = Object.fromEntries(
-  CERT_DEFINITIONS.map((d) => [d.type, d.hint]),
-)
-export const EXTRA_FIELDS: Record<number, CertFieldDef[]> = Object.fromEntries(
-  CERT_DEFINITIONS.map((d) => [d.type, d.fields]),
-)
-
 export const CERT_ERR_TEXT: Record<number, string> = {
   100002: '姓名与证件号不一致，请核对后重试',
   100007: '当前组织账号没有管理员权限，无法提交组织关系认证',
