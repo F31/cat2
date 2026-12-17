@@ -10,6 +10,7 @@ import FormField from '../../components/FormField'
 import EntityPicker from '../../components/EntityPicker'
 import Uploader from '../../components/Uploader'
 import StateView from '../../components/StateView'
+import OrgReview from './OrgReview'
 import {
   certDefinition,
   certErrorText,
@@ -18,57 +19,12 @@ import {
   certLabel,
   certSections,
 } from '../../services/certRegistry'
+import { errText, isOrgID, latestCertOf, normalizeOrgID, orgTypeLabel } from './helpers'
 
 // 猫平方认证：
 // 1) 实名认证与各认证类型的入口、字段、错误文案由 certRegistry 统一驱动；
 // 2) 认证申报按注册表渲染目标组织、动态字段和审核方；
 // 3) 组织管理员可查看并处理待审核的认证/归属。
-
-function errText(e: unknown, fallback: string): string {
-  const code = e && typeof e === 'object' && 'code' in e ? Number((e as { code: unknown }).code) : 0
-  const mapped = certErrorText(code)
-  if (mapped) return mapped
-  const msg = e instanceof Error ? e.message : ''
-  // 后端业务原因已带中文说明，去掉模块前缀后直接展示，避免只显示“提交失败”。
-  if (msg) {
-    const cleaned = msg.replace(/^(verify|profile|identity|circle|content|cube|trade|membership):\s*/i, '').trim()
-    if (cleaned) return cleaned
-  }
-  return fallback
-}
-
-function normalizeOrgID(v: string): string {
-  return v
-    .replace(/[\s\u3000]/g, '')
-    .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
-}
-
-function isOrgID(v: string): boolean {
-  return /^\d{1,19}$/.test(normalizeOrgID(v))
-}
-
-function latestCertOf(certs: Cert[], type: number): Cert | null {
-  let latest: Cert | null = null
-  for (const c of certs) {
-    if (c.cert_type !== type) continue
-    if (!latest) {
-      latest = c
-      continue
-    }
-    const ct = new Date(c.submitted_at).getTime()
-    const lt = new Date(latest.submitted_at).getTime()
-    if (ct > lt) {
-      latest = c
-      continue
-    }
-    if (ct === lt) {
-      const cl = String(c.id)
-      const ll = String(latest.id)
-      if (cl.length > ll.length || (cl.length === ll.length && cl > ll)) latest = c
-    }
-  }
-  return latest
-}
 
 export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
   const [certs, setCerts] = useState<Cert[]>([])
@@ -647,110 +603,15 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
         ) : null}
 
         {identityType === 2 ? (
-          <>
-            <View className="detail-block">
-              <Text className="detail-block__title">企业 / 机构审核</Text>
-              <Text className="detail-block__body">
-                已认证企业/机构的管理员，可在此核验归属于本组织的个人用户。
-              </Text>
-            </View>
-            <Button className="btn-secondary" loading={managedLoading} onClick={() => void loadPending()}>
-              查看待核验（{pending.length}）
-            </Button>
-            {pending.length === 0 ? (
-              <Text className="detail-block__body">暂无待核验</Text>
-            ) : (
-              pending.map((a) => (
-                <View key={`focus-v-${String(a.id)}`} className="detail-block">
-                  <Text className="detail-block__title">
-                    {a.user_name || `用户 ${a.user_id}`} → {a.org_name || `组织 ${a.org_id}`}
-                  </Text>
-                  <Text className="detail-block__body">
-                    职务：{a.role || '未填写'} · 材料 {a.proof_file_ids?.length ?? 0} 份
-                  </Text>
-                  <View className="detail-actions" style={{ marginTop: '16px' }}>
-                    <Button size="mini" className="btn-primary" onClick={() => void verifyAff(String(a.id), true)}>
-                      审核通过
-                    </Button>
-                    <Button size="mini" className="btn-secondary" onClick={() => void verifyAff(String(a.id), false)}>
-                      拒绝
-                    </Button>
-                  </View>
-                </View>
-              ))
-            )}
-
-            {/* 批准加入本组织的个人认证（cert_type=3）/ 组织关系认证（cert_type=6） */}
-            {identityType === 2 ? (
-              <>
-                <View className="detail-block">
-                  <Text className="detail-block__title">待我审核的加入申请（{pendingCerts.length}）</Text>
-                  <Text className="detail-block__body">
-                    用户申请加入本组织（个人组织认证）或认证与其它组织的关系时，由本组织管理员审核。
-                  </Text>
-                </View>
-                {pendingCerts.length === 0 ? (
-                  <Text className="detail-block__body">暂无待审核的加入申请</Text>
-                ) : (
-                  pendingCerts.map((c) => (
-                    <View key={`focus-pc-${String(c.id)}`} className="detail-block">
-                      <Text className="detail-block__title">
-                        {c.cert_type === 6
-                          ? '组织申请 · 组织关系认证'
-                          : c.cert_type === 3
-                            ? '个人申请 · 个人组织认证'
-                            : certLabel(c.cert_type)}{' '}
-                        · 认证 #{String(c.id)}
-                      </Text>
-                      <Text className="detail-block__body">
-                        {c.applicant_name || c.extra?.real_name
-                          ? `申请人：${c.applicant_name || c.extra?.real_name}　`
-                          : ''}
-                        {c.extra?.position ? `职务：${c.extra.position}` : ''}
-                      </Text>
-                      {c.cert_type === 3 && c.target_org_name ? (
-                        <Text className="detail-block__body">申请加入：{c.target_org_name}</Text>
-                      ) : null}
-                      {c.cert_type === 6 ? (
-                        <>
-                          {c.target_org_name ? (
-                            <Text className="detail-block__body">关联组织：{c.target_org_name}</Text>
-                          ) : null}
-                          {c.anchor_org_name ? (
-                            <Text className="detail-block__body">主体组织：{c.anchor_org_name}</Text>
-                          ) : null}
-                          <Text className="detail-block__body">
-                            关系：{c.extra?.relation_label || '—'}　有效期：{c.extra?.valid_until || '长期'}
-                          </Text>
-                        </>
-                      ) : null}
-                      <Text className="form-field__label">
-                        提交于 {c.submitted_at ? c.submitted_at.slice(0, 16).replace('T', ' ') : ''} · 材料{' '}
-                        {c.material_file_ids?.length ?? 0} 份
-                      </Text>
-                      {(c.material_file_ids?.length ?? 0) > 0 ? (
-                        <Text
-                          className="detail-block__body"
-                          style={{ color: '#2f54eb' }}
-                          onClick={() => void previewMaterials(c.material_file_ids ?? [])}
-                        >
-                          查看认证材料 ›
-                        </Text>
-                      ) : null}
-                      <View className="detail-actions" style={{ marginTop: '16px' }}>
-                        <Button size="mini" className="btn-primary" onClick={() => void decideOrgCert(String(c.id), true)}>
-                          批准加入
-                        </Button>
-                        <Button size="mini" className="btn-secondary" onClick={() => void decideOrgCert(String(c.id), false)}>
-                          驳回
-                        </Button>
-                      </View>
-                    </View>
-                  ))
-                )}
-              </>
-            ) : null}
-          </>
+          <OrgReview
+            pending={pending}
+            pendingCerts={pendingCerts}
+            managedLoading={managedLoading}
+            onLoadPending={() => void loadPending()}
+            onPreviewMaterials={(ids) => void previewMaterials(ids)}
+            onVerifyAff={(id, pass) => void verifyAff(id, pass)}
+            onDecideOrgCert={(id, pass) => void decideOrgCert(id, pass)}
+          />
         ) : null}
       </StateView>
     </View>
@@ -759,20 +620,3 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
 
 // 组织类型展示名：入驻填写的是自由文本（企业/商协会·校友会/高校·科研/服务机构/其他），
 // 这里归一成固定名称，用于个人中心身份展示。
-function orgTypeLabel(raw?: string): string {
-  const s = (raw || '').trim()
-  if (!s) return '组织'
-  if (s === 'company') return '企业'
-  if (s === 'association') return '商协会'
-  if (s === 'research') return '科研机构'
-  if (s === 'service_org' || s === 'gov_service') return '服务机构'
-  if (s === 'institution') return '机构'
-  if (s === 'other') return '其他'
-  if (s.includes('企业')) return '企业'
-  if (s.includes('商协会')) return '商协会'
-  if (s.includes('校友')) return '校友会'
-  if (s.includes('高校')) return '高校'
-  if (s.includes('科研')) return '科研机构'
-  if (s.includes('服务')) return '服务机构'
-  return s
-}

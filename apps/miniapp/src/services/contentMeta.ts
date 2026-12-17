@@ -1,5 +1,6 @@
-// 内容类型元数据注册表：发布表单、详情页、我的发布共用同一份字段与分区定义。
-// 后端通过 /content-kinds 提供 required 等约束；前端展示元数据集中在这里，避免多页重复。
+// 内容类型元数据兜底：发布表单、详情页、我的发布共用。
+// 后端 /content-kinds 是字段标签、选项与详情顺序的主数据源；此文件只保留
+// schema 未加载或加载失败时的降级元数据，不应再新增与后端重复的业务规则。
 
 export interface FieldDef {
   key: string
@@ -137,55 +138,3 @@ export const KIND_TITLE: Record<string, string> = Object.fromEntries(
 export const KIND_GLYPH: Record<string, string> = Object.fromEntries(
   KINDS.map((k) => [k.key, k.label.slice(0, 1)]),
 )
-
-export const KIND_SECTIONS: Record<string, Array<[string, string]>> = {
-  project: [
-    ['project_type', '项目类型'],
-    ['cooperation_mode', '合作方式'],
-    ['budget_text', '预算'],
-    ['demander', '需求方'],
-    ['undertaker', '承接方'],
-    ['target_customers', '目标客户'],
-    ['target_channels', '目标渠道'],
-    ['cooperation_demand', '合作需求'],
-    ['core_strength', '项目核心优势'],
-    ['key_points', '项目关键点'],
-    ['intro', '项目简介'],
-    ['contact_phone', '合作联系'],
-  ],
-  product: [
-    ['category', '产品分类'],
-    ['brand', '品牌'],
-    ['spec', '规格型号'],
-    ['unit_price_text', '单价'],
-    ['supply_cycle', '供货周期'],
-    ['target_customers', '目标客户'],
-    ['target_channels', '目标渠道'],
-    ['core_strength', '产品核心优势'],
-    ['key_points', '产品关键点'],
-    ['application_scenario', '应用场景'],
-    ['agency_policy', '代理政策'],
-    ['intro', '产品简介'],
-    ['contact_phone', '合作联系'],
-  ],
-  meeting: [
-    ['theme', '会议主题'],
-    ['host', '主办方'],
-    ['attendee_target', '参会对象'],
-    ['agenda', '会议议程'],
-    ['signup_required', '报名方式'],
-    ['intro', '会议简介'],
-  ],
-  event: [
-    ['event_type', '活动类型'],
-    ['host', '主办方'],
-    ['attendee_target', '参会对象'],
-    ['agenda', '活动议程'],
-    ['ticketing_plan', '票务方案'],
-    ['signup_required', '报名方式'],
-    ['intro', '活动简介'],
-  ],
-}
-
-// 六类详情页共用壳（详细设计 5.6）：基本信息/认证标识/标签/需求供给/核心优势/简介；
-// 底部「关注Ta / 联系Ta（会员）」；游客可看，联系方式仅会员可见。

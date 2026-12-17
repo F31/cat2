@@ -106,23 +106,6 @@ func TestLockedChange(t *testing.T) {
 	}
 }
 
-func TestPublicFilter(t *testing.T) {
-	c := Card{Name: "张三", Intro: "简介", CoreStrength: "优势", NeedCodes: []string{"N1"}}
-	// 缺省可见；联系方式永不下发
-	pub := Public(c, nil)
-	if pub.CoreStrength != "优势" || pub.Intro != "简介" || pub.HasContact {
-		t.Fatalf("缺省应可见且联系方式不输出: %+v", pub)
-	}
-	// 关闭 intro 与 need
-	pub = Public(c, Visibility{"intro": false, "need": false})
-	if pub.Intro != "" || pub.NeedCodes != nil {
-		t.Fatalf("关闭字段应被过滤: %+v", pub)
-	}
-	if pub.CoreStrength != "优势" {
-		t.Fatalf("未关闭字段应保留: %+v", pub)
-	}
-}
-
 func TestSplitJoinCodes(t *testing.T) {
 	got := SplitCodes("A01, A02 ,,A03")
 	if !reflect.DeepEqual(got, []string{"A01", "A02", "A03"}) {

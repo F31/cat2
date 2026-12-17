@@ -145,47 +145,6 @@ func LockedChange(old, new Card, locked []string) string {
 // Visibility 字段级对外展示开关：键缺失或 true 表示展示，显式 false 才隐藏。
 type Visibility map[string]bool
 
-// Public 生成对外只读视图：显式关闭展示的字段不下发；联系方式明文永不下发。
-func Public(c Card, v Visibility) Card {
-	show := func(key string) bool {
-		val, ok := v[key]
-		if !ok {
-			return true // 缺省可见
-		}
-		return val
-	}
-	out := c
-	out.HasContact = false
-	if !show("industry") {
-		out.IndustryCodes = nil
-	}
-	if !show("need") {
-		out.NeedCodes = nil
-	}
-	if !show("offer") {
-		out.OfferCodes = nil
-	}
-	if !show("advantage_field") {
-		out.AdvantageField = ""
-	}
-	if !show("background") {
-		out.Background = ""
-	}
-	if !show("target_customers") {
-		out.TargetCustomers = ""
-	}
-	if !show("target_channels") {
-		out.TargetChannels = ""
-	}
-	if !show("core_strength") {
-		out.CoreStrength = ""
-	}
-	if !show("intro") {
-		out.Intro = ""
-	}
-	return out
-}
-
 // SplitCodes 逗号分隔 code → 去空切片。
 func SplitCodes(s string) []string { return nonEmpty(strings.Split(s, ",")) }
 

@@ -1,6 +1,6 @@
 import { fontClass } from '../../services/font'
-import { FIELD_LABELS, KIND_GLYPH, KIND_SECTIONS, KIND_TITLE } from '../../services/contentMeta'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { FIELDS, FIELD_LABELS, KIND_GLYPH, KIND_TITLE } from '../../services/contentMeta'
+import { useEffect, useRef, useState } from 'react'
 import Taro, { useRouter, useShareAppMessage } from '@tarojs/taro'
 import { requireOnboarded, isOnboardRequiredError, promptOnboardRequired } from '../../services/onboardGate'
 import { View, Text, Button } from '@tarojs/components'
@@ -17,13 +17,10 @@ import PolicyGate from '../../components/PolicyGate'
 import ContentMedia from '../../components/ContentMedia'
 import ContentOwner from '../../components/ContentOwner'
 import { formatField } from '../../utils/contentFormat'
-import { isPast, timedInfo } from '../../utils/contentTime'
-
-const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员', 3: 'SVIP 会员' }
-const SIGNUP_KINDS = new Set(['event', 'meeting'])
-const TIMED_KEYS = new Set(['start_at', 'end_at', 'location', 'venue_point', 'participant_limit', 'participant_count', 'signup_method', 'poster_file_id', 'intro'])
-const HIDDEN_FIELDS = new Set(['warehouse_status'])
-const MEDIA_KEYS = new Set(['image_file_ids', 'carousel_file_ids', 'poster_file_id', 'cover_file_id'])
+import { isPast } from '../../utils/contentTime'
+import ContactModal from './ContactModal'
+import SignupPanel from './SignupPanel'
+import { Block, HIDDEN_FIELDS, LEVEL_LABEL, MEDIA_KEYS, SIGNUP_KINDS, TIMED_KEYS } from './detailShared'
 
 export default function ContentDetail() {
   const router = useRouter()
@@ -393,7 +390,7 @@ export default function ContentDetail() {
   const ordered = content
     ? contentSchema?.detail_fields?.length
       ? contentSchema.detail_fields
-      : (KIND_SECTIONS[content.kind] ?? []).map(([k]) => k)
+      : (FIELDS[content.kind] ?? []).map((f) => f.key)
     : []
   const orderedKeys = new Set(ordered)
 
@@ -514,43 +511,17 @@ export default function ContentDetail() {
             <Block title="区域">{contentRegionName || content.region_code}</Block>
           ) : null}
           {content.reject_reason ? <Block title="审核备注">{content.reject_reason}</Block> : null}
-          {loggedIn && SIGNUP_KINDS.has(content.kind) ? (
-            <View className="detail-block">
-              <Text className="detail-block__title">活动信息</Text>
-              <Text className="detail-block__body">{timedInfo(content.fields ?? {})}</Text>
-              <Text className="detail-block__body" style={{ marginTop: '12px' }}>
-                已报名 {signup?.count ?? Number(content.fields?.participant_count ?? 0)} 人
-                {(signup?.limit ?? Number(content.fields?.participant_limit ?? 0)) > 0
-                  ? ` / 上限 ${signup?.limit ?? Number(content.fields?.participant_limit ?? 0)} 人`
-                  : ''}
-              </Text>
-              {!detail.preview_only ? (
-                <Button
-                  className="btn-primary"
-                  style={{ marginTop: '20px' }}
-                  disabled={!signup?.signed_up && (signupEnded || ((signup?.limit ?? 0) > 0 && (signup?.count ?? 0) >= (signup?.limit ?? 0)))}
-                  onClick={() => void toggleSignup()}
-                >
-                  {signup?.signed_up
-                    ? '已报名，取消报名'
-                    : signupEnded
-                      ? '报名已截止'
-                      : (signup?.limit ?? 0) > 0 && (signup?.count ?? 0) >= (signup?.limit ?? 0)
-                        ? '名额已满'
-                        : '报名参加'}
-                </Button>
-              ) : null}
-              {isOwner ? (
-                <Button
-                  className="btn-secondary"
-                  style={{ marginTop: '16px' }}
-                  onClick={() => Taro.navigateTo({ url: `/pages/content/signups?id=${content.id}` })}
-                >
-                  查看报名名单
-                </Button>
-              ) : null}
-            </View>
-          ) : null}
+          <SignupPanel
+            loggedIn={loggedIn}
+            kind={content.kind}
+            fields={content.fields ?? {}}
+            contentId={String(content.id)}
+            previewOnly={!!detail.preview_only}
+            signup={signup}
+            signupEnded={signupEnded}
+            isOwner={isOwner}
+            onToggleSignup={() => void toggleSignup()}
+          />
 
           {ordered.map((k) =>
             fields[k] !== undefined && fields[k] !== '' && !MEDIA_KEYS.has(k) ? (
@@ -653,34 +624,13 @@ export default function ContentDetail() {
         ) : null}
       </View>
 
-      {contactOpen ? (
-        <View className="auth-mask">
-          <View className="auth-modal">
-            <Text className="auth-modal__title">联系方式</Text>
-            <Text className="auth-modal__row auth-modal__phone" onClick={() => void callPhone()}>
-              {phone ? phone : '对方暂未配置联系方式'}
-            </Text>
-            {phone ? <Text className="form-field__label">点击号码可直接拨打</Text> : null}
-            <View className="auth-modal__actions">
-              <Button className="btn-secondary auth-modal__btn" onClick={() => setContactOpen(false)}>
-                关闭
-              </Button>
-              <Button className="btn-primary auth-modal__btn" onClick={() => void openSession()}>
-                发消息
-              </Button>
-            </View>
-          </View>
-        </View>
-      ) : null}
-    </View>
-  )
-}
-
-function Block({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <View className="detail-block">
-      <Text className="detail-block__title">{title}</Text>
-      <Text className="detail-block__body">{children}</Text>
+      <ContactModal
+        open={contactOpen}
+        phone={phone}
+        onClose={() => setContactOpen(false)}
+        onCall={() => void callPhone()}
+        onOpenSession={() => void openSession()}
+      />
     </View>
   )
 }
