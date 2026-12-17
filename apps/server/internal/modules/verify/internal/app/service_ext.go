@@ -272,35 +272,31 @@ func (s *Service) RevokeCert(ctx context.Context, certID, reviewerID int64, reas
 		if _, err := s.repo.RevokeCert(ctx, tx, certID, reviewerID, reason); err != nil {
 			return err
 		}
-		// 标识：实名 → realname；2~5 → verified（仅当该用户没有其它已通过认证时撤下）
-		if c.CertType == contract.CertRealname {
+		policy := policyFor(c.CertType)
+		// 标识：实名 → realname；其余 → verified（仅当该用户没有其它已通过认证时撤下）
+		if policy.badgeCode == contract.BadgeRealname {
 			others, err := s.repo.HasOtherApprovedCert(ctx, c.UserID, certID, []int16{contract.CertRealname})
 			if err != nil {
 				return err
 			}
 			if !others {
-				if err := s.repo.SetBadgeGrant(ctx, tx, "user", c.UserID, contract.BadgeRealname, false); err != nil {
+				if err := s.repo.SetBadgeGrant(ctx, tx, policy.badgeSubject, c.UserID, policy.badgeCode, false); err != nil {
 					return err
 				}
 			}
 		} else {
-			subject := "user"
-			if c.CertType == contract.CertEnterprise || c.CertType == contract.CertInstitution {
-				subject = "org"
-			}
-			others, err := s.repo.HasOtherApprovedCert(ctx, c.UserID, certID,
-				[]int16{2, 3, 4, 5})
+			others, err := s.repo.HasOtherApprovedCert(ctx, c.UserID, certID, []int16{2, 3, 4, 5})
 			if err != nil {
 				return err
 			}
 			if !others {
-				if err := s.repo.SetBadgeGrant(ctx, tx, subject, c.UserID, contract.BadgeVerified, false); err != nil {
+				if err := s.repo.SetBadgeGrant(ctx, tx, policy.badgeSubject, c.UserID, policy.badgeCode, false); err != nil {
 					return err
 				}
 			}
 		}
-		// 企业/机构认证撤销：解除该账号的组织管理员在任状态（realname.org 随之为 false）
-		if c.CertType == contract.CertEnterprise || c.CertType == contract.CertInstitution {
+		// 需要组织管理员身份的认证撤销：解除该账号的组织管理员在任状态。
+		if policy.orgAdminOnRevoke {
 			if err := s.repo.DeactivateOrgAdmin(ctx, tx, c.UserID, c.UserID); err != nil {
 				return err
 			}
@@ -325,8 +321,9 @@ func (s *Service) ReviewCert(ctx context.Context, certID, reviewerID int64, revi
 	if c.Status != contract.CertPending {
 		return ErrCertNotPending
 	}
+	policy := policyFor(c.CertType)
 	if reviewerType == contract.ReviewerOrg {
-		if c.ReviewerType != contract.ReviewerOrg && c.CertType != contract.CertPersonEnterprise {
+		if c.ReviewerType != contract.ReviewerOrg && !policy.allowOrgReviewer {
 			return ErrNoPermission
 		}
 		ok, err := s.repo.ActiveOrgAdmin(ctx, c.TargetOrgID, reviewerID)
@@ -356,29 +353,16 @@ func (s *Service) ReviewCert(ctx context.Context, certID, reviewerID int64, revi
 			payload := contract.CertificationPayload{UserID: c.UserID, CertType: c.CertType, Reason: reason}
 			return s.bus.Publish(ctx, tx, contract.NewCertificationRejected(ids.New().String(), payload))
 		}
-		// 通过：授 Badge（实名→realname；2~5→verified）
-		badge := contract.BadgeVerified
-		if c.CertType == contract.CertRealname {
-			badge = contract.BadgeRealname
-		}
-		subject := "user"
-		subjectID := c.UserID
-		if c.CertType == contract.CertEnterprise || c.CertType == contract.CertInstitution {
-			// 企业/机构认证：标识打在组织实体上（以申请人账号为组织主体存储，一期一致）
-			subject = "org"
-			subjectID = c.UserID
-		}
-		if err := s.repo.GrantBadge(ctx, tx, subject, subjectID, badge); err != nil {
+		// 通过：标识和后续动作由认证类型策略决定。
+		if err := s.repo.GrantBadge(ctx, tx, policy.badgeSubject, c.UserID, policy.badgeCode); err != nil {
 			return err
 		}
-		// 企业/机构认证通过：申请人成为组织管理员（首任）
-		if c.CertType == contract.CertEnterprise || c.CertType == contract.CertInstitution {
+		if policy.orgAdminOnApprove {
 			if err := s.repo.UpsertActiveOrgAdmin(ctx, tx, int64(ids.New()), c.UserID, c.UserID); err != nil {
 				return err
 			}
 		}
-		// 个人组织认证通过：归属直接落"已核验"，名片单位与认证结果保持一致
-		if c.CertType == contract.CertPersonEnterprise && c.TargetOrgID > 0 {
+		if policy.upsertAffiliation && c.TargetOrgID > 0 {
 			role := ""
 			if c.Extra != nil {
 				if v, ok := c.Extra["role"]; ok && v != "" {
@@ -391,9 +375,7 @@ func (s *Service) ReviewCert(ctx context.Context, certID, reviewerID int64, revi
 				return err
 			}
 		}
-		// 企业/机构认证通过：把当时的企业名称快照进 extra.org_name，
-		// 以后改名即可与快照比对，发现"认证主体与显示名称不一致"。
-		if c.CertType == contract.CertEnterprise || c.CertType == contract.CertInstitution {
+		if policy.snapshotOrgName {
 			if name := s.displayName(ctx, c.UserID); name != "" {
 				if err := s.repo.SetCertExtraKey(ctx, tx, certID, "org_name", name); err != nil {
 					return err
@@ -403,19 +385,16 @@ func (s *Service) ReviewCert(ctx context.Context, certID, reviewerID int64, revi
 		if s.bus == nil {
 			return nil
 		}
-		payload := contract.CertificationPayload{UserID: c.UserID, CertType: c.CertType, BadgeCode: badge}
-		if c.CertType == contract.CertEnterprise || c.CertType == contract.CertInstitution {
+		payload := contract.CertificationPayload{UserID: c.UserID, CertType: c.CertType, BadgeCode: policy.badgeCode}
+		if policy.payloadOrgType != "" {
 			payload.OrgName = s.displayName(ctx, c.UserID)
-			payload.OrgType = "企业"
-			if c.CertType == contract.CertInstitution {
-				payload.OrgType = "机构"
-			}
+			payload.OrgType = policy.payloadOrgType
 		}
 		return s.bus.Publish(ctx, tx, contract.NewCertificationApproved(ids.New().String(), payload))
 	}); err != nil {
 		return err
 	}
-	if c.CertType == contract.CertRealname {
+	if policy.badgeCode == contract.BadgeRealname {
 		rs := int16(2)
 		if pass {
 			rs = 1

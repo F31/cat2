@@ -23,6 +23,7 @@ import (
 	contentcontract "catcube/internal/modules/content/contract"
 	idcontract "catcube/internal/modules/identity/contract"
 	profilecontract "catcube/internal/modules/profile/contract"
+	"catcube/internal/shared/displayname"
 	"catcube/pkg/ids"
 )
 
@@ -107,7 +108,7 @@ type Service struct {
 	bus      *eventbus.Bus
 	policy   *policy.Engine
 	identity idcontract.Facade
-	profile  profilecontract.Facade
+	names    *displayname.Resolver
 	enc      *sensitive.Encryptor
 	content  contentcontract.Facade
 	cube     CubeFacade
@@ -115,50 +116,18 @@ type Service struct {
 }
 
 func New(o Options) *Service {
-	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, policy: o.Policy, identity: o.Identity, profile: o.Profile,
-		enc: o.Encryptor, content: o.Content, cube: o.Cube, settings: o.Settings}
+	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, policy: o.Policy, identity: o.Identity,
+		names: displayname.New(o.Profile, o.Identity),
+		enc:   o.Encryptor, content: o.Content, cube: o.Cube, settings: o.Settings}
 }
 
-// DisplayName 优先取最新名片展示名（组织账号为组织名），再无昵称时回退身份昵称。
-// 组织账号的 idn_user.nickname 可能为空，圈子成员/动态不能因此显示用户 ID。
+// DisplayName / DisplayNames 统一走名片名称解析，保证圈子展示名规则一致。
 func (s *Service) DisplayName(ctx context.Context, uid int64) string {
-	return s.DisplayNames(ctx, []int64{uid})[uid]
+	return s.names.Name(ctx, uid)
 }
 
-// DisplayNames 批量解析最新名片名称，避免成员/动态列表逐条查询。
 func (s *Service) DisplayNames(ctx context.Context, ids []int64) map[int64]string {
-	out := make(map[int64]string, len(ids))
-	if len(ids) == 0 {
-		return out
-	}
-	unique := make([]int64, 0, len(ids))
-	seen := make(map[int64]bool, len(ids))
-	for _, id := range ids {
-		if id != 0 && !seen[id] {
-			seen[id] = true
-			unique = append(unique, id)
-		}
-	}
-	if s.profile != nil {
-		if cards, err := s.profile.CardsOfMany(ctx, unique); err == nil {
-			for id, c := range cards {
-				if name := strings.TrimSpace(c.Name); name != "" {
-					out[id] = name
-				}
-			}
-		}
-	}
-	if s.identity != nil {
-		for _, id := range unique {
-			if out[id] != "" {
-				continue
-			}
-			if b, err := s.identity.UserBrief(ctx, id); err == nil {
-				out[id] = strings.TrimSpace(b.Nickname)
-			}
-		}
-	}
-	return out
+	return s.names.Names(ctx, ids)
 }
 
 // settingInt 读运营参数（后台可改）；未配置/读取失败时回落默认值，保证不影响主流程。

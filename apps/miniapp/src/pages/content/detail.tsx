@@ -1,4 +1,5 @@
 import { fontClass } from '../../services/font'
+import { FIELD_LABELS, KIND_GLYPH, KIND_SECTIONS, KIND_TITLE } from '../../services/contentMeta'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Taro, { useRouter, useShareAppMessage } from '@tarojs/taro'
 import { requireOnboarded, isOnboardRequiredError, promptOnboardRequired } from '../../services/onboardGate'
@@ -21,112 +22,9 @@ import { isPast, timedInfo } from '../../utils/contentTime'
 const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员', 3: 'SVIP 会员' }
 const SIGNUP_KINDS = new Set(['event', 'meeting'])
 const TIMED_KEYS = new Set(['start_at', 'end_at', 'location', 'venue_point', 'participant_limit', 'participant_count', 'signup_method', 'poster_file_id', 'intro'])
-const FIELD_LABELS: Record<string, string> = {
-  amount_wan: '金额（万元）',
-  stage: '阶段',
-  core_strength: '核心优势',
-  key_points: '关键点',
-  intro: '简介',
-  target_customers: '目标客户',
-  target_channels: '目标渠道',
-  carousel_file_ids: '产品图片',
-  image_file_ids: '项目图片',
-  venue_point: '场馆点位',
-  participant_limit: '人数上限',
-  participant_count: '已报名人数',
-  signup_method: '报名方式',
-  signup_required: '报名方式',
-  start_at: '开始时间',
-  end_at: '结束时间',
-  location: '地点',
-  project_type: '项目类型',
-  cooperation_mode: '合作方式',
-  budget_text: '预算',
-  demander: '需求方',
-  undertaker: '承接方',
-  cooperation_demand: '合作需求',
-  category: '产品分类',
-  brand: '品牌',
-  spec: '规格型号',
-  unit_price_text: '单价',
-  supply_cycle: '供货周期',
-  application_scenario: '应用场景',
-  agency_policy: '代理政策',
-  theme: '会议主题',
-  host: '主办方',
-  attendee_target: '参会对象',
-  agenda: '议程',
-  event_type: '活动类型',
-  ticketing_plan: '票务方案',
-  contact_phone: '合作联系',
-  cover_file_id: '封面',
-  poster_file_id: '海报',
-}
 const HIDDEN_FIELDS = new Set(['warehouse_status'])
-const KIND_TITLE: Record<string, string> = {  'content.project': '项目详情',
-  'content.product': '产品详情',
-  'content.meeting': '会议详情',
-  'content.event': '活动详情',
-  project: '项目详情',
-  product: '产品详情',
-  meeting: '会议详情',
-  event: '活动详情',
-}
-const KIND_GLYPH: Record<string, string> = { project: '项', product: '品', meeting: '会', event: '活' }
 const MEDIA_KEYS = new Set(['image_file_ids', 'carousel_file_ids', 'poster_file_id', 'cover_file_id'])
 
-// 六类详情页的字段顺序（PRD 5.4）：项目/产品偏商业信息，会议/活动偏时间地点报名。
-const KIND_SECTIONS: Record<string, Array<[string, string]>> = {
-  project: [
-    ['project_type', '项目类型'],
-    ['cooperation_mode', '合作方式'],
-    ['budget_text', '预算'],
-    ['demander', '需求方'],
-    ['undertaker', '承接方'],
-    ['target_customers', '目标客户'],
-    ['target_channels', '目标渠道'],
-    ['cooperation_demand', '合作需求'],
-    ['core_strength', '项目核心优势'],
-    ['key_points', '项目关键点'],
-    ['intro', '项目简介'],
-    ['contact_phone', '合作联系'],
-  ],
-  product: [
-    ['category', '产品分类'],
-    ['brand', '品牌'],
-    ['spec', '规格型号'],
-    ['unit_price_text', '单价'],
-    ['supply_cycle', '供货周期'],
-    ['target_customers', '目标客户'],
-    ['target_channels', '目标渠道'],
-    ['core_strength', '产品核心优势'],
-    ['key_points', '产品关键点'],
-    ['application_scenario', '应用场景'],
-    ['agency_policy', '代理政策'],
-    ['intro', '产品简介'],
-    ['contact_phone', '合作联系'],
-  ],
-  meeting: [
-    ['theme', '会议主题'],
-    ['host', '主办方'],
-    ['attendee_target', '参会对象'],
-    ['agenda', '会议议程'],
-    ['signup_required', '报名方式'],
-    ['intro', '会议简介'],
-  ],
-  event: [
-    ['event_type', '活动类型'],
-    ['host', '主办方'],
-    ['attendee_target', '参会对象'],
-    ['agenda', '活动议程'],
-    ['ticketing_plan', '票务方案'],
-    ['signup_required', '报名方式'],
-    ['intro', '活动简介'],
-  ],
-}
-
-// 六类详情页共用壳（详细设计 5.6）：基本信息/认证标识/标签/需求供给/核心优势/简介；
-// 底部「关注Ta / 联系Ta（会员）」；游客可看，联系方式仅会员可见。
 export default function ContentDetail() {
   const router = useRouter()
   const ref = decodeURIComponent(router.params.ref ?? '')

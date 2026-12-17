@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -362,49 +363,43 @@ func publicPersonalOrgs(entries []verifycontract.PersonalOrgEntry) []verifycontr
 
 // cardPreview 无分享令牌的游客只能看到"姓名 + 简介"（预览级）。
 // 完整公开资料需要分享链接里的令牌（见 guestCard）。
+// cardProjection defines the card fields exposed in each access scope.
+// All card views share one field registry; add new fields to the relevant scope.
+var cardProjection = map[string][]string{
+	"preview": {"UserID", "IdentityType", "Name", "AvatarFileID", "Intro"},
+	"guest": {
+		"UserID", "SubjectTypeCode", "OrgTypeCode", "IdentityType", "Name", "AvatarFileID",
+		"RegionCode", "IndustryCodes", "NeedCodes", "OfferCodes", "AdvantageField", "Background",
+		"TargetCustomers", "TargetChannels", "CoreStrength", "OrgHonor", "OrgDelivery",
+		"Company", "JobTitle", "Association", "IdentityTag", "Intro", "ProfileTier", "HasContact",
+		"VisibilitySettings",
+	},
+}
+
+func projectCard(card profilecontract.Card, scope string) profilecontract.Card {
+	out := profilecontract.Card{}
+	src := reflect.ValueOf(card)
+	dst := reflect.ValueOf(&out).Elem()
+	for _, fieldName := range cardProjection[scope] {
+		field := src.FieldByName(fieldName)
+		if !field.IsValid() {
+			panic("bff: invalid card projection field " + fieldName)
+		}
+		dst.FieldByName(fieldName).Set(field)
+	}
+	return out
+}
+
+// cardPreview shows only name and intro to guests without a share token.
 func cardPreview(card profilecontract.Card) profilecontract.Card {
-	return profilecontract.Card{
-		UserID:       card.UserID,
-		IdentityType: card.IdentityType,
-		Name:         card.Name,
-		AvatarFileID: card.AvatarFileID,
-		Intro:        card.Intro,
-	}
+	return projectCard(card, "preview")
 }
 
-// guestCard 游客可见的名片字段：公开资料全给（头像/地区/行业/需求/供给/优势/单位/职务…），
-// 只剔除联系方式与仅本人可见的状态字段。游客点开分享名片即可看完整资料，无需登录。
+// guestCard exposes public card fields to guests; contact and private status stay hidden.
 func guestCard(card profilecontract.Card) profilecontract.Card {
-	return profilecontract.Card{
-		UserID:             card.UserID,
-		SubjectTypeCode:    card.SubjectTypeCode,
-		OrgTypeCode:        card.OrgTypeCode,
-		IdentityType:       card.IdentityType,
-		Name:               card.Name,
-		AvatarFileID:       card.AvatarFileID,
-		RegionCode:         card.RegionCode,
-		IndustryCodes:      card.IndustryCodes,
-		NeedCodes:          card.NeedCodes,
-		OfferCodes:         card.OfferCodes,
-		AdvantageField:     card.AdvantageField,
-		Background:         card.Background,
-		TargetCustomers:    card.TargetCustomers,
-		TargetChannels:     card.TargetChannels,
-		CoreStrength:       card.CoreStrength,
-		OrgHonor:           card.OrgHonor,
-		OrgDelivery:        card.OrgDelivery,
-		Company:            card.Company,
-		JobTitle:           card.JobTitle,
-		Association:        card.Association,
-		IdentityTag:        card.IdentityTag,
-		Intro:              card.Intro,
-		ProfileTier:        card.ProfileTier,
-		HasContact:         card.HasContact,
-		VisibilitySettings: card.VisibilitySettings,
-	}
+	return projectCard(card, "guest")
 }
 
-// withoutSelf 排除自己。
 func withoutSelf(cards []discoverycontract.Card, uid int64) []discoverycontract.Card {
 	if uid == 0 {
 		return cards

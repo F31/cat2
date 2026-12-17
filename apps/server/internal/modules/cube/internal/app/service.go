@@ -23,6 +23,7 @@ import (
 	msgcontract "catcube/internal/modules/msg/contract"
 	profilecontract "catcube/internal/modules/profile/contract"
 	tradecontract "catcube/internal/modules/trade/contract"
+	"catcube/internal/shared/displayname"
 	"catcube/internal/shared/entityref"
 	"catcube/pkg/ids"
 )
@@ -130,7 +131,7 @@ type Service struct {
 	bus      *eventbus.Bus
 	policy   *policy.Engine
 	identity idcontract.Facade
-	profile  profilecontract.Facade
+	names    *displayname.Resolver
 	enc      *sensitive.Encryptor
 	trade    tradecontract.Facade
 	settings *settings.Registry
@@ -141,49 +142,17 @@ type Service struct {
 
 func New(o Options) *Service {
 	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, policy: o.Policy,
-		identity: o.Identity, profile: o.Profile, enc: o.Encryptor, trade: o.Trade, settings: o.Settings,
+		identity: o.Identity, names: displayname.New(o.Profile, o.Identity), enc: o.Encryptor, trade: o.Trade, settings: o.Settings,
 		content: o.Content, entities: o.Entities, msg: o.Msg}
 }
 
-// DisplayName 优先取最新名片展示名，再回退账号昵称，保证改名后同步。
+// DisplayName / DisplayNames 统一走名片名称解析，保证猫立方展示名规则一致。
 func (s *Service) DisplayName(ctx context.Context, userID int64) string {
-	return s.DisplayNames(ctx, []int64{userID})[userID]
+	return s.names.Name(ctx, userID)
 }
 
-// DisplayNames 批量解析最新名片名称，避免成员列表逐条查询。
 func (s *Service) DisplayNames(ctx context.Context, ids []int64) map[int64]string {
-	out := make(map[int64]string, len(ids))
-	if len(ids) == 0 {
-		return out
-	}
-	unique := make([]int64, 0, len(ids))
-	seen := make(map[int64]bool, len(ids))
-	for _, id := range ids {
-		if id != 0 && !seen[id] {
-			seen[id] = true
-			unique = append(unique, id)
-		}
-	}
-	if s.profile != nil {
-		if cards, err := s.profile.CardsOfMany(ctx, unique); err == nil {
-			for id, c := range cards {
-				if name := strings.TrimSpace(c.Name); name != "" {
-					out[id] = name
-				}
-			}
-		}
-	}
-	if s.identity != nil {
-		for _, id := range unique {
-			if out[id] != "" {
-				continue
-			}
-			if b, err := s.identity.UserBrief(ctx, id); err == nil {
-				out[id] = strings.TrimSpace(b.Nickname)
-			}
-		}
-	}
-	return out
+	return s.names.Names(ctx, ids)
 }
 
 const inviteTTL = 7 * 24 * time.Hour

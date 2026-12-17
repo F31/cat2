@@ -1,4 +1,5 @@
 import { fontClass } from '../../services/font'
+import { KINDS } from '../../services/contentMeta'
 import { useState } from 'react'
 import Taro, { useDidShow } from '@tarojs/taro'
 import { View, Text, Button } from '@tarojs/components'
@@ -42,13 +43,7 @@ export default function MyContents() {
     void load(kind)
   })
 
-  const kinds = [
-    { key: '', label: '全部' },
-    { key: 'project', label: '项目' },
-    { key: 'product', label: '产品' },
-    { key: 'meeting', label: '会议' },
-    { key: 'event', label: '活动' },
-  ]
+  const kinds = [{ key: '', label: '全部' }, ...KINDS]
   const kindLabel = (k: string) => kinds.find((x) => x.key === k)?.label ?? '内容'
 
   const remove = async (it: MineItem) => {
