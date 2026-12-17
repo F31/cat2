@@ -93,13 +93,13 @@ export default function CardShow() {
         .filter((m) => m.startsWith('组织关系认证'))
         .map((m) => simplifyOrgRelationMark(m, card.name))
         .join(' ｜ ')
-      return relations ? `组织关系：${relations}` : ''
+      return relations
     }
     const personal = certMarks
       .filter((m) => m.startsWith('个人认证'))
       .map(simplifyPersonalCertMark)
       .join(' ｜ ')
-    return personal ? `个人认证：${personal}` : ''
+    return personal
   }, [card, certMarks])
   const shareCover = useShareCover('cardShowShareCover', {
     avatarURL,
@@ -341,7 +341,6 @@ export default function CardShow() {
 
             {isOrg && certMarks.some((m) => m.startsWith('组织关系认证')) ? (
               <View className="detail-block">
-                <Text className="detail-block__title">组织关系</Text>
                 {certMarks
                   .filter((m) => m.startsWith('组织关系认证'))
                   .map((m) => (
@@ -366,7 +365,6 @@ export default function CardShow() {
 
             {!isOrg && certMarks.some((m) => m.startsWith('个人认证')) ? (
               <View className="detail-block">
-                <Text className="detail-block__title">个人认证</Text>
                 {certMarks
                   .filter((m) => m.startsWith('个人认证'))
                   .map((m) => (

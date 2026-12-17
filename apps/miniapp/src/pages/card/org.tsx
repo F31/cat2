@@ -91,7 +91,7 @@ export default function MyOrgCard() {
         const relations = (selfDetail.cert_marks ?? [])
           .filter((m) => m.startsWith('组织关系认证'))
           .map((m) => simplifyOrgRelationMark(m, c.name))
-        setShareCertLine(relations.length > 0 ? `组织关系：${relations.join(' ｜ ')}` : '')
+        setShareCertLine(relations.join(' ｜ '))
       } catch {
         setShareCertLine('')
       }
@@ -205,8 +205,7 @@ export default function MyOrgCard() {
       <StateView loading={loading} error={error} onRetry={() => void load()}>
         {visibility.realname && shareCertLine ? (
           <View className="detail-block">
-            <Text className="detail-block__title">组织关系</Text>
-            <Text className="detail-block__body" style={{ color: '#1D4ED8' }}>{shareCertLine.replace(/^组织关系：/, '')}</Text>
+            <Text className="detail-block__body" style={{ color: '#1D4ED8' }}>{shareCertLine}</Text>
           </View>
         ) : null}
         <Uploader label="组织 Logo（上传后展示在广场卡片与名片详情）" square max={1} value={avatar ? [avatar] : []} onChange={(v) => setAvatar(v[0] ?? '')} />

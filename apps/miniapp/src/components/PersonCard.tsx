@@ -84,7 +84,7 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
           ) : null}
 
           {personalCertMarks.length > 0 ? (
-            <MetaRow icon={<MetaIcon kind="personal" />} label="个人认证">
+            <MetaRow icon={<MetaIcon kind="personal" />}>
               <Text style={{ fontSize: '12px', color: '#1D4ED8' }}>
                 {personalCertMarks.join(' ｜ ')}
               </Text>
@@ -92,7 +92,7 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
           ) : null}
 
           {isOrg && orgRelationMarks.length > 0 ? (
-            <MetaRow icon={<MetaIcon kind="relation" />} label="组织关系">
+            <MetaRow icon={<MetaIcon kind="relation" />}>
               <Text style={{ fontSize: '12px', color: '#1D4ED8' }}>{orgRelationMarks.join(' ｜ ')}</Text>
             </MetaRow>
           ) : null}
@@ -154,14 +154,14 @@ export default function PersonCard({ card, showScore: forceScore, onClick }: Per
 
 function MetaRow({
   icon, label, children, tight = false,
-}: { icon: ReactNode; label: string; children: ReactNode; tight?: boolean }) {
+}: { icon: ReactNode; label?: string; children: ReactNode; tight?: boolean }) {
   return (
     <View style={{ display: 'flex', alignItems: 'flex-start', marginTop: tight ? '3px' : '6px' }}>
       <View style={{ width: '20px', height: '20px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         {icon}
       </View>
       <View style={{ flex: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center' }}>
-        <Text style={{ fontSize: '12px', color: '#6B7280', marginRight: '4px' }}>{label}：</Text>
+        {label ? <Text style={{ fontSize: '12px', color: '#6B7280', marginRight: '4px' }}>{label}：</Text> : null}
         {children}
       </View>
     </View>

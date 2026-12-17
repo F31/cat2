@@ -529,28 +529,6 @@ func (s *Service) CertLabelsOfMany(ctx context.Context, userIDs []int64) (map[in
 			out[uid] = labels
 		}
 	}
-	// 组织关系认证：关联组织（target_org_id）同样展示「组织关系认证」标签。
-	targetRelations, err := s.repo.OrgRelationCertsByTargets(ctx, userIDs)
-	if err != nil {
-		return nil, err
-	}
-	relationLabel := certLabel(contract.CertOrgRelation)
-	for uid, certs := range targetRelations {
-		if len(certs) == 0 {
-			continue
-		}
-		labels := out[uid]
-		found := false
-		for _, l := range labels {
-			if l == relationLabel {
-				found = true
-				break
-			}
-		}
-		if !found {
-			out[uid] = append(labels, relationLabel)
-		}
-	}
 	return out, nil
 }
 
@@ -626,32 +604,6 @@ func (s *Service) CertMarksOfMany(ctx context.Context, userIDs []int64) (map[int
 		marks := s.buildCertMarks(ctx, certs)
 		if len(marks) > 0 {
 			out[uid] = marks
-		}
-	}
-	// 组织关系认证也展示在关联组织（target_org_id）的名片上。
-	targetRelations, err := s.repo.OrgRelationCertsByTargets(ctx, userIDs)
-	if err != nil {
-		return nil, err
-	}
-	for uid, certs := range targetRelations {
-		if len(certs) == 0 {
-			continue
-		}
-		marks := s.buildCertMarks(ctx, certs)
-		if len(marks) == 0 {
-			continue
-		}
-		existing := make(map[string]bool, len(out[uid]))
-		for _, mk := range out[uid] {
-			existing[mk.Label+"\x00"+mk.Detail] = true
-		}
-		for _, mk := range marks {
-			key := mk.Label + "\x00" + mk.Detail
-			if existing[key] {
-				continue
-			}
-			existing[key] = true
-			out[uid] = append(out[uid], mk)
 		}
 	}
 	return out, nil

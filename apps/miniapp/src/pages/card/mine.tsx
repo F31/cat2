@@ -99,7 +99,7 @@ export default function MyPersonCard() {
       const certText = type2Cert
         ? [type2Cert.extra?.industry, type2Cert.extra?.identity_label].filter(Boolean).join('·')
         : ''
-      setShareCertLine(c.visibility_settings?.realname !== false && certText ? `个人认证：${certText}` : '')
+      setShareCertLine(c.visibility_settings?.realname !== false ? certText : '')
       setPersonalOrgs(orgsRes.items ?? [])
       setOrgCertified(
         (certs.items ?? []).some((c) => (c.cert_type === 4 || c.cert_type === 5) && c.status === 1),
@@ -239,8 +239,7 @@ export default function MyPersonCard() {
 
       {visibility.realname && shareCertLine ? (
         <View className="detail-block">
-          <Text className="detail-block__title">个人认证</Text>
-          <Text className="detail-block__body" style={{ color: '#1D4ED8' }}>{shareCertLine.replace(/^个人认证：/, '')}</Text>
+          <Text className="detail-block__body" style={{ color: '#1D4ED8' }}>{shareCertLine}</Text>
         </View>
       ) : null}
 

@@ -123,7 +123,7 @@ export default function Mine() {
                 .filter((m) => m.startsWith('个人认证'))
                 .map(simplifyPersonalCertMark)
                 .join(' ｜ ')
-        setShareCertLine(line ? `${c.identity_type === 2 ? '组织关系' : '个人认证'}：${line}` : '')
+        setShareCertLine(line)
       } catch {
         setShareCertLine('')
       }
