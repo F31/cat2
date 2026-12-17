@@ -288,6 +288,21 @@ export default function CircleDetail() {
   if (!circle) return null
   const joined = circle.joined || (circle.my_role ?? 0) > 0
   const isOwner = circle.my_role === 1
+  const announcements = feeds.filter((f) => f.is_announcement)
+  const dynamics = feeds.filter((f) => !f.is_announcement)
+  const defaultAnnouncement = `欢迎加入${circle.name}`
+  const renderFeed = (f: CircleFeed) => (
+    <View key={f.id} className="menu__item menu__item--block">
+      <View className="menu__row">
+        <Text>{f.author_name || '圈成员'}</Text>
+      </View>
+      <Text className="detail-block__body circle-feed__text">{feedText(f.text)}</Text>
+      <Text className="form-field__label">{f.created_at?.slice(0, 16).replace('T', ' ')}</Text>
+      {isOwner || f.author_id === myUserId ? (
+        <Text className="row-action" onClick={() => void deleteFeed(f)}>删除</Text>
+      ) : null}
+    </View>
+  )
 
   return (
     <View className={`page circle-detail ${fontClass()}`}>
@@ -384,20 +399,18 @@ export default function CircleDetail() {
           {tab === 'feed' ? (
             <>
           <View className="detail-block">
-            {feeds.map((f) => (
-              <View key={f.id} className="menu__item menu__item--block">
-                <View className="menu__row">
-                  <Text>{f.author_name || '圈成员'}</Text>
-                  {f.is_announcement ? <Text className="row-tag">公告</Text> : null}
-                </View>
-                <Text className="detail-block__body circle-feed__text">{feedText(f.text)}</Text>
-                <Text className="form-field__label">{f.created_at?.slice(0, 16).replace('T', ' ')}</Text>
-                {isOwner || f.author_id === myUserId ? (
-                  <Text className="row-action" onClick={() => void deleteFeed(f)}>删除</Text>
-                ) : null}
-              </View>
-            ))}
-            {feeds.length === 0 ? <Text className="form-field__label">暂无动态</Text> : null}
+            <Text className="detail-block__title">圈公告</Text>
+            {announcements.length > 0 ? (
+              announcements.map(renderFeed)
+            ) : (
+              <Text className="detail-block__body">{defaultAnnouncement}</Text>
+            )}
+          </View>
+
+          <View className="detail-block">
+            <Text className="detail-block__title">圈内动态</Text>
+            {dynamics.map(renderFeed)}
+            {dynamics.length === 0 ? <Text className="form-field__label">暂无动态</Text> : null}
           </View>
 
           <View className="detail-block">
