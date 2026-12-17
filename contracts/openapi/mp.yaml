@@ -3350,7 +3350,7 @@ paths:
   /circles/{id}/feeds:
     get:
       tags: [circle]
-      summary: 圈内动态/公告列表（成员可见）
+      summary: 圈内动态列表（成员可见；公告已独立为圈公告字段）
       operationId: listCircleFeeds
       security: [{ bearerAuth: [] }]
       parameters:
@@ -3370,7 +3370,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
     post:
       tags: [circle]
-      summary: 圈内动态/公告（公告仅圈主、每圈每日 ≤3 条不占个人额度）
+      summary: 圈内动态（普通动态，占用个人每日跨圈发布额度）
       operationId: publishCircleFeed
       security: [{ bearerAuth: [] }]
       parameters:
@@ -3384,9 +3384,28 @@ paths:
               properties:
                 text: { type: string }
                 image_file_ids: { type: array, items: { type: string } }
-                is_announcement: { type: boolean }
       responses:
         '200': { description: 结果, content: { application/json: { schema: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { type: object, properties: { data: { type: object, properties: { id: { type: string } } } } } ] } } } }
+  /circles/{id}/announcement:
+    put:
+      tags: [circle]
+      summary: 圈主编辑圈公告（空字符串恢复默认欢迎语）
+      operationId: updateCircleAnnouncement
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text: { type: string, maxLength: 100 }
+      responses:
+        '200': { description: 结果, content: { application/json: { schema: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { type: object, properties: { data: { type: object, properties: { announcement: { type: string } } } } } ] } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /notices:
     get:
       tags: [notice]
@@ -4268,6 +4287,7 @@ components:
             cover_file_id: { type: string }
             region_code: { type: string }
             industry_codes: { type: array, items: { type: string } }
+            announcement: { type: string, description: 自定义圈公告；空表示默认欢迎语（仅成员可见） }
             my_role: { type: integer, description: '0 非成员 / 1 圈主 / 2 成员' }
             joined: { type: boolean }
             recommendable: { type: boolean, description: 新圈 7 天内不进推荐流 }
@@ -4303,7 +4323,6 @@ components:
         author_name: { type: string }
         text: { type: string }
         image_file_ids: { type: array, items: { type: string } }
-        is_announcement: { type: boolean }
         created_at: { type: string, format: date-time }
     CircleApplication:
       type: object

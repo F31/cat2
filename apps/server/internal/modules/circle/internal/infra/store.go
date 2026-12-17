@@ -28,6 +28,7 @@ type Circle struct {
 	ID              int64
 	Name            string
 	Intro           string
+	Announcement    string
 	CoverFileID     int64
 	RegionCode      string
 	Industry        []string
@@ -71,13 +72,12 @@ type Application struct {
 
 // Feed 圈内动态行。
 type Feed struct {
-	ID             int64
-	CircleID       int64
-	AuthorID       int64
-	Text           string
-	ImageFileIDs   []int64
-	IsAnnouncement bool
-	CreatedAt      time.Time
+	ID           int64
+	CircleID     int64
+	AuthorID     int64
+	Text         string
+	ImageFileIDs []int64
+	CreatedAt    time.Time
 }
 
 // Demand 需求行。
@@ -103,13 +103,13 @@ func NewStore(pool *db.Pool) *Store { return &Store{pool: pool} }
 
 const circleCols = `id, name, COALESCE(intro,''), COALESCE(cover_file_id,0), COALESCE(region_code,''),
 	industry_codes, type, duration_days, end_at, owner_user_id, COALESCE(org_id,0), member_count,
-	recommendable_at, status, COALESCE(source_ref,''), created_at`
+	recommendable_at, status, COALESCE(source_ref,''), created_at, COALESCE(announcement,'')`
 
 func scanCircle(row pgx.Row) (Circle, error) {
 	var c Circle
 	var ind []byte
 	err := row.Scan(&c.ID, &c.Name, &c.Intro, &c.CoverFileID, &c.RegionCode, &ind, &c.Type, &c.DurationDays,
-		&c.EndAt, &c.OwnerUserID, &c.OrgID, &c.MemberCount, &c.RecommendableAt, &c.Status, &c.SourceRef, &c.CreatedAt)
+		&c.EndAt, &c.OwnerUserID, &c.OrgID, &c.MemberCount, &c.RecommendableAt, &c.Status, &c.SourceRef, &c.CreatedAt, &c.Announcement)
 	if err != nil {
 		return Circle{}, err
 	}
@@ -157,6 +157,12 @@ func (s *Store) GetCircle(ctx context.Context, id int64) (Circle, error) {
 		return Circle{}, ErrNotFound
 	}
 	return c, err
+}
+
+// SetAnnouncement 保存圈公告；空字符串表示恢复默认欢迎语。
+func (s *Store) SetAnnouncement(ctx context.Context, circleID int64, text string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE cir_circle SET announcement=$2, updated_at=now() WHERE id=$1`, circleID, text)
+	return err
 }
 
 // ListByUser 我加入/创建的圈子。
@@ -539,14 +545,6 @@ func (s *Store) CountUserPostsToday(ctx context.Context, userID int64) (int, err
 	return n, err
 }
 
-// CountAnnounceToday 当日该圈公告数。
-func (s *Store) CountAnnounceToday(ctx context.Context, circleID int64) (int, error) {
-	var n int
-	err := s.pool.QueryRow(ctx,
-		`SELECT count(1) FROM cir_feed WHERE circle_id=$1 AND is_announcement=true AND created_at >= date_trunc('day', now())`, circleID).Scan(&n)
-	return n, err
-}
-
 // RenewDemand 续期 30 天。
 func (s *Store) RenewDemand(ctx context.Context, q Querier, id int64, expire time.Time) error {
 	_, err := q.Exec(ctx, `UPDATE cir_demand SET expire_at=$2, status=0 WHERE id=$1`, id, expire)
@@ -574,11 +572,11 @@ func (s *Store) ExpireDueDemands(ctx context.Context, limit int) ([]int64, error
 	return out, rows.Err()
 }
 
-// CreateFeed 发布动态/公告。
-func (s *Store) CreateFeed(ctx context.Context, q Querier, id, circleID, authorID int64, text string, images []byte, announce bool) error {
+// CreateFeed 发布动态。
+func (s *Store) CreateFeed(ctx context.Context, q Querier, id, circleID, authorID int64, text string, images []byte) error {
 	_, err := q.Exec(ctx, `
-		INSERT INTO cir_feed (id, circle_id, author_id, text, image_file_ids, is_announcement, status)
-		VALUES ($1,$2,$3,$4,$5,$6,0)`, id, circleID, authorID, nullStr(text), images, announce)
+		INSERT INTO cir_feed (id, circle_id, author_id, text, image_file_ids, status)
+		VALUES ($1,$2,$3,$4,$5,0)`, id, circleID, authorID, nullStr(text), images)
 	if err == nil {
 		_, _ = q.Exec(ctx, `UPDATE cir_circle SET feed_count=feed_count+1 WHERE id=$1`, circleID)
 	}
@@ -589,9 +587,9 @@ func (s *Store) CreateFeed(ctx context.Context, q Querier, id, circleID, authorI
 func (s *Store) GetFeed(ctx context.Context, id int64) (Feed, error) {
 	var f Feed
 	var images []byte
-	err := s.pool.QueryRow(ctx, `SELECT id, circle_id, author_id, COALESCE(text,''), image_file_ids, is_announcement, created_at
+	err := s.pool.QueryRow(ctx, `SELECT id, circle_id, author_id, COALESCE(text,''), image_file_ids, created_at
 		FROM cir_feed WHERE id=$1 AND status=0`, id).
-		Scan(&f.ID, &f.CircleID, &f.AuthorID, &f.Text, &images, &f.IsAnnouncement, &f.CreatedAt)
+		Scan(&f.ID, &f.CircleID, &f.AuthorID, &f.Text, &images, &f.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return f, ErrNotFound
 	}
@@ -618,9 +616,9 @@ func (s *Store) ListFeeds(ctx context.Context, circleID int64, limit int) ([]Fee
 		limit = 30
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, circle_id, author_id, COALESCE(text,''), image_file_ids, is_announcement, created_at
-		FROM cir_feed WHERE circle_id=$1 AND status=0
-		ORDER BY is_announcement DESC, created_at DESC LIMIT $2`, circleID, limit)
+		SELECT id, circle_id, author_id, COALESCE(text,''), image_file_ids, created_at
+		FROM cir_feed WHERE circle_id=$1 AND status=0 AND is_announcement=false
+		ORDER BY created_at DESC LIMIT $2`, circleID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -629,7 +627,7 @@ func (s *Store) ListFeeds(ctx context.Context, circleID int64, limit int) ([]Fee
 	for rows.Next() {
 		var f Feed
 		var images []byte
-		if err := rows.Scan(&f.ID, &f.CircleID, &f.AuthorID, &f.Text, &images, &f.IsAnnouncement, &f.CreatedAt); err != nil {
+		if err := rows.Scan(&f.ID, &f.CircleID, &f.AuthorID, &f.Text, &images, &f.CreatedAt); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(images, &f.ImageFileIDs)
@@ -865,7 +863,6 @@ type AdminDemandRow struct {
 type AdminFeedRow struct {
 	ID, AuthorID int64
 	Text         string
-	Announcement bool
 	Status       int16
 	Created      time.Time
 }
@@ -898,8 +895,8 @@ func (s *Store) AdminDemands(ctx context.Context, circleID int64) ([]AdminDemand
 
 func (s *Store) AdminFeeds(ctx context.Context, circleID int64) ([]AdminFeedRow, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, author_id, COALESCE(text,''), is_announcement, status, created_at FROM cir_feed
-		WHERE circle_id=$1 AND status<>2 ORDER BY created_at DESC LIMIT 50`, circleID)
+		SELECT id, author_id, COALESCE(text,''), status, created_at FROM cir_feed
+		WHERE circle_id=$1 AND status<>2 AND is_announcement=false ORDER BY created_at DESC LIMIT 50`, circleID)
 	if err != nil {
 		return nil, err
 	}
@@ -907,7 +904,7 @@ func (s *Store) AdminFeeds(ctx context.Context, circleID int64) ([]AdminFeedRow,
 	out := []AdminFeedRow{}
 	for rows.Next() {
 		var r AdminFeedRow
-		if err := rows.Scan(&r.ID, &r.AuthorID, &r.Text, &r.Announcement, &r.Status, &r.Created); err != nil {
+		if err := rows.Scan(&r.ID, &r.AuthorID, &r.Text, &r.Status, &r.Created); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

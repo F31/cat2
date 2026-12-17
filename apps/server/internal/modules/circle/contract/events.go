@@ -67,7 +67,7 @@ type DemandPayload struct {
 	Scope    int16  `json:"scope,omitempty"`
 }
 
-// FeedPayload 圈内动态/公告事件载荷（按成员逐条发送站内信）。
+// FeedPayload 圈内动态事件载荷（按成员逐条发送站内信）。
 type FeedPayload struct {
 	CircleID   int64  `json:"circle_id,string"`
 	FeedID     int64  `json:"feed_id,string"`
@@ -75,7 +75,6 @@ type FeedPayload struct {
 	UserID     int64  `json:"user_id,string"`
 	CircleName string `json:"circle_name,omitempty"`
 	Title      string `json:"title,omitempty"`
-	Announce   bool   `json:"announce"`
 }
 
 func newEvent(id, topic string, p any) eventbus.Event {

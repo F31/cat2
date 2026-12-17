@@ -11,10 +11,10 @@ import (
 
 func TestPublishFeedRejectsInvalidText(t *testing.T) {
 	s := New(Options{})
-	if _, err := s.PublishFeed(context.Background(), 1, 1, "", nil, false); !errors.Is(err, domain.ErrInvalidInput) {
+	if _, err := s.PublishFeed(context.Background(), 1, 1, "", nil); !errors.Is(err, domain.ErrInvalidInput) {
 		t.Fatalf("empty feed: got %v, want ErrInvalidInput", err)
 	}
-	if _, err := s.PublishFeed(context.Background(), 1, 1, strings.Repeat("字", 51), nil, false); !errors.Is(err, domain.ErrFeedTooLong) {
+	if _, err := s.PublishFeed(context.Background(), 1, 1, strings.Repeat("字", 51), nil); !errors.Is(err, domain.ErrFeedTooLong) {
 		t.Fatalf("overlong feed: got %v, want ErrFeedTooLong", err)
 	}
 }

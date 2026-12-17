@@ -9,7 +9,7 @@ import { getToken } from '../../utils/token'
 
 const FEED_MAX = 50
 
-// 圈内发布：需求（标题≤30/内容≤500/有效期/可见范围普通仅本圈、会员全平台）或动态/公告（≤50字）。
+// 圈内发布：需求（标题≤30/内容≤500/有效期/可见范围普通仅本圈、会员全平台）或普通动态（≤50字）。
 export default function CirclePublish() {
   const router = useRouter()
   const id = router.params.id ?? ''
@@ -20,7 +20,6 @@ export default function CirclePublish() {
   const [content, setContent] = useState('')
   const [feedContent, setFeedContent] = useState('')
   const [scope, setScope] = useState(1)
-  const [announcement, setAnnouncement] = useState(isOwner || router.params.announcement === '1')
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -49,7 +48,7 @@ export default function CirclePublish() {
           Taro.showToast({ title: `动态内容最多${FEED_MAX}字`, icon: 'none' })
           return
         }
-        await api.publishCircleFeed(id, feedText, announcement)
+        await api.publishCircleFeed(id, feedText)
       }
       Taro.showToast({ title: '已发布', icon: 'success' })
       setTimeout(() => Taro.navigateBack(), 600)
@@ -57,7 +56,7 @@ export default function CirclePublish() {
       const code = e && typeof e === 'object' && 'code' in e ? (e as { code: number }).code : 0
       const msg = e && typeof e === 'object' && 'message' in e ? String((e as { message?: string }).message || '') : ''
       Taro.showToast({
-        title: code === 140008 ? '今日发布额度已满（3/日）' : code === 140009 ? '公告额度已满（3/圈/日）' : msg || '发布失败',
+        title: code === 140008 ? '今日发布额度已满（3/日）' : msg || '发布失败',
         icon: 'none',
       })
     } finally {
@@ -72,7 +71,7 @@ export default function CirclePublish() {
           需求
         </Text>
         <Text className={tab === 'feed' ? 'tabs__item tabs__item--active' : 'tabs__item'} onClick={() => setTab('feed')}>
-          动态 / 公告
+          动态
         </Text>
       </View>
 
@@ -101,12 +100,6 @@ export default function CirclePublish() {
             placeholder={`请输入动态内容（最多 ${FEED_MAX} 字）`}
           />
           <Text className="form-field__hint">{Array.from(feedContent).length}/{FEED_MAX}</Text>
-          {isOwner ? (
-            <View className="agreement" onClick={() => setAnnouncement(!announcement)}>
-              <Text className={announcement ? 'checkbox checkbox--on' : 'checkbox'}>{announcement ? '✓' : ''}</Text>
-              <Text className="agreement__text">作为圈务公告（仅圈主）</Text>
-            </View>
-          ) : null}
         </>
       )}
       <Button className="btn-primary" loading={saving} onClick={() => void submit()}>

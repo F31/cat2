@@ -210,6 +210,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/certs/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 企业管理员视角的待审认证（个人组织认证，reviewer_type=2） */
+        get: operations["getPendingOrgCerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/contents": {
         parameters: {
             query?: never;
@@ -898,6 +915,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dict/{dimension}/names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 批量解析字典编码为名称（首屏标签一次请求，替代逐码请求） */
+        get: operations["dictNames"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dict/{dimension}/recent": {
         parameters: {
             query?: never;
@@ -944,6 +978,23 @@ export interface paths {
         put?: never;
         /** 申请受限直传凭证（表单直传；policy 内限制大小与 key） */
         post: operations["createUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/urls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 批量换取图片访问地址（列表/详情一次签名多张，单次最多 30 张） */
+        post: operations["mediaURLs"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1808,6 +1859,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/circles/{id}/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 成员退出圈子（圈主不可退出，需解散或转让） */
+        post: operations["leaveCircle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/circles/{id}/members/{uid}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 圈主把成员移出圈子 */
+        post: operations["removeCircleMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/circles/{id}/convert": {
         parameters: {
             query?: never;
@@ -1936,11 +2021,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 圈内动态/公告列表（成员可见） */
+        /** 圈内动态列表（成员可见；公告已独立为圈公告字段） */
         get: operations["listCircleFeeds"];
         put?: never;
-        /** 圈内动态/公告（公告仅圈主、每圈每日 ≤3 条不占个人额度） */
+        /** 圈内动态（普通动态，占用个人每日跨圈发布额度） */
         post: operations["publishCircleFeed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/circles/{id}/announcement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 圈主编辑圈公告（空字符串恢复默认欢迎语） */
+        put: operations["updateCircleAnnouncement"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2944,6 +3046,8 @@ export interface components {
             cover_file_id?: string;
             region_code?: string;
             industry_codes?: string[];
+            /** @description 自定义圈公告；空表示默认欢迎语（仅成员可见） */
+            announcement?: string;
             /** @description 0 非成员 / 1 圈主 / 2 成员 */
             my_role?: number;
             joined?: boolean;
@@ -2979,7 +3083,6 @@ export interface components {
             author_name?: string;
             text: string;
             image_file_ids?: string[];
-            is_announcement?: boolean;
             /** Format: date-time */
             created_at: string;
         };
@@ -3255,6 +3358,8 @@ export interface components {
             follower_id: string;
             target: components["schemas"]["Target"];
             title?: string;
+            /** @description 脱敏手机号（关注/粉丝列表展示） */
+            phone_masked?: string;
             cover?: string;
             /** Format: date-time */
             created_at?: string;
@@ -3997,6 +4102,34 @@ export interface operations {
                     "application/json": components["schemas"]["Envelope"] & {
                         data?: {
                             items?: components["schemas"]["Cert"][];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getPendingOrgCerts: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 待审列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope"] & {
+                        data?: {
+                            items?: components["schemas"]["Cert"][];
+                            total?: number;
                         };
                     };
                 };
@@ -5328,6 +5461,36 @@ export interface operations {
             };
         };
     };
+    dictNames: {
+        parameters: {
+            query: {
+                codes: string;
+            };
+            header?: never;
+            path: {
+                dimension: "industry" | "region" | "cooperation_demand" | "cooperation_supply" | "field" | "subject_type";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 编码到名称的映射（不存在或已停用的编码不返回） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope"] & {
+                        data?: {
+                            names?: {
+                                [key: string]: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
     dictRecent: {
         parameters: {
             query?: never;
@@ -5482,6 +5645,40 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    mediaURLs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    file_ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description 成功换取的签名 URL（无权限或不存在的 id 不返回） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope"] & {
+                        data?: {
+                            items?: {
+                                file_id?: string;
+                                url?: string;
+                                expires_in?: number;
+                            }[];
+                        };
+                    };
+                };
+            };
         };
     };
     mediaURL: {
@@ -7165,6 +7362,61 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    leaveCircle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope"] & {
+                        data?: {
+                            left?: boolean;
+                        };
+                    };
+                };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    removeCircleMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope"] & {
+                        data?: {
+                            removed?: boolean;
+                        };
+                    };
+                };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
     convertCircle: {
         parameters: {
             query?: never;
@@ -7475,7 +7727,6 @@ export interface operations {
                 "application/json": {
                     text?: string;
                     image_file_ids?: string[];
-                    is_announcement?: boolean;
                 };
             };
         };
@@ -7493,6 +7744,40 @@ export interface operations {
                     };
                 };
             };
+        };
+    };
+    updateCircleAnnouncement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope"] & {
+                        data?: {
+                            announcement?: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listNotices: {

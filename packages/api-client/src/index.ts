@@ -693,6 +693,7 @@ export interface Circle {
   /** 圈子封面（媒体文件 id） */
   cover_file_id?: string
   industry_codes?: string[]
+  announcement?: string
   my_role?: number
   joined?: boolean
   recommendable?: boolean
@@ -723,7 +724,6 @@ export interface CircleFeed {
   author_name?: string
   text: string
   image_file_ids?: string[]
-  is_announcement: boolean
   created_at: string
 }
 
@@ -1538,8 +1538,11 @@ export function createClient(opts: ClientOptions) {
     renewCircleDemand(did: string) {
       return call<{ renewed: boolean }>('POST', `/circles/demands/${did}/renew`)
     },
-    publishCircleFeed(id: string, text: string, isAnnouncement = false) {
-      return call<{ id: string }>('POST', `/circles/${id}/feeds`, { text, is_announcement: isAnnouncement })
+    publishCircleFeed(id: string, text: string) {
+      return call<{ id: string }>('POST', `/circles/${id}/feeds`, { text })
+    },
+    updateCircleAnnouncement(id: string, text: string) {
+      return call<{ announcement: string }>('PUT', `/circles/${id}/announcement`, { text })
     },
     mountCircleItem(id: string, itemRef: string) {
       return call<{ mount: CircleMount; direct: boolean }>('POST', `/circles/${id}/mounts`, { item_ref: itemRef })

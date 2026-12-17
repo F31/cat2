@@ -1089,6 +1089,7 @@ func RunMigrations(ctx context.Context, pool *db.Pool, mods []module.Module) err
 	// 每模块迁移以 SQL 内容哈希为版本：脚本为幂等 DDL（IF NOT EXISTS），
 	// 内容变更即重新应用，避免"新增表被 version=1 已应用而跳过"。
 	type migrator interface{ Migrations() string }
+	type versionedMigrator interface{ VersionedMigrations() []migrate.Migration }
 	var sources []migrate.Source
 	for _, m := range mods {
 		if mm, ok := m.(migrator); ok {
@@ -1101,6 +1102,11 @@ func RunMigrations(ctx context.Context, pool *db.Pool, mods []module.Module) err
 				Module:     m.Name(),
 				Migrations: []migrate.Migration{{Version: version, Name: "init", SQL: sql}},
 			})
+		}
+		if vm, ok := m.(versionedMigrator); ok {
+			if extra := vm.VersionedMigrations(); len(extra) > 0 {
+				sources = append(sources, migrate.Source{Module: m.Name(), Migrations: extra})
+			}
 		}
 	}
 	if err := migrate.NewRunner(pool).Apply(ctx, sources); err != nil {

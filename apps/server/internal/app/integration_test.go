@@ -4248,22 +4248,6 @@ func TestIntegrationQuotaGuards(t *testing.T) {
 		t.Fatalf("成员上限应 130008/409: %d %+v", s, e)
 	}
 
-	// 公告每日上限 3（圈主）
-	_, env = h.do(http.MethodPost, "/api/mp/v1/circles", aTok, map[string]any{"name": "公告圈", "type": 1, "region_code": "310000", "industry_codes": []string{"A01"}})
-	var cir struct {
-		ID int64 `json:"id,string"`
-	}
-	_ = json.Unmarshal(env.Data, &cir)
-	for i := 0; i < 3; i++ {
-		if s, e := h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/circles/%d/feeds", cir.ID), aTok,
-			map[string]any{"text": "公告", "is_announcement": true}); s != http.StatusOK || e.Code != 0 {
-			t.Fatalf("公告发布失败: %d %+v", s, e)
-		}
-	}
-	if s, e := h.do(http.MethodPost, fmt.Sprintf("/api/mp/v1/circles/%d/feeds", cir.ID), aTok,
-		map[string]any{"text": "第四条公告", "is_announcement": true}); s != http.StatusTooManyRequests || e.Code != 140009 {
-		t.Fatalf("公告上限应 140009/429: %d %+v", s, e)
-	}
 }
 
 // 通知额度消耗与降级（p3 §11.4）：申请 1 条订阅额度 → 首条订阅、次条降级站内。

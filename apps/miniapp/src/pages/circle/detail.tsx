@@ -7,6 +7,7 @@ import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { getToken } from '../../utils/token'
 import StateView from '../../components/StateView'
+import FormField from '../../components/FormField'
 import { useMediaURL } from '../../hooks/useMediaURL'
 
 const DEMAND_STATUS: Record<number, string> = { 0: '有效', 1: '已过期', 2: '已删除' }
@@ -34,6 +35,9 @@ export default function CircleDetail() {
   // 圈子已被清理/删除：给出明确提示，而不是笼统的“加载失败”
   const [gone, setGone] = useState(false)
   const [tab, setTab] = useState<'about' | 'feed' | 'mount' | 'members' | 'events'>('about')
+  const [editingAnnouncement, setEditingAnnouncement] = useState(false)
+  const [announcementInput, setAnnouncementInput] = useState('')
+  const [announcementSaving, setAnnouncementSaving] = useState(false)
 
   const load = async () => {
     if (!getToken()) {
@@ -288,9 +292,36 @@ export default function CircleDetail() {
   if (!circle) return null
   const joined = circle.joined || (circle.my_role ?? 0) > 0
   const isOwner = circle.my_role === 1
-  const announcements = feeds.filter((f) => f.is_announcement)
-  const dynamics = feeds.filter((f) => !f.is_announcement)
+  const dynamics = feeds
   const defaultAnnouncement = `欢迎加入${circle.name}`
+  const startEditAnnouncement = () => {
+    setAnnouncementInput(circle.announcement ?? '')
+    setEditingAnnouncement(true)
+  }
+  const cancelEditAnnouncement = () => {
+    setEditingAnnouncement(false)
+    setAnnouncementInput('')
+  }
+  const saveAnnouncement = async () => {
+    const text = announcementInput.trim()
+    if (Array.from(text).length > 100) {
+      Taro.showToast({ title: '公告最多 100 字', icon: 'none' })
+      return
+    }
+    setAnnouncementSaving(true)
+    try {
+      const res = await api.updateCircleAnnouncement(id, text)
+      setCircle((prev) => (prev ? { ...prev, announcement: res.announcement } : prev))
+      setEditingAnnouncement(false)
+      setAnnouncementInput('')
+      Taro.showToast({ title: '公告已保存', icon: 'success' })
+    } catch (e) {
+      const msg = e instanceof Error ? e.message.replace(/^circle:\s*/i, '') : ''
+      Taro.showToast({ title: msg || '保存失败', icon: 'none' })
+    } finally {
+      setAnnouncementSaving(false)
+    }
+  }
   const renderFeed = (f: CircleFeed) => (
     <View key={f.id} className="menu__item menu__item--block">
       <View className="menu__row">
@@ -360,8 +391,8 @@ export default function CircleDetail() {
               <Button className="btn-secondary" onClick={() => Taro.navigateTo({ url: `/pages/circle/applications?id=${id}` })}>
                 入圈申请{pendingCount > 0 ? `（${pendingCount}）` : ''}
               </Button>
-              <Button className="btn-primary" onClick={() => Taro.navigateTo({ url: `/pages/circle/publish?id=${id}&owner=1&tab=feed&announcement=1` })}>
-                发布公告 / 需求
+              <Button className="btn-primary" onClick={() => Taro.navigateTo({ url: `/pages/circle/publish?id=${id}&owner=1&tab=feed` })}>
+                发布动态 / 需求
               </Button>
             </View>
           ) : (
@@ -399,11 +430,35 @@ export default function CircleDetail() {
           {tab === 'feed' ? (
             <>
           <View className="detail-block">
-            <Text className="detail-block__title">圈公告</Text>
-            {announcements.length > 0 ? (
-              announcements.map(renderFeed)
+            <View className="menu__row">
+              <Text className="detail-block__title">圈公告</Text>
+              {isOwner && !editingAnnouncement ? (
+                <Text className="row-action" onClick={startEditAnnouncement}>编辑</Text>
+              ) : null}
+            </View>
+            {editingAnnouncement ? (
+              <>
+                <FormField
+                  label="公告内容"
+                  value={announcementInput}
+                  onChange={setAnnouncementInput}
+                  multiline
+                  placeholder={defaultAnnouncement}
+                />
+                <Text className="form-field__hint">
+                  {Array.from(announcementInput).length}/100 · 留空保存恢复默认欢迎语
+                </Text>
+                <View className="detail-actions">
+                  <Button size="mini" className="btn-secondary" disabled={announcementSaving} onClick={cancelEditAnnouncement}>
+                    取消
+                  </Button>
+                  <Button size="mini" className="btn-primary" loading={announcementSaving} onClick={() => void saveAnnouncement()}>
+                    保存
+                  </Button>
+                </View>
+              </>
             ) : (
-              <Text className="detail-block__body">{defaultAnnouncement}</Text>
+              <Text className="detail-block__body">{circle.announcement || defaultAnnouncement}</Text>
             )}
           </View>
 

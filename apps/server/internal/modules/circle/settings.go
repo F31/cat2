@@ -5,7 +5,6 @@ import "catcube/internal/kernel/settings"
 // Schemas 圈子运营参数（后台「系统设置」可改，改完即时生效，无需发版）。
 var Schemas = []settings.Schema{
 	{Key: "circle.post_daily_limit", Type: settings.TypeInt, Default: "3", Description: "圈内发布每日额度（跨圈合计）"},
-	{Key: "circle.announce_daily_max", Type: settings.TypeInt, Default: "3", Description: "每圈公告每日额度"},
 	{Key: "circle.mount_limit", Type: settings.TypeInt, Default: "50", Description: "单圈挂载上限"},
 	{Key: "circle.small_limit", Type: settings.TypeInt, Default: "1", Description: "每人可创建的小猫圈数量"},
 	{Key: "circle.big_limit_vip", Type: settings.TypeInt, Default: "5", Description: "VIP 可创建的大猫圈数量"},

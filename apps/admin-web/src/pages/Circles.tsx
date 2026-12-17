@@ -314,7 +314,6 @@ export default function Circles() {
                     { title: 'ID', dataIndex: 'id' },
                     { title: '作者', dataIndex: 'author_name', render: (v: string, r) => v || r.author_id },
                     { title: '内容', dataIndex: 'text', ellipsis: true },
-                    { title: '公告', dataIndex: 'is_announcement', render: (v: boolean) => (v ? <Tag color="blue">公告</Tag> : '—') },
                     { title: '时间', dataIndex: 'created_at', render: fmt },
                     { title: '操作', render: (_, r) => removeBtn('feeds', r.id, r.text) },
                   ]} />

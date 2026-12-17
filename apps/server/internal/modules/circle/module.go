@@ -18,6 +18,7 @@ import (
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/deactguard"
 	"catcube/internal/kernel/eventbus"
+	"catcube/internal/kernel/migrate"
 	"catcube/internal/kernel/module"
 	"catcube/internal/kernel/policy"
 	"catcube/internal/kernel/rbac"
@@ -66,21 +67,20 @@ func (m *Module) DependsOn() []string { return []string{"identity", "profile", "
 
 // circle 错误码（contracts/errors/README.md 14 段）。
 const (
-	codeParamInvalid  = 1
-	codeUnauthorized  = 2
-	codeInternal      = 9
-	codeNotFound      = 140001
-	codeNoPermission  = 140002
-	codeNotRealname   = 140003
-	codeDuration      = 140004
-	codeCircleLimit   = 140005
-	codeInviteBad     = 140006
-	codeInvalidInput  = 140007
-	codePostQuota     = 140008
-	codeAnnounceQuota = 140009
-	codeMountLimit    = 140010
-	codeEnded         = 140012
-	codeMemberOnly    = 140013
+	codeParamInvalid = 1
+	codeUnauthorized = 2
+	codeInternal     = 9
+	codeNotFound     = 140001
+	codeNoPermission = 140002
+	codeNotRealname  = 140003
+	codeDuration     = 140004
+	codeCircleLimit  = 140005
+	codeInviteBad    = 140006
+	codeInvalidInput = 140007
+	codePostQuota    = 140008
+	codeMountLimit   = 140010
+	codeEnded        = 140012
+	codeMemberOnly   = 140013
 	// codeNotMember 退出/移出时发现不是成员。
 	codeNotMember = 140014
 	// codeOwnerCannotLeave 圈主退出（需解散或转让）。
@@ -128,6 +128,7 @@ func (m *Module) Register(r *module.Registry) error {
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/circles/{id}/demands", Handler: m.auth(m.handleListDemands)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/demands/{did}/renew", Handler: m.auth(m.handleRenewDemand)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/{id}/feeds", Handler: m.auth(m.handlePublishFeed)},
+		module.Route{Method: http.MethodPut, Path: "/api/mp/v1/circles/{id}/announcement", Handler: m.auth(m.handleUpdateAnnouncement)},
 		module.Route{Method: http.MethodDelete, Path: "/api/mp/v1/circles/{id}/feeds/{fid}", Handler: m.auth(m.handleDeleteFeed)},
 		module.Route{Method: http.MethodPost, Path: "/api/mp/v1/circles/{id}/mounts", Handler: m.auth(m.handleMount)},
 		module.Route{Method: http.MethodGet, Path: "/api/mp/v1/circles/{id}/mounts", Handler: m.auth(m.handleListMounts)},
@@ -176,6 +177,23 @@ func (m *Module) Register(r *module.Registry) error {
 }
 
 func (m *Module) Migrations() string { return migrations }
+
+// VersionedMigrations 迁移串改动后不能重跑旧 SQL（历史迁移含非幂等数据转换）；
+// 新增结构统一使用固定版本追加，不动 Migrations() 的哈希版本。
+func (m *Module) VersionedMigrations() []migrate.Migration {
+	return []migrate.Migration{{
+		Version: 2026121801,
+		Name:    "circle_announcement",
+		SQL: `
+ALTER TABLE cir_circle ADD COLUMN IF NOT EXISTS announcement varchar(200);
+UPDATE cir_circle c SET announcement = COALESCE((
+  SELECT f.text FROM cir_feed f
+  WHERE f.circle_id=c.id AND f.is_announcement AND f.status=0 AND f.text IS NOT NULL AND f.text <> ''
+  ORDER BY f.created_at DESC LIMIT 1
+), '') WHERE c.announcement IS NULL;
+`,
+	}}
+}
 
 // Facade 对外契约。
 func (m *Module) Facade() contract.Facade { return m }
@@ -243,8 +261,8 @@ func (m *Module) ListDemands(ctx context.Context, circleID, viewerID int64, limi
 func (m *Module) RenewDemand(ctx context.Context, demandID, userID int64) error {
 	return m.svc.RenewDemand(ctx, demandID, userID)
 }
-func (m *Module) PublishFeed(ctx context.Context, circleID, userID int64, text string, imageFileIDs []int64, announcement bool) (int64, error) {
-	return m.svc.PublishFeed(ctx, circleID, userID, text, imageFileIDs, announcement)
+func (m *Module) PublishFeed(ctx context.Context, circleID, userID int64, text string, imageFileIDs []int64) (int64, error) {
+	return m.svc.PublishFeed(ctx, circleID, userID, text, imageFileIDs)
 }
 func (m *Module) ExpireDemands(ctx context.Context) error { return m.svc.ExpireDemands(ctx) }
 
@@ -614,7 +632,7 @@ func (m *Module) adminFeeds(ctx context.Context, circleID int64) []map[string]an
 	for _, r := range rows {
 		nick := m.svc.DisplayName(ctx, r.AuthorID)
 		out = append(out, map[string]any{"id": strconv.FormatInt(r.ID, 10), "author_id": strconv.FormatInt(r.AuthorID, 10),
-			"author_name": nick, "text": r.Text, "is_announcement": r.Announcement, "status": r.Status, "created_at": r.Created.Unix()})
+			"author_name": nick, "text": r.Text, "status": r.Status, "created_at": r.Created.Unix()})
 	}
 	return out
 }
@@ -942,20 +960,36 @@ func (m *Module) handleRenewDemand(w http.ResponseWriter, req *http.Request) {
 
 func (m *Module) handlePublishFeed(w http.ResponseWriter, req *http.Request) {
 	var body struct {
-		Text           string  `json:"text"`
-		ImageFileIDs   []int64 `json:"image_file_ids"`
-		IsAnnouncement bool    `json:"is_announcement"`
+		Text         string  `json:"text"`
+		ImageFileIDs []int64 `json:"image_file_ids"`
 	}
 	if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
 		writeErr(w, codeParamInvalid, "参数错误")
 		return
 	}
-	id, err := m.svc.PublishFeed(req.Context(), pathID(req, "id"), userIDFrom(req.Context()), body.Text, body.ImageFileIDs, body.IsAnnouncement)
+	id, err := m.svc.PublishFeed(req.Context(), pathID(req, "id"), userIDFrom(req.Context()), body.Text, body.ImageFileIDs)
 	if err != nil {
 		writeCircleErr(w, err)
 		return
 	}
 	writeData(w, map[string]any{"id": strconv.FormatInt(id, 10)})
+}
+
+// handleUpdateAnnouncement 圈主编辑圈公告；不产生动态/通知，也不占发布额度。
+func (m *Module) handleUpdateAnnouncement(w http.ResponseWriter, req *http.Request) {
+	var body struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+		writeErr(w, codeParamInvalid, "参数错误")
+		return
+	}
+	text, err := m.svc.UpdateAnnouncement(req.Context(), pathID(req, "id"), userIDFrom(req.Context()), body.Text)
+	if err != nil {
+		writeCircleErr(w, err)
+		return
+	}
+	writeData(w, map[string]any{"announcement": text})
 }
 
 func (m *Module) handleDeleteFeed(w http.ResponseWriter, req *http.Request) {
@@ -1155,8 +1189,10 @@ func writeCircleErr(w http.ResponseWriter, err error) {
 		apperr.Write(w, apperr.BadRequest(codeInviteBad, "邀请码无效或已失效"))
 	case errors.Is(err, domain.ErrPostQuota):
 		apperr.Write(w, apperr.TooManyRequests(codePostQuota, "今日发布额度已满"))
-	case errors.Is(err, domain.ErrAnnounceQuota):
-		apperr.Write(w, apperr.TooManyRequests(codeAnnounceQuota, "公告额度已满"))
+	case errors.Is(err, domain.ErrAnnouncementOwnerOnly):
+		apperr.Write(w, apperr.Forbidden(codeNoPermission, "仅圈主可编辑圈公告"))
+	case errors.Is(err, domain.ErrAnnouncementTooLong):
+		apperr.Write(w, apperr.BadRequest(codeInvalidInput, "公告最多 100 字"))
 	case errors.Is(err, domain.ErrMountLimit):
 		apperr.Write(w, apperr.TooManyRequests(codeMountLimit, "该圈挂载已满"))
 	case errors.Is(err, domain.ErrRegionRequired), errors.Is(err, domain.ErrIndustryRequired):
@@ -1184,7 +1220,7 @@ func httpStatus(code int) int {
 		return http.StatusForbidden
 	case codeNotFound:
 		return http.StatusNotFound
-	case codeCircleLimit, codePostQuota, codeAnnounceQuota:
+	case codeCircleLimit, codePostQuota:
 		return http.StatusTooManyRequests
 	case codeParamInvalid, codeNotRealname, codeDuration, codeInviteBad, codeInvalidInput:
 		return http.StatusBadRequest

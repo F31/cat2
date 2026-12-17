@@ -57,7 +57,7 @@ export const circlesApi = {
       owner_name: string
       members: Array<{ user_id: string; nickname: string; joined_via: number; joined_at: number }>
       demands: Array<{ id: string; author_id: string; author_name: string; title: string; content: string; status: number; created_at: number }>
-      feeds: Array<{ id: string; author_id: string; author_name: string; text: string; is_announcement: boolean; status: number; created_at: number }>
+      feeds: Array<{ id: string; author_id: string; author_name: string; text: string; status: number; created_at: number }>
       mounts: Array<{ id: string; item_ref: string; item_title?: string; mount_type: number; approval_status: number; status: number; created_at: number }>
     }>('GET', `/admin/v1/circles/${id}`)
   },

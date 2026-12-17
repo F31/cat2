@@ -18,7 +18,7 @@ import (
 
 // rank 依赖阶梯（shared 最低，可被所有人依赖）。
 var rank = map[string]int{
-	"dict": -1, "media": -1, "entityref": -1, "blobstore": -1,
+	"dict": -1, "media": -1, "entityref": -1, "blobstore": -1, "cardview": -1, "displayname": -1,
 	"identity": 0, "trust": 0, "ai": 0,
 	"ops":     1, // 运维（死信重放）
 	"profile": 1, "msg": 1, "trade": 1, "social": 1,
@@ -28,6 +28,10 @@ var rank = map[string]int{
 	"discovery": 5,
 	"notice":    6,
 }
+
+// sharedContractAllow 跨模块只读适配器：这些 shared 包故意依赖稳定 contract，
+// 用于统一视图/名称解析，不持有业务状态；只允许 import 模块 contract，禁止 internal 实现。
+var sharedContractAllow = map[string]bool{"cardview": true, "displayname": true}
 
 // tablePrefix 表前缀即归属。
 var tablePrefix = map[string]string{
@@ -153,6 +157,9 @@ func checkGoFile(path, moduleName string, inInfra bool) []violation {
 		}
 		// 跨模块引用只能指向 contract 包；shared 轻量包（如 entityref）允许直接引用其根包
 		isSharedRoot := rank[owner] == -1 && p == "catcube/internal/shared/"+owner
+		if sharedContractAllow[moduleName] && strings.Contains(p, "/contract") {
+			continue
+		}
 		if !strings.Contains(p, "/contract") && !isSharedRoot {
 			vs = append(vs, violation{path, "边界", "跨模块只能 import 对方 contract 包: " + p})
 			continue

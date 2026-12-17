@@ -65,7 +65,8 @@ type CircleDetail struct {
 	CoverFileID   int64    `json:"cover_file_id,string,omitempty"`
 	RegionCode    string   `json:"region_code,omitempty"`
 	IndustryCodes []string `json:"industry_codes"`
-	MyRole        int16    `json:"my_role"` // 0非成员/1圈主/2成员
+	Announcement  string   `json:"announcement,omitempty"` // 自定义圈公告；空字符串表示默认欢迎语（仅成员可见）
+	MyRole        int16    `json:"my_role"`                // 0非成员/1圈主/2成员
 	Joined        bool     `json:"joined"`
 	Recommendable bool     `json:"recommendable"` // 新圈 7 天内不进推荐流
 	ApplyStatus   int16    `json:"apply_status"`  // 0未申请/1审核中/2已通过/3已拒绝
@@ -104,14 +105,13 @@ type CircleMember struct {
 
 // CircleFeed 圈内动态/公告。
 type CircleFeed struct {
-	ID             int64     `json:"id,string"`
-	CircleID       int64     `json:"circle_id,string"`
-	AuthorID       int64     `json:"author_id,string"`
-	AuthorName     string    `json:"author_name,omitempty"`
-	Text           string    `json:"text"`
-	ImageFileIDs   []int64   `json:"image_file_ids"`
-	IsAnnouncement bool      `json:"is_announcement"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID           int64     `json:"id,string"`
+	CircleID     int64     `json:"circle_id,string"`
+	AuthorID     int64     `json:"author_id,string"`
+	AuthorName   string    `json:"author_name,omitempty"`
+	Text         string    `json:"text"`
+	ImageFileIDs []int64   `json:"image_file_ids"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 // CircleApplication 入圈申请。
@@ -196,7 +196,7 @@ type Facade interface {
 	PublishDemand(ctx context.Context, circleID, userID int64, in DemandInput) (Demand, error)
 	ListDemands(ctx context.Context, circleID, viewerID int64, limit int) ([]Demand, error)
 	RenewDemand(ctx context.Context, demandID, userID int64) error
-	PublishFeed(ctx context.Context, circleID, userID int64, text string, imageFileIDs []int64, announcement bool) (int64, error)
+	PublishFeed(ctx context.Context, circleID, userID int64, text string, imageFileIDs []int64) (int64, error)
 	ExpireDemands(ctx context.Context) error
 
 	// 挂载与到猫立方里办（§6.6/6.7）

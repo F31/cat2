@@ -65,10 +65,10 @@ type Repo interface {
 	GetDemand(ctx context.Context, id int64) (infra.Demand, error)
 	ListDemands(ctx context.Context, circleID int64, limit int) ([]infra.Demand, error)
 	CountUserPostsToday(ctx context.Context, userID int64) (int, error)
-	CountAnnounceToday(ctx context.Context, circleID int64) (int, error)
+	SetAnnouncement(ctx context.Context, circleID int64, text string) error
 	RenewDemand(ctx context.Context, q infra.Querier, id int64, expire time.Time) error
 	ExpireDueDemands(ctx context.Context, limit int) ([]int64, error)
-	CreateFeed(ctx context.Context, q infra.Querier, id, circleID, authorID int64, text string, images []byte, announce bool) error
+	CreateFeed(ctx context.Context, q infra.Querier, id, circleID, authorID int64, text string, images []byte) error
 	GetFeed(ctx context.Context, id int64) (infra.Feed, error)
 	DeleteFeed(ctx context.Context, q infra.Querier, id, circleID int64) error
 	ListFeeds(ctx context.Context, circleID int64, limit int) ([]infra.Feed, error)
@@ -144,8 +144,6 @@ func (s *Service) settingInt(ctx context.Context, key string, def int) int {
 
 const (
 	feedMaxChars      = 50
-	postDailyLimit    = 3
-	announceDailyMax  = 3
 	defaultDemandDays = 30
 )
 
@@ -346,9 +344,13 @@ func (s *Service) Detail(ctx context.Context, viewerID, circleID int64) (contrac
 			}
 		}
 	}
+	announcement := ""
+	if joined {
+		announcement = c.Announcement
+	}
 	return contract.CircleDetail{
 		CircleBrief: toBrief(c), Intro: c.Intro, CoverFileID: c.CoverFileID, RegionCode: c.RegionCode,
-		IndustryCodes: c.Industry, MyRole: role, Joined: joined,
+		IndustryCodes: c.Industry, Announcement: announcement, MyRole: role, Joined: joined,
 		Recommendable: !time.Now().UTC().Before(c.RecommendableAt),
 		ApplyStatus:   apply, ApplyReason: reason,
 	}, nil
@@ -453,7 +455,7 @@ func (s *Service) ListFeeds(ctx context.Context, circleID, viewerID int64, limit
 	authorNames := s.DisplayNames(ctx, authorIDs)
 	for _, f := range rows {
 		item := contract.CircleFeed{ID: f.ID, CircleID: f.CircleID, AuthorID: f.AuthorID, Text: f.Text,
-			ImageFileIDs: f.ImageFileIDs, IsAnnouncement: f.IsAnnouncement, CreatedAt: f.CreatedAt}
+			ImageFileIDs: f.ImageFileIDs, CreatedAt: f.CreatedAt}
 		item.AuthorName = authorNames[f.AuthorID]
 		out = append(out, item)
 	}
@@ -1120,7 +1122,7 @@ func (s *Service) RenewDemand(ctx context.Context, demandID, userID int64) error
 }
 
 // PublishFeed 圈内动态/公告（公告仅圈主、每圈每日 ≤3 条不占个人额度）。
-func (s *Service) PublishFeed(ctx context.Context, circleID, userID int64, text string, imageFileIDs []int64, announcement bool) (int64, error) {
+func (s *Service) PublishFeed(ctx context.Context, circleID, userID int64, text string, imageFileIDs []int64) (int64, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return 0, domain.ErrInvalidInput
@@ -1135,40 +1137,27 @@ func (s *Service) PublishFeed(ctx context.Context, circleID, userID int64, text 
 	if c.Status != contract.CircleActive {
 		return 0, domain.ErrEnded
 	}
-	if announcement {
-		if c.OwnerUserID != userID {
-			return 0, domain.ErrNoPermission
+	if ok, err := s.isMemberOrOwner(ctx, circleID, userID); err != nil || !ok {
+		return 0, domain.ErrNoPermission
+	}
+	n, err := s.repo.CountUserPostsToday(ctx, userID)
+	if err != nil {
+		return 0, err
+	}
+	{
+		tier := quota.Tier(ctx, s.policy, userID)
+		limit := quota.Limit(ctx, s.settings, "quota.circle_post.daily", tier, 3)
+		if n >= int(limit) {
+			return 0, domain.ErrPostQuota
 		}
-		n, err := s.repo.CountAnnounceToday(ctx, circleID)
-		if err != nil {
-			return 0, err
-		}
-		if n >= s.settingInt(ctx, "circle.announce_daily_max", announceDailyMax) {
-			return 0, domain.ErrAnnounceQuota
-		}
-	} else {
-		if ok, err := s.isMemberOrOwner(ctx, circleID, userID); err != nil || !ok {
-			return 0, domain.ErrNoPermission
-		}
-		n, err := s.repo.CountUserPostsToday(ctx, userID)
-		if err != nil {
-			return 0, err
-		}
-		{
-			tier := quota.Tier(ctx, s.policy, userID)
-			limit := quota.Limit(ctx, s.settings, "quota.circle_post.daily", tier, 3)
-			if n >= int(limit) {
-				return 0, domain.ErrPostQuota
-			}
-			if ok, _ := quota.Take(ctx, s.pool, "quota.circle_post.daily", tier, userID, limit); !ok {
-				return 0, domain.ErrPostQuota
-			}
+		if ok, _ := quota.Take(ctx, s.pool, "quota.circle_post.daily", tier, userID, limit); !ok {
+			return 0, domain.ErrPostQuota
 		}
 	}
 	imgs, _ := json.Marshal(imageFileIDs)
 	id := int64(ids.New())
 	if err := s.pool.InTx(ctx, func(tx db.Tx) error {
-		if err := s.repo.CreateFeed(ctx, tx, id, circleID, userID, text, imgs, announcement); err != nil {
+		if err := s.repo.CreateFeed(ctx, tx, id, circleID, userID, text, imgs); err != nil {
 			return err
 		}
 		members, err := s.repo.ListMembers(ctx, circleID)
@@ -1182,7 +1171,7 @@ func (s *Service) PublishFeed(ctx context.Context, circleID, userID int64, text 
 			}
 			if err := s.publish(ctx, tx, contract.NewFeedPublished(ids.New().String(), contract.FeedPayload{
 				CircleID: circleID, FeedID: id, AuthorID: userID, UserID: uid,
-				CircleName: c.Name, Title: title, Announce: announcement,
+				CircleName: c.Name, Title: title,
 			})); err != nil {
 				return err
 			}
@@ -1192,6 +1181,25 @@ func (s *Service) PublishFeed(ctx context.Context, circleID, userID int64, text 
 		return 0, err
 	}
 	return id, nil
+}
+
+// 更新圈公告（仅圈主）；空字符串表示恢复默认欢迎语。
+func (s *Service) UpdateAnnouncement(ctx context.Context, circleID, userID int64, text string) (string, error) {
+	c, err := s.repo.GetCircle(ctx, circleID)
+	if err != nil {
+		return "", err
+	}
+	if c.OwnerUserID != userID {
+		return "", domain.ErrAnnouncementOwnerOnly
+	}
+	text = strings.TrimSpace(text)
+	if utf8.RuneCountInString(text) > domain.AnnouncementMaxChars {
+		return "", domain.ErrAnnouncementTooLong
+	}
+	if err := s.repo.SetAnnouncement(ctx, circleID, text); err != nil {
+		return "", err
+	}
+	return text, nil
 }
 
 // CirclesEndingSoon 窗口内结束的圈子（通知模块扫描；只读投影）。
