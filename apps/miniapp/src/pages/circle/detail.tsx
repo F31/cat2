@@ -10,6 +10,11 @@ import StateView from '../../components/StateView'
 import { useMediaURL } from '../../hooks/useMediaURL'
 
 const DEMAND_STATUS: Record<number, string> = { 0: '有效', 1: '已过期', 2: '已删除' }
+const FEED_PREVIEW_MAX = 50
+const feedText = (text: string) => {
+  const chars = Array.from(text || '')
+  return chars.length > FEED_PREVIEW_MAX ? `${chars.slice(0, FEED_PREVIEW_MAX).join('')}…` : (text || '')
+}
 
 // 圈详情：游客/非成员仅关于本圈+申请；成员看公告/动态/需求/挂载/成员；圈主可审核入圈申请。
 export default function CircleDetail() {
@@ -234,7 +239,7 @@ export default function CircleDetail() {
   const kickMember = async (m: CircleMember) => {
     const r = await Taro.showModal({
       title: '移出成员',
-      content: `确认把「${m.nickname || `用户 ${m.user_id}`}」移出圈子？对方可凭邀请码重新加入。`,
+      content: `确认把「${m.nickname || '圈成员'}」移出圈子？对方可凭邀请码重新加入。`,
       confirmText: '移出',
       confirmColor: '#C2410C',
     }).catch(() => null)
@@ -401,12 +406,12 @@ export default function CircleDetail() {
             <>
           <View className="detail-block">
             {feeds.map((f) => (
-              <View key={f.id} className="menu__item">
+              <View key={f.id} className="menu__item menu__item--block">
                 <View className="menu__row">
-                  <Text>{f.author_name || f.author_id}</Text>
+                  <Text>{f.author_name || '圈成员'}</Text>
                   {f.is_announcement ? <Text className="row-tag">公告</Text> : null}
                 </View>
-                <Text className="detail-block__body">{f.text}</Text>
+                <Text className="detail-block__body circle-feed__text">{feedText(f.text)}</Text>
                 <Text className="form-field__label">{f.created_at?.slice(0, 16).replace('T', ' ')}</Text>
                 {isOwner || f.author_id === myUserId ? (
                   <Text className="row-action" onClick={() => void deleteFeed(f)}>删除</Text>
@@ -419,13 +424,11 @@ export default function CircleDetail() {
           <View className="detail-block">
             <Text className="detail-block__title">圈内需求</Text>
             {demands.map((d) => (
-              <View key={d.id} className="menu__item">
-                <View className="menu__row">
-                  <Text>{d.title}</Text>
-                  <Text className="row-tag">{d.transfer_ref ? '已转入猫立方' : DEMAND_STATUS[d.status] ?? d.status}</Text>
-                </View>
-                <Text className="detail-block__body">{d.content}</Text>
+              <View key={d.id} className="menu__item menu__item--block">
+                <Text className="circle-demand__title">{d.title}</Text>
+                <Text className="detail-block__body circle-demand__body">{d.content}</Text>
                 <View className="menu__row-extra">
+                  <Text className="row-tag">{d.transfer_ref ? '已转入猫立方' : DEMAND_STATUS[d.status] ?? d.status}</Text>
                   {d.status === 1 ? (
                     <Text className="row-action" onClick={() => void renew(d)}>续期</Text>
                   ) : null}
@@ -444,7 +447,7 @@ export default function CircleDetail() {
           <View className="detail-block">
             <Text className="detail-block__title">圈内活动 / 会议</Text>
             {mounts.filter(isTimedMounted).map((m) => (
-              <View key={m.id} className="menu__item" onClick={() => openMount(m)}>
+              <View key={m.id} className="menu__item menu__item--block" onClick={() => openMount(m)}>
                 <View className="menu__row">
                   <Text>{m.title || m.item_ref}</Text>
                   <Text className="row-tag">{m.kind === 'event' ? '活动' : '会议'}</Text>
@@ -465,7 +468,7 @@ export default function CircleDetail() {
           <View className="detail-block">
             <Text className="detail-block__title">挂载内容（{mounts.filter((m) => !isTimedMounted(m)).length}）</Text>
             {mounts.filter((m) => !isTimedMounted(m)).map((m) => (
-              <View key={m.id} className="menu__item" onClick={() => openMount(m)}>
+              <View key={m.id} className="menu__item menu__item--block" onClick={() => openMount(m)}>
                 <View className="menu__row">
                   <Text>{m.title || m.item_ref}</Text>
                   <Text className="row-tag">{mountLabel(m)}</Text>
@@ -492,7 +495,7 @@ export default function CircleDetail() {
             {members.map((m) => (
               <View key={m.user_id} className="detail-block__row">
                 <Text className="detail-block__body">
-                  {m.nickname || `用户 ${m.user_id}`} · {m.role === 1 ? '圈主' : '成员'}
+                  {m.nickname || '圈成员'} · {m.role === 1 ? '圈主' : '成员'}
                 </Text>
                 {/* 圈主可移出成员（不能移出自己） */}
                 {isOwner && m.user_id !== myUserId && m.role !== 1 ? (

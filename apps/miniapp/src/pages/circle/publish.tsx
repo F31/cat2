@@ -7,7 +7,9 @@ import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { getToken } from '../../utils/token'
 
-// 圈内发布：需求（标题≤30/内容≤500/有效期/可见范围普通仅本圈、会员全平台）或动态/公告。
+const FEED_MAX = 50
+
+// 圈内发布：需求（标题≤30/内容≤500/有效期/可见范围普通仅本圈、会员全平台）或动态/公告（≤50字）。
 export default function CirclePublish() {
   const router = useRouter()
   const id = router.params.id ?? ''
@@ -15,6 +17,7 @@ export default function CirclePublish() {
   const [tab, setTab] = useState<'demand' | 'feed'>('demand')
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
+  const [feedContent, setFeedContent] = useState('')
   const [scope, setScope] = useState(1)
   const [announcement, setAnnouncement] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -36,14 +39,24 @@ export default function CirclePublish() {
         }
         await api.publishCircleDemand(id, { title, content, scope })
       } else {
-        await api.publishCircleFeed(id, content, announcement)
+        const feedText = feedContent.trim()
+        if (!feedText) {
+          Taro.showToast({ title: '请输入动态内容', icon: 'none' })
+          return
+        }
+        if (Array.from(feedText).length > FEED_MAX) {
+          Taro.showToast({ title: `动态内容最多${FEED_MAX}字`, icon: 'none' })
+          return
+        }
+        await api.publishCircleFeed(id, feedText, announcement)
       }
       Taro.showToast({ title: '已发布', icon: 'success' })
       setTimeout(() => Taro.navigateBack(), 600)
     } catch (e) {
       const code = e && typeof e === 'object' && 'code' in e ? (e as { code: number }).code : 0
+      const msg = e && typeof e === 'object' && 'message' in e ? String((e as { message?: string }).message || '') : ''
       Taro.showToast({
-        title: code === 140008 ? '今日发布额度已满（3/日）' : code === 140009 ? '公告额度已满（3/圈/日）' : '发布失败',
+        title: code === 140008 ? '今日发布额度已满（3/日）' : code === 140009 ? '公告额度已满（3/圈/日）' : msg || '发布失败',
         icon: 'none',
       })
     } finally {
@@ -77,7 +90,16 @@ export default function CirclePublish() {
         </>
       ) : (
         <>
-          <FormField label="内容" required value={content} onChange={setContent} multiline maxLength={500} placeholder="请输入动态内容" />
+          <FormField
+            label={`内容（≤${FEED_MAX} 字）`}
+            required
+            value={feedContent}
+            onChange={setFeedContent}
+            multiline
+            maxLength={FEED_MAX}
+            placeholder={`请输入动态内容（最多 ${FEED_MAX} 字）`}
+          />
+          <Text className="form-field__hint">{Array.from(feedContent).length}/{FEED_MAX}</Text>
           {isOwner ? (
             <View className="agreement" onClick={() => setAnnouncement(!announcement)}>
               <Text className={announcement ? 'checkbox checkbox--on' : 'checkbox'}>{announcement ? '✓' : ''}</Text>

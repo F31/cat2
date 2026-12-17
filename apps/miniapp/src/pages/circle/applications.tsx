@@ -56,7 +56,7 @@ export default function CircleApplications() {
   const row = (a: CircleApplication, actionable: boolean) => (
     <View key={a.id} className="menu__item">
       <View className="menu__row">
-        <Text>{a.nickname || `用户 ${a.applicant_id}`}</Text>
+        <Text>{a.nickname || '申请人'}</Text>
         <Text className="row-tag">{STATUS[a.status] ?? a.status}</Text>
       </View>
       <Text className="form-field__label">申请时间 {a.created_at?.slice(0, 16).replace('T', ' ')}</Text>
@@ -94,7 +94,7 @@ export default function CircleApplications() {
         <View className="auth-mask">
           <View className="auth-modal">
             <Text className="auth-modal__title">拒绝入圈申请</Text>
-            <Text className="auth-modal__row">申请人：{rejecting.nickname || rejecting.applicant_id}</Text>
+            <Text className="auth-modal__row">申请人：{rejecting.nickname || '申请人'}</Text>
             <Input
               className="search-row__input"
               value={reason}

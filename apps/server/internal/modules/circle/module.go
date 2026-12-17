@@ -29,6 +29,7 @@ import (
 	"catcube/internal/modules/circle/internal/infra"
 	contentcontract "catcube/internal/modules/content/contract"
 	idcontract "catcube/internal/modules/identity/contract"
+	profilecontract "catcube/internal/modules/profile/contract"
 	"catcube/internal/ports"
 	"catcube/internal/shared/entityref"
 )
@@ -40,6 +41,7 @@ type Deps struct {
 	Pool      *db.Pool
 	Bus       *eventbus.Bus
 	Identity  idcontract.Facade
+	Profile   profilecontract.Facade
 	Policy    *policy.Engine
 	Encryptor *sensitive.Encryptor
 	Entities  *entityref.Registry
@@ -60,7 +62,7 @@ func New(deps Deps) *Module { return &Module{deps: deps} }
 
 func (m *Module) Name() string        { return "circle" }
 func (m *Module) Rank() module.Rank   { return module.RankR4 }
-func (m *Module) DependsOn() []string { return []string{"identity", "content"} }
+func (m *Module) DependsOn() []string { return []string{"identity", "profile", "content"} }
 
 // circle 错误码（contracts/errors/README.md 14 段）。
 const (
@@ -88,7 +90,7 @@ const (
 func (m *Module) Register(r *module.Registry) error {
 	m.svc = app.New(app.Options{
 		Repo: infra.NewStore(m.deps.Pool), Pool: m.deps.Pool, Bus: m.deps.Bus,
-		Policy: m.deps.Policy, Identity: m.deps.Identity, Encryptor: m.deps.Encryptor,
+		Policy: m.deps.Policy, Identity: m.deps.Identity, Profile: m.deps.Profile, Encryptor: m.deps.Encryptor,
 		Content: m.deps.Content, Cube: m.deps.Cube, Settings: m.deps.Settings,
 	})
 	if m.deps.Settings != nil {
@@ -573,10 +575,7 @@ func (m *Module) handleAdminDetail(w http.ResponseWriter, req *http.Request) {
 		writeErr(w, 140001, "圈子不存在")
 		return
 	}
-	ownerName := ""
-	if b, err := m.deps.Identity.UserBrief(req.Context(), cr.OwnerID); err == nil {
-		ownerName = b.Nickname
-	}
+	ownerName := m.svc.DisplayName(req.Context(), cr.OwnerID)
 	c := map[string]any{"id": strconv.FormatInt(id, 10), "name": cr.Name, "intro": cr.Intro, "type": cr.Type,
 		"status": cr.Status, "owner_user_id": strconv.FormatInt(cr.OwnerID, 10), "member_count": cr.Members,
 		"region_code": cr.Region, "created_at": cr.Created.Unix()}
@@ -587,10 +586,7 @@ func (m *Module) handleAdminDetail(w http.ResponseWriter, req *http.Request) {
 	rows, _ := st.CircleMembers(req.Context(), id)
 	memberItems := []map[string]any{}
 	for _, r := range rows {
-		nick := ""
-		if b, err := m.deps.Identity.UserBrief(req.Context(), r.UserID); err == nil {
-			nick = b.Nickname
-		}
+		nick := m.svc.DisplayName(req.Context(), r.UserID)
 		memberItems = append(memberItems, map[string]any{"user_id": strconv.FormatInt(r.UserID, 10),
 			"nickname": nick, "joined_via": r.Via, "joined_at": r.Joined.Unix()})
 	}
@@ -605,10 +601,7 @@ func (m *Module) adminDemands(ctx context.Context, circleID int64) []map[string]
 	rows, _ := infra.NewStore(m.deps.Pool).AdminDemands(ctx, circleID)
 	out := []map[string]any{}
 	for _, r := range rows {
-		nick := ""
-		if b, err := m.deps.Identity.UserBrief(ctx, r.AuthorID); err == nil {
-			nick = b.Nickname
-		}
+		nick := m.svc.DisplayName(ctx, r.AuthorID)
 		out = append(out, map[string]any{"id": strconv.FormatInt(r.ID, 10), "author_id": strconv.FormatInt(r.AuthorID, 10),
 			"author_name": nick, "title": r.Title, "content": r.Content, "status": r.Status, "created_at": r.Created.Unix()})
 	}
@@ -619,10 +612,7 @@ func (m *Module) adminFeeds(ctx context.Context, circleID int64) []map[string]an
 	rows, _ := infra.NewStore(m.deps.Pool).AdminFeeds(ctx, circleID)
 	out := []map[string]any{}
 	for _, r := range rows {
-		nick := ""
-		if b, err := m.deps.Identity.UserBrief(ctx, r.AuthorID); err == nil {
-			nick = b.Nickname
-		}
+		nick := m.svc.DisplayName(ctx, r.AuthorID)
 		out = append(out, map[string]any{"id": strconv.FormatInt(r.ID, 10), "author_id": strconv.FormatInt(r.AuthorID, 10),
 			"author_name": nick, "text": r.Text, "is_announcement": r.Announcement, "status": r.Status, "created_at": r.Created.Unix()})
 	}
@@ -840,10 +830,7 @@ func (m *Module) handleCard(w http.ResponseWriter, req *http.Request) {
 		writeCircleErr(w, err)
 		return
 	}
-	ownerName := ""
-	if b, err := m.deps.Identity.UserBrief(req.Context(), d.OwnerUserID); err == nil {
-		ownerName = b.Nickname
-	}
+	ownerName := m.svc.DisplayName(req.Context(), d.OwnerUserID)
 	if ownerName == "" {
 		ownerName = "圈主"
 	}
@@ -1174,6 +1161,8 @@ func writeCircleErr(w http.ResponseWriter, err error) {
 		apperr.Write(w, apperr.TooManyRequests(codeMountLimit, "该圈挂载已满"))
 	case errors.Is(err, domain.ErrRegionRequired), errors.Is(err, domain.ErrIndustryRequired):
 		apperr.Write(w, apperr.BadRequest(codeInvalidInput, err.Error()))
+	case errors.Is(err, domain.ErrFeedTooLong):
+		apperr.Write(w, apperr.BadRequest(codeInvalidInput, "动态内容最多50字"))
 	case errors.Is(err, domain.ErrInvalidInput):
 		apperr.Write(w, apperr.BadRequest(codeInvalidInput, "参数错误"))
 	case errors.Is(err, domain.ErrNotMember):

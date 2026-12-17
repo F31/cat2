@@ -80,6 +80,7 @@ var (
 	ErrNoPermission     = errors.New("circle: 无权操作该圈子")
 	ErrInviteInvalid    = errors.New("circle: 邀请链接无效或已失效")
 	ErrInvalidInput     = errors.New("circle: 需求/动态字段校验失败")
+	ErrFeedTooLong      = errors.New("circle: 动态内容最多50字")
 	ErrPostQuota        = errors.New("circle: 圈内发布每日额度已满（跨圈合计 3 条）")
 	ErrAnnounceQuota    = errors.New("circle: 公告每日额度已满（每圈 3 条）")
 	ErrMountLimit       = errors.New("circle: 挂载数已达单圈上限")

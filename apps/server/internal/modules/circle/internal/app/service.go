@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"catcube/internal/kernel/db"
 	"catcube/internal/kernel/eventbus"
@@ -21,6 +22,7 @@ import (
 	"catcube/internal/modules/circle/internal/infra"
 	contentcontract "catcube/internal/modules/content/contract"
 	idcontract "catcube/internal/modules/identity/contract"
+	profilecontract "catcube/internal/modules/profile/contract"
 	"catcube/pkg/ids"
 )
 
@@ -90,6 +92,7 @@ type Options struct {
 	Bus       *eventbus.Bus
 	Policy    *policy.Engine
 	Identity  idcontract.Facade
+	Profile   profilecontract.Facade
 	Encryptor *sensitive.Encryptor
 	Content   contentcontract.Facade
 	Cube      CubeFacade
@@ -104,6 +107,7 @@ type Service struct {
 	bus      *eventbus.Bus
 	policy   *policy.Engine
 	identity idcontract.Facade
+	profile  profilecontract.Facade
 	enc      *sensitive.Encryptor
 	content  contentcontract.Facade
 	cube     CubeFacade
@@ -111,8 +115,24 @@ type Service struct {
 }
 
 func New(o Options) *Service {
-	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, policy: o.Policy, identity: o.Identity,
+	return &Service{repo: o.Repo, pool: o.Pool, bus: o.Bus, policy: o.Policy, identity: o.Identity, profile: o.Profile,
 		enc: o.Encryptor, content: o.Content, cube: o.Cube, settings: o.Settings}
+}
+
+// DisplayName 优先取名片展示名（组织账号为组织名），再无昵称时回退身份昵称。
+// 组织账号的 idn_user.nickname 可能为空，圈子成员/动态不能因此显示用户 ID。
+func (s *Service) DisplayName(ctx context.Context, uid int64) string {
+	if s.profile != nil {
+		if c, err := s.profile.CardOf(ctx, uid); err == nil && strings.TrimSpace(c.Name) != "" {
+			return strings.TrimSpace(c.Name)
+		}
+	}
+	if s.identity != nil {
+		if b, err := s.identity.UserBrief(ctx, uid); err == nil {
+			return strings.TrimSpace(b.Nickname)
+		}
+	}
+	return ""
 }
 
 // settingInt 读运营参数（后台可改）；未配置/读取失败时回落默认值，保证不影响主流程。
@@ -128,6 +148,7 @@ func (s *Service) settingInt(ctx context.Context, key string, def int) int {
 }
 
 const (
+	feedMaxChars      = 50
 	postDailyLimit    = 3
 	announceDailyMax  = 3
 	defaultDemandDays = 30
@@ -355,11 +376,7 @@ func (s *Service) Discover(ctx context.Context, viewerID int64, f contract.Disco
 		item := contract.CircleDiscoverItem{
 			CircleBrief: toBrief(c), Intro: c.Intro, RegionCode: c.RegionCode, CreatedAt: c.CreatedAt,
 		}
-		if s.identity != nil {
-			if b, err := s.identity.UserBrief(ctx, c.OwnerUserID); err == nil {
-				item.OwnerName = b.Nickname
-			}
-		}
+		item.OwnerName = s.DisplayName(ctx, c.OwnerUserID)
 		if viewerID > 0 {
 			if c.OwnerUserID == viewerID {
 				item.Joined, item.ApplyStatus = true, contract.ApplyApproved
@@ -394,12 +411,7 @@ func (s *Service) MemberItems(ctx context.Context, circleID, viewerID int64) ([]
 	out := make([]contract.CircleMember, 0, len(rows)+1)
 	seenOwner := false
 	add := func(uid int64, role, via int16, at time.Time) {
-		nick := ""
-		if s.identity != nil {
-			if b, err := s.identity.UserBrief(ctx, uid); err == nil {
-				nick = b.Nickname
-			}
-		}
+		nick := s.DisplayName(ctx, uid)
 		out = append(out, contract.CircleMember{UserID: uid, Nickname: nick, Role: role, JoinedVia: via, JoinedAt: at})
 		if uid == c.OwnerUserID {
 			seenOwner = true
@@ -431,11 +443,7 @@ func (s *Service) ListFeeds(ctx context.Context, circleID, viewerID int64, limit
 	for _, f := range rows {
 		item := contract.CircleFeed{ID: f.ID, CircleID: f.CircleID, AuthorID: f.AuthorID, Text: f.Text,
 			ImageFileIDs: f.ImageFileIDs, IsAnnouncement: f.IsAnnouncement, CreatedAt: f.CreatedAt}
-		if s.identity != nil {
-			if b, err := s.identity.UserBrief(ctx, f.AuthorID); err == nil {
-				item.AuthorName = b.Nickname
-			}
-		}
+		item.AuthorName = s.DisplayName(ctx, f.AuthorID)
 		out = append(out, item)
 	}
 	return out, nil
@@ -483,11 +491,7 @@ func (s *Service) ListApplications(ctx context.Context, circleID, ownerID int64,
 	for _, a := range rows {
 		item := contract.CircleApplication{ID: a.ID, CircleID: a.CircleID, ApplicantID: a.ApplicantID,
 			Status: contractApplyStatus(a.Status), Reason: a.Reason, CreatedAt: a.CreatedAt}
-		if s.identity != nil {
-			if b, err := s.identity.UserBrief(ctx, a.ApplicantID); err == nil {
-				item.Nickname = b.Nickname
-			}
-		}
+		item.Nickname = s.DisplayName(ctx, a.ApplicantID)
 		out = append(out, item)
 	}
 	return out, nil
@@ -1094,6 +1098,13 @@ func (s *Service) RenewDemand(ctx context.Context, demandID, userID int64) error
 
 // PublishFeed 圈内动态/公告（公告仅圈主、每圈每日 ≤3 条不占个人额度）。
 func (s *Service) PublishFeed(ctx context.Context, circleID, userID int64, text string, imageFileIDs []int64, announcement bool) (int64, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return 0, domain.ErrInvalidInput
+	}
+	if utf8.RuneCountInString(text) > feedMaxChars {
+		return 0, domain.ErrFeedTooLong
+	}
 	c, err := s.repo.GetCircle(ctx, circleID)
 	if err != nil {
 		return 0, err
