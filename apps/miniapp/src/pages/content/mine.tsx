@@ -6,6 +6,7 @@ import { View, Text, Button } from '@tarojs/components'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import StateView from '../../components/StateView'
+import { useContentSchemas } from '../../hooks/useContentSchema'
 
 interface MineItem {
   id: string
@@ -43,7 +44,8 @@ export default function MyContents() {
     void load(kind)
   })
 
-  const kinds = [{ key: '', label: '全部' }, ...KINDS]
+  const schemas = useContentSchemas()
+  const kinds = [{ key: '', label: '全部' }, ...KINDS.map((k) => ({ ...k, label: schemas[k.key]?.label || k.label }))]
   const kindLabel = (k: string) => kinds.find((x) => x.key === k)?.label ?? '内容'
 
   const remove = async (it: MineItem) => {

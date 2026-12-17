@@ -2,7 +2,6 @@ import { fontClass } from '../../services/font'
 import { useEffect, useState } from 'react'
 import Taro, { useRouter } from '@tarojs/taro'
 import { View, Text, Button, Picker } from '@tarojs/components'
-import type { ContentKindSchema } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { draftPublish, AI_PUBLISH } from '../../services/ai'
 import { ensureLogin } from '../../services/auth'
@@ -13,28 +12,17 @@ import DateTimeField from '../../components/DateTimeField'
 import TagPicker from '../../components/TagPicker'
 import Uploader from '../../components/Uploader'
 import { FIELDS, KINDS } from '../../services/contentMeta'
+import { useContentSchemas } from '../../hooks/useContentSchema'
 
 export default function Publish() {
   const router = useRouter()
   const editId = router.params.id ?? ''
   const isEdit = !!editId
+  const schema = useContentSchemas()
 
   useEffect(() => {
     if (!getToken()) {
       void Taro.redirectTo({ url: '/pages/auth/enter' })
-    }
-  }, [])
-  useEffect(() => {
-    let alive = true
-    void api
-      .contentKinds()
-      .then((res) => {
-        if (!alive) return
-        setSchema(Object.fromEntries(res.items.map((it) => [it.kind, it])))
-      })
-      .catch(() => undefined)
-    return () => {
-      alive = false
     }
   }, [])
   const [loadingEdit, setLoadingEdit] = useState(isEdit)
@@ -46,7 +34,6 @@ export default function Publish() {
   const [need, setNeed] = useState<string[]>([])
   const [offer, setOffer] = useState<string[]>([])
   const [fields, setFields] = useState<Record<string, string | string[]>>({})
-  const [schema, setSchema] = useState<Record<string, ContentKindSchema>>({})
   const [submitting, setSubmitting] = useState(false)
   const [publishReady, setPublishReady] = useState<boolean | null>(null)
   const [aiCallID, setAiCallID] = useState('')

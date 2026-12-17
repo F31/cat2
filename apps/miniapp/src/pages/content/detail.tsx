@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from 'react'
 import Taro, { useRouter, useShareAppMessage } from '@tarojs/taro'
 import { requireOnboarded, isOnboardRequiredError, promptOnboardRequired } from '../../services/onboardGate'
 import { View, Text, Button } from '@tarojs/components'
-import { ApiError, type ContentKindSchema, type DetailData, type SignupState, type CircleMount } from '@catcube/api-client'
+import { ApiError, type DetailData, type SignupState, type CircleMount } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
 import { getToken } from '../../utils/token'
 import { useLoginState } from '../../hooks/useLoginState'
 import { useRegionName } from '../../hooks/useRegionName'
+import { useContentSchemas } from '../../hooks/useContentSchema'
 import StateView from '../../components/StateView'
 import SubscribeAsk from '../../components/SubscribeAsk'
 import { askSubscribe } from '../../services/subscribe'
@@ -37,7 +38,7 @@ export default function ContentDetail() {
   const [myUserId, setMyUserId] = useState('')
   const [mounting, setMounting] = useState(false)
   const [mounts, setMounts] = useState<CircleMount[]>([])
-  const [schemas, setSchemas] = useState<Record<string, ContentKindSchema>>({})
+  const schemas = useContentSchemas()
   // 登录态必须是可响应的：冷启动瞬间令牌可能尚未恢复，直接用 getToken() 会把页面
   // 固化成"未登录"（一直显示「去登录」），直到下次进入页面才恢复。
   const { logged: loggedIn, settling: authSettling } = useLoginState()
@@ -85,19 +86,6 @@ export default function ContentDetail() {
   useEffect(() => {
     void Taro.showShareMenu({ withShareTicket: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  useEffect(() => {
-    let alive = true
-    void api
-      .contentKinds()
-      .then((res) => {
-        if (alive) setSchemas(Object.fromEntries(res.items.map((it) => [it.kind, it])))
-      })
-      .catch(() => undefined)
-    return () => {
-      alive = false
-    }
   }, [])
 
   const loadMounts = async () => {
