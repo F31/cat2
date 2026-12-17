@@ -1,7 +1,7 @@
 import { fontClass } from '../../services/font'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Taro, { useDidShow, useShareAppMessage } from '@tarojs/taro'
-import { View, Text, Button, Input, Canvas, Image } from '@tarojs/components'
+import { View, Text, Button, Canvas, Image } from '@tarojs/components'
 import type { Card, Completion, Member, Me, PersonalOrgEntry } from '@catcube/api-client'
 import { api } from '../../services/request'
 import { ensureLogin } from '../../services/auth'
@@ -15,10 +15,10 @@ import { useMediaURL } from '../../hooks/useMediaURL'
 import { useShareCover } from '../../hooks/useShareCover'
 import { simplifyOrgRelationMark, simplifyPersonalCertMark } from '../../services/certBadges'
 import { useAuthGate } from '../../hooks/useAuthGate'
+import { LEVEL_LABEL } from '../../services/memberLabels'
+import { PLACEHOLDER_NAME } from '../../services/profile'
 
-const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员', 3: 'SVIP 会员' }
 const NO_BADGES: string[] = []
-const VERIFIED_BADGES: string[] = ['已认证']
 
 // 我的 Tab：名片摘要 + 会员状态 + 完善资料 + 收藏/发布/关注入口。
 export default function Mine() {
@@ -36,19 +36,12 @@ export default function Mine() {
   const [contactPhone, setContactPhone] = useState('')
   const [onboardingAvatar, setOnboardingAvatar] = useState('')
   const [avatarFailed, setAvatarFailed] = useState(false)
-  const [editingNick, setEditingNick] = useState(false)
-  const [nickInput, setNickInput] = useState('')
-  const nickRef = useRef('')
-  const [savingNick, setSavingNick] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
 
   // 历史数据里昵称/姓名被写成平台占位名，展示时视为「未设置」
-  const PLACEHOLDER_NAME = '猫平方用户'
   const cardName = (card?.name ?? '').trim()
   const displayName = cardName && cardName !== PLACEHOLDER_NAME ? cardName : ''
-  const nickName = (me?.nickname ?? '').trim()
-  const displayNick = nickName && nickName !== PLACEHOLDER_NAME ? nickName : ''
   const phoneMasked = me?.phone_masked ?? ''
   const maskPhone = (p: string) => p.replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2')
   const phoneDisplay = contactPhone ? maskPhone(contactPhone) : phoneMasked
@@ -132,51 +125,6 @@ export default function Mine() {
       setError(true)
     } finally {
       setLoading(false)
-    }
-  }
-
-  const startEditNick = () => {
-    nickRef.current = displayNick
-    setNickInput(displayNick)
-    setEditingNick(true)
-  }
-
-  // 双击顶部昵称进入编辑；单击不响应，避免误触。
-  const lastNickTap = useRef(0)
-  const onNickTap = () => {
-    const now = Date.now()
-    if (now - lastNickTap.current < 350) {
-      lastNickTap.current = 0
-      startEditNick()
-      return
-    }
-    lastNickTap.current = now
-  }
-
-  const saveNick = async (raw?: string) => {
-    if (savingNick) return
-    const value = (raw ?? nickRef.current ?? nickInput).trim()
-    if (!value) {
-      setEditingNick(false)
-      Taro.showToast({ title: '昵称不能为空', icon: 'none' })
-      return
-    }
-    if (Array.from(value).length > 20) {
-      Taro.showToast({ title: '昵称最多 20 个字符', icon: 'none' })
-      setEditingNick(false)
-      return
-    }
-    setSavingNick(true)
-    try {
-      const updated = await api.updateMe(value)
-      setMe((prev) => (prev ? { ...prev, ...updated } : updated))
-      setEditingNick(false)
-      Taro.showToast({ title: '昵称已更新', icon: 'success' })
-    } catch (e) {
-      setEditingNick(false)
-      Taro.showToast({ title: e instanceof Error ? e.message : '保存失败', icon: 'none' })
-    } finally {
-      setSavingNick(false)
     }
   }
 

@@ -37,7 +37,6 @@ const ORG_KIND: Record<string, string> = {
 const KIND_LABEL: Record<string, string> = { project: '项目', product: '产品', meeting: '会议', event: '活动' }
 const DEFAULT_AVATAR = require('../../assets/default-avatar.png')
 const NO_BADGES: string[] = []
-const VERIFIED_BADGES: string[] = ['已认证']
 
 // 名片分享页：/pages/card/index?ref=user:<id>（游客可看公开字段；手机号按会员权益/本人可见）
 export default function CardShow() {
@@ -52,17 +51,12 @@ export default function CardShow() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [isOwner, setIsOwner] = useState(false)
-  const [myPhone, setMyPhone] = useState('')
-  const [revealed, setRevealed] = useState('')
-  const [contactBusy, setContactBusy] = useState(false)
   const [following, setFollowing] = useState(false)
   const [followBusy, setFollowBusy] = useState(false)
   const [messageBusy, setMessageBusy] = useState(false)
   const [works, setWorks] = useState<Array<{ id: string; kind: string; title: string }>>([])
   // 认证标识（已实名/企业认证…），分享封面优先展示
-  const [badges, setBadges] = useState<string[]>([])
   // 已通过认证标签（个人认证/个人组织认证/企业认证…）
-  const [certLabels, setCertLabels] = useState<string[]>([])
   const [personalOrgs, setPersonalOrgs] = useState<PersonalOrgEntry[]>([])
   const [realnameVerified, setRealnameVerified] = useState(false)
   // 已通过认证展示内容（名称 + 明细）
@@ -112,7 +106,7 @@ export default function CardShow() {
   const [avatarFailed, setAvatarFailed] = useState(false)
   useEffect(() => setAvatarFailed(false), [avatarURL])
   // 登录态可响应：冷启动/令牌失效恢复后，关注、私信、联系方式等立即跟着变
-  const { logged: loggedIn, settling: authSettling } = useLoginState()
+  const { logged: loggedIn } = useLoginState()
 
   useEffect(() => {
     if (loggedIn) {
@@ -157,9 +151,7 @@ export default function CardShow() {
       setCard(c)
       setFollowing(Boolean(d.following))
       setWorks((d.works ?? []).map((w) => ({ id: w.id, kind: w.kind, title: w.title })))
-      setBadges((d.badges ?? []).map((b) => b.label))
       setRealnameVerified((d.badges ?? []).some((b) => b.code === 'realname' || b.label === '实名' || b.label === '已实名'))
-      setCertLabels(d.cert_labels ?? [])
       // 个人组织信息由下方「组织与职务」列表展示，认证信息里不再重复个人组织认证
       setCertMarks((d.cert_marks ?? []).filter((m) => !m.startsWith('个人组织认证')))
       setPersonalOrgs(d.personal_orgs ?? [])
@@ -173,8 +165,6 @@ export default function CardShow() {
         const me = await api.me()
         if (me.id === c.user_id) {
           setIsOwner(true)
-          const mc = await api.myContact()
-          setMyPhone(mc.phone || '')
           // 本人分享：现签一个令牌，带上它别人才能看完整资料
           const link = await api.myShareLink().catch(() => null)
           if (link?.share_path) setSharePath(link.share_path)
@@ -263,33 +253,6 @@ export default function CardShow() {
       }
     } finally {
       setMessageBusy(false)
-    }
-  }
-
-  const revealContact = async () => {
-    if (contactBusy) return
-    setContactBusy(true)
-    try {
-      const res = await api.contactOf(ref)
-      setRevealed(res.phone || '')
-    } catch (e) {
-      const code = (e as { code?: number }).code
-      if (code === 120007) {
-        Taro.showModal({
-          title: '查看手机号需要会员权益',
-          content: '开通会员后可查看对方联系方式。',
-          confirmText: '去开通',
-          success: (r) => {
-            if (r.confirm) void Taro.navigateTo({ url: '/pages/member/open' })
-          },
-        })
-      } else if (code === 2) {
-        void Taro.navigateTo({ url: '/pages/auth/enter' })
-      } else {
-        Taro.showToast({ title: '获取失败，请稍后重试', icon: 'none' })
-      }
-    } finally {
-      setContactBusy(false)
     }
   }
 

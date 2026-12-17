@@ -132,9 +132,3 @@ func NewReportConfirmed(id string, p ReportPayload) eventbus.Event {
 func NewReportRejected(id string, p ReportPayload) eventbus.Event {
 	return newEvent(id, EventReportRejected, p)
 }
-func NewApportionFormed(id string, p ApportionPayload) eventbus.Event {
-	return newEvent(id, EventApportionFormed, p)
-}
-func NewApportionFailed(id string, p ApportionPayload) eventbus.Event {
-	return newEvent(id, EventApportionFailed, p)
-}

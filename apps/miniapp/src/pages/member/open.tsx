@@ -5,7 +5,6 @@ import { View, Text, Button, Input } from '@tarojs/components'
 import type { MembershipQuote } from '@catcube/api-client'
 import { fenToYuan } from '@catcube/utils'
 import { api } from '../../services/request'
-import { ensureLogin } from '../../services/auth'
 import PayButton from '../../components/PayButton'
 
 const YEARS = [1, 3, 5]
@@ -18,22 +17,9 @@ export default function MemberOpen() {
   const [customYears, setCustomYears] = useState('2')
   const [quote, setQuote] = useState<MembershipQuote | null>(null)
   const [agreed, setAgreed] = useState(false)
-  const [isOrg, setIsOrg] = useState(false)
   const [opening, setOpening] = useState(false)
 
   const yearValue = customYear ? Math.min(10, Math.max(1, Number(customYears) || 1)) : years
-
-  useEffect(() => {
-    void (async () => {
-      try {
-        await ensureLogin()
-        const card = await api.getMyCard()
-        setIsOrg(card.identity_type === 2)
-      } catch {
-        /* 未登录/无名片时不阻断 */
-      }
-    })()
-  }, [])
 
   useEffect(() => {
     void (async () => {

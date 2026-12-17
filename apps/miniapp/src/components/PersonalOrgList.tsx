@@ -1,14 +1,7 @@
 import { View, Text, Button } from '@tarojs/components'
 import type { PersonalOrgEntry } from '@catcube/api-client'
 
-export function personalOrgStatusLabel(status: number): string {
-  return status === 0 ? '审核中' : status === 1 ? '已认证' : status === 2 ? '未通过' : status === 3 ? '未认证' : '待认证'
-}
-
-// 颜色只跟认证状态走：已认证主色，其余置灰（未认证/审核中/未通过）。
-export function personalOrgColor(status: number): string {
-  return status === 1 ? '#1D4ED8' : '#9CA3AF'
-}
+import { personalOrgColor, personalOrgStatusLabel } from '../services/personalOrg'
 
 interface Props {
   entries: PersonalOrgEntry[]

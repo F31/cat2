@@ -99,16 +99,10 @@ var (
 )
 
 const (
-	validDurations = "7,30,90,180"
-	nameMax        = 64
-	titleMax       = 30
-	contentMax     = 500
+	nameMax    = 64
+	titleMax   = 30
+	contentMax = 500
 )
-
-// ValidDuration 临时圈时长合法（7/30/90/180）。
-func ValidDuration(d int) bool {
-	return d == 7 || d == 30 || d == 90 || d == 180
-}
 
 // ValidateCreate 建圈校验。
 func ValidateCreate(name string, typ int16, durationDays int) error {
@@ -132,5 +126,3 @@ func ValidateDemand(title, content string) error {
 	}
 	return nil
 }
-
-var _ = validDurations

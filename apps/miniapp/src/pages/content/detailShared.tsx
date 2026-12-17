@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 import { View, Text } from '@tarojs/components'
 
-export const LEVEL_LABEL: Record<number, string> = { 1: 'VIP 会员', 2: 'SVIP 会员', 3: 'SVIP 会员' }
 export const SIGNUP_KINDS = new Set(['event', 'meeting'])
 export const TIMED_KEYS = new Set([
   'start_at',

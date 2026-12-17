@@ -13,13 +13,13 @@ import StateView from '../../components/StateView'
 import OrgReview from './OrgReview'
 import {
   certDefinition,
-  certErrorText,
   certFields,
   certHint,
   certLabel,
   certSections,
 } from '../../services/certRegistry'
 import { errText, isOrgID, latestCertOf, normalizeOrgID, orgTypeLabel } from './helpers'
+import { PLACEHOLDER_NAME } from '../../services/profile'
 
 // 猫平方认证：
 // 1) 实名认证与各认证类型的入口、字段、错误文案由 certRegistry 统一驱动；
@@ -119,7 +119,7 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
         setMyUserId(String(meRes.id || cardRes.user_id || ''))
         setRealnameStatus(meRes.realname_status ?? 0)
         // 姓名变更后重新认证：用名片中的新姓名预填
-        if (!name.trim() && cardRes.name && cardRes.name !== '猫平方用户') {
+        if (!name.trim() && cardRes.name && cardRes.name !== PLACEHOLDER_NAME) {
           setName(cardRes.name)
         }
       } catch {
@@ -270,14 +270,6 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
     }
   }
 
-  const resetForm = () => {
-    setMaterials([])
-    setExtra('')
-    setDetails({})
-    setTargetOrg('')
-    setTargetOrgName('')
-  }
-
   const loadPending = async (silent = false) => {
     setManagedLoading(true)
     try {
@@ -336,12 +328,6 @@ export default function Verify({ initialKind = 0 }: { initialKind?: number }) {
     }
   }
 
-  const mergedStatus = (types: number[]) => {
-    const list = types.map((x) => statusOf(x))
-    if (list.some((s) => s.text === '已通过')) return list.find((s) => s.text === '已通过')!
-    if (list.some((s) => s.text === '审核中')) return list.find((s) => s.text === '审核中')!
-    return list[0]
-  }
   const statusOf = (type: number) => {
     if (type === 1) {
       const c = latestCertOf(certs, 1)

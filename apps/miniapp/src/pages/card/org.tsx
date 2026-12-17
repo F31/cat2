@@ -20,8 +20,6 @@ interface Visibility {
 }
 
 const DEFAULT_VISIBILITY: Visibility = { realname: true, tags: true, follow: true }
-const NO_BADGES: string[] = []
-const VERIFIED_BADGES: string[] = ['已认证']
 const ORG_TYPES = ['企业', '商协会', '校友会', '高校', '科研机构', '服务机构', '其他']
 const ORG_TYPE_LABELS: Record<string, string> = {
   company: '企业', institution: '机构', association: '商协会', alumni: '校友会',

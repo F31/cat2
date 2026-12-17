@@ -8,6 +8,7 @@ import FormField from '../../components/FormField'
 import EntityPicker from '../../components/EntityPicker'
 import Uploader from '../../components/Uploader'
 import StateView from '../../components/StateView'
+import { personalOrgStatusLabel } from '../../services/personalOrg'
 
 interface Draft {
   key: string
@@ -22,9 +23,6 @@ interface Draft {
 }
 
 const MAX_ORGS = 10
-
-const statusText = (status: number) =>
-  status === 0 ? '审核中' : status === 1 ? '已认证' : status === 2 ? '未通过' : status === 3 ? '未认证' : '待认证'
 
 const newDraft = (unverified: boolean, index = 0): Draft => ({
   key: `new-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
@@ -188,7 +186,7 @@ export default function PersonalOrgCert() {
                 <View key={e.key} style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px solid #F3F4F6' }}>
                   <View style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
                     <Text style={{ fontSize: '14px', fontWeight: 600, color: locked ? '#2563EB' : '#6B7280' }}>
-                      {statusText(e.status)} · 第 {idx + 1} 条
+                      {personalOrgStatusLabel(e.status)} · 第 {idx + 1} 条
                     </Text>
                     {!locked ? (
                       <Button size="mini" className="btn-secondary" onClick={() => removeEntry(e.key)}>

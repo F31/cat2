@@ -607,31 +607,6 @@ func toApportionDTO(cubeID, id, perFen int64, targetN, pledged int, deadline tim
 		PledgedCount: pledged, Deadline: deadline, Status: status}
 }
 
-func (m *Module) handlePlans(w http.ResponseWriter, req *http.Request) {
-	writeData(w, map[string]any{"items": m.svc.Plans(req.Context())})
-}
-
-func (m *Module) handleChangePlan(w http.ResponseWriter, req *http.Request) {
-	cubeID := cubePathID(req, "id")
-	var body struct {
-		Level int16 `json:"level"`
-		Years int   `json:"years"`
-	}
-	if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-		writeErr(w, codeParamInvalid, "参数错误")
-		return
-	}
-	o, err := m.svc.ChangePlan(req.Context(), cubeID, userIDFrom(req.Context()), body.Level, body.Years)
-	if err != nil {
-		writeCubeErr(w, err)
-		return
-	}
-	m.auditCube(req, "cube:plan:change", fmt.Sprintf(`{"type":"cube","id":"%d"}`, cubeID),
-		map[string]any{"level": body.Level, "years": body.Years, "order_id": strconv.FormatInt(o.ID, 10),
-			"amount_fen": o.AmountFen})
-	writeData(w, map[string]any{"order_id": strconv.FormatInt(o.ID, 10), "amount_fen": o.AmountFen})
-}
-
 func (m *Module) handleInitiateApportion(w http.ResponseWriter, req *http.Request) {
 	cubeID := cubePathID(req, "id")
 	var body struct {

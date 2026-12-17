@@ -2,7 +2,7 @@ import { fontClass } from '../../services/font'
 import { FIELDS, FIELD_LABELS, KIND_GLYPH, KIND_TITLE } from '../../services/contentMeta'
 import { useEffect, useRef, useState } from 'react'
 import Taro, { useRouter, useShareAppMessage } from '@tarojs/taro'
-import { requireOnboarded, isOnboardRequiredError, promptOnboardRequired } from '../../services/onboardGate'
+import { requireOnboarded } from '../../services/onboardGate'
 import { View, Text, Button } from '@tarojs/components'
 import { ApiError, type DetailData, type SignupState, type CircleMount } from '@catcube/api-client'
 import { api } from '../../services/request'
@@ -12,8 +12,6 @@ import { useLoginState } from '../../hooks/useLoginState'
 import { useRegionName } from '../../hooks/useRegionName'
 import { useContentSchemas } from '../../hooks/useContentSchema'
 import StateView from '../../components/StateView'
-import SubscribeAsk from '../../components/SubscribeAsk'
-import { askSubscribe } from '../../services/subscribe'
 import PolicyGate from '../../components/PolicyGate'
 import ContentMedia from '../../components/ContentMedia'
 import ContentOwner from '../../components/ContentOwner'
@@ -21,7 +19,8 @@ import { formatField } from '../../utils/contentFormat'
 import { isPast } from '../../utils/contentTime'
 import ContactModal from './ContactModal'
 import SignupPanel from './SignupPanel'
-import { Block, HIDDEN_FIELDS, LEVEL_LABEL, MEDIA_KEYS, SIGNUP_KINDS, TIMED_KEYS } from './detailShared'
+import { Block, HIDDEN_FIELDS, MEDIA_KEYS, SIGNUP_KINDS, TIMED_KEYS } from './detailShared'
+import { LEVEL_LABEL } from '../../services/memberLabels'
 
 export default function ContentDetail() {
   const router = useRouter()
@@ -31,7 +30,6 @@ export default function ContentDetail() {
   const [error, setError] = useState(false)
   const [contactOpen, setContactOpen] = useState(false)
   const [phone, setPhone] = useState<string | null>(null)
-  const [justFollowed, setJustFollowed] = useState(false)
   const [favorited, setFavorited] = useState(false)
   const [favoriteBusy, setFavoriteBusy] = useState(false)
   const [signup, setSignup] = useState<SignupState | null>(null)
@@ -147,33 +145,6 @@ export default function ContentDetail() {
     } catch (e) {
       const code = e && typeof e === 'object' && 'code' in e ? (e as { code: number }).code : 0
       Taro.showToast({ title: code === 140003 ? '需先完成实名认证' : '加入失败', icon: 'none' })
-    }
-  }
-
-  const toggleFollow = async () => {
-    if (!detail) return
-    const owner = detail.owner
-    if (!owner?.user_id) {
-      Taro.showToast({ title: '无法识别发布者', icon: 'none' })
-      return
-    }
-    try {
-      await ensureLogin()
-      const target = `${owner.identity_type === 2 ? 'org' : 'user'}:${owner.user_id}`
-      if (detail.following) {
-        await api.unfollow(target)
-        setJustFollowed(false)
-      } else {
-        await api.follow(target)
-        setJustFollowed(true) // 关注=订阅：提示后续动态通知
-      }
-      setDetail({ ...detail, following: !detail.following })
-    } catch (e) {
-      if (isOnboardRequiredError(e)) {
-        await promptOnboardRequired()
-        return
-      }
-      Taro.showToast({ title: '操作失败', icon: 'none' })
     }
   }
 
@@ -299,25 +270,6 @@ export default function ContentDetail() {
         Taro.showToast({ title: '请先登录', icon: 'none' })
       } else {
         Taro.showToast({ title: '对方暂未配置联系方式', icon: 'none' })
-      }
-    }
-  }
-
-  // 联系Ta：会员权益（揭示手机号）；非会员引导开通。
-  const revealContact = async () => {
-    try {
-      await ensureLogin()
-      const targetRef = publisherRef || ref
-      const res = await api.contactOf(targetRef)
-      setPhone(res.phone)
-      setContactOpen(true)
-    } catch (e) {
-      if (e instanceof ApiError && e.code === 120007) {
-        Taro.navigateTo({ url: '/pages/member/open' })
-      } else if (e instanceof ApiError && e.code === 2) {
-        Taro.showToast({ title: '请先登录', icon: 'none' })
-      } else {
-        Taro.showToast({ title: '操作失败，请重试', icon: 'none' })
       }
     }
   }
@@ -598,12 +550,6 @@ export default function ContentDetail() {
           ) : null}
         </>
       ) : null}
-
-      <SubscribeAsk
-        visible={justFollowed && detail.following}
-        actionText="开启通知"
-        onAction={() => void askSubscribe()}
-      />
 
       <View className="detail-actions">
         {detail.content?.has_contact ? (

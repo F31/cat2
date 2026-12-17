@@ -33,16 +33,6 @@ export default function CircleSettings() {
     void load()
   })
 
-  const convert = async () => {
-    try {
-      await api.convertCircle(id)
-      Taro.showToast({ title: '已转为常设圈', icon: 'success' })
-      void load()
-    } catch {
-      Taro.showToast({ title: '仅圈主可操作', icon: 'none' })
-    }
-  }
-
   const resetInvite = async () => {
     try {
       const r = await api.resetCircleInvite(id)

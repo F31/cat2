@@ -23,7 +23,6 @@ interface Visibility {
 const DEFAULT_VISIBILITY: Visibility = { realname: true, tags: true, follow: true }
 const DEFAULT_AVATAR = require('../../assets/default-avatar.png')
 const NO_BADGES: string[] = []
-const VERIFIED_BADGES: string[] = ['已认证']
 
 // 我的名片·个人：入驻资料保存后展示/编辑，含对外展示开关与分享。
 export default function MyPersonCard() {
