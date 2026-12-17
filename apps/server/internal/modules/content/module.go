@@ -732,8 +732,8 @@ func (m *Module) handleKinds(w http.ResponseWriter, req *http.Request) {
 		fields := make([]map[string]any, 0, len(k.Fields()))
 		for _, f := range k.Fields() {
 			fields = append(fields, map[string]any{
-				"key": f.Key, "type": string(f.Type), "required": f.Required,
-				"max_len": f.MaxLen, "max_items": f.MaxItems, "member": f.Member,
+				"key": f.Key, "label": f.Label, "type": string(f.Type), "required": f.Required,
+				"max_len": f.MaxLen, "max_items": f.MaxItems, "member": f.Member, "options": f.Options,
 			})
 		}
 		items = append(items, map[string]any{

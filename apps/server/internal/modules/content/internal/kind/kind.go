@@ -24,6 +24,8 @@ const (
 // FieldDef 字段定义。
 type FieldDef struct {
 	Key      string
+	Label    string
+	Options  []string
 	Type     FieldType
 	Required bool
 	MaxLen   int  // 文本按字符数

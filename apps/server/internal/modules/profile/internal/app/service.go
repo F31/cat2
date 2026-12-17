@@ -21,6 +21,7 @@ import (
 	"catcube/internal/modules/profile/internal/domain"
 	"catcube/internal/modules/profile/internal/infra"
 	"catcube/internal/ports"
+	"catcube/internal/shared/cardview"
 	dictcontract "catcube/internal/shared/dict/contract"
 	mediacontract "catcube/internal/shared/media/contract"
 	"catcube/pkg/ids"
@@ -812,39 +813,9 @@ func (s *Service) PublicCardsOf(ctx context.Context, userIDs []int64) (map[int64
 
 // publicFrom 名片对外展示过滤（PublicCard / PublicCardsOf 共用，保证口径一致）。
 func (s *Service) publicFrom(c infra.Card) prfcontract.Card {
-	d := domain.Public(toDomain(c), c.Visibility)
-	c.Name = d.Name
-	c.RegionCode = d.RegionCode
-	c.IndustryCodes = d.IndustryCodes
-	c.NeedCodes = d.NeedCodes
-	c.OfferCodes = d.OfferCodes
-	c.AdvantageField = d.AdvantageField
-	c.Background = d.Background
-	c.TargetCustomers = d.TargetCustomers
-	c.TargetChannels = d.TargetChannels
-	c.CoreStrength = d.CoreStrength
-	c.Intro = d.Intro
-	// 联系方式只经会员揭示接口下发，不在公开名片中返回明文。
-	hasContact := len(c.ContactPhoneEnc) > 0
-	c.ContactPhoneEnc = nil
-	// 公司/职务/协会/社会身份/身份标签改为由个人认证/个人组织认证统一展示，
-	// 不再公开名片手填值，避免与认证信息冲突。
-	c.Company = ""
-	c.JobTitle = ""
-	c.Association = ""
-	c.IdentityTag = ""
-	if c.IdentityType == 2 {
-		// 组织名片不展示个人字段（个人背景/个人优势/个人客户与渠道）。
-		// 这些字段只在个人名片编辑页维护，避免企业/商协会名片与个人名片混用。
-		c.Background = ""
-		c.AdvantageField = ""
-		c.TargetCustomers = ""
-		c.TargetChannels = ""
-	}
-	out := toContract(c)
-	out.ContactPhone = ""
-	out.HasContact = hasContact
-	return out
+	full := toContract(c)
+	// 字段可见性、组织专属清空和敏感字段过滤统一由 cardview 策略处理。
+	return cardview.Project(full, cardview.Public, full.VisibilitySettings)
 }
 
 // OrgBrief 摘要。

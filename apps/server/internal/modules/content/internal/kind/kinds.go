@@ -13,21 +13,21 @@ type projectKind struct{}
 func (projectKind) Name() string { return "project" }
 func (projectKind) Fields() []FieldDef {
 	return []FieldDef{
-		{Key: "project_type", Type: TypeText, Required: true},
-		{Key: "cooperation_mode", Type: TypeText, Required: true},
-		{Key: "budget_text", Type: TypeText, MaxLen: 128},
-		{Key: "demander", Type: TypeText, MaxLen: 256},
-		{Key: "undertaker", Type: TypeText, MaxLen: 256},
-		{Key: "image_file_ids", Type: TypeCodes, Required: true, MaxItems: 5},
-		{Key: "cooperation_demand", Type: TypeText, MaxLen: 2000},
-		{Key: "amount_wan", Type: TypeDecimal},
-		{Key: "stage", Type: TypeText},
-		{Key: "core_strength", Type: TypeText, MaxLen: 500, Member: true},
-		{Key: "key_points", Type: TypeText, MaxLen: 500},
-		{Key: "intro", Type: TypeText, MaxLen: 2000},
-		{Key: "target_customers", Type: TypeText},
-		{Key: "target_channels", Type: TypeText},
-		{Key: "contact_phone", Type: TypePhone, Member: true},
+		{Key: "project_type", Label: "项目类型", Options: []string{"产业园区", "智能制造", "能源环保", "数字基建", "文旅文创", "其他"}, Type: TypeText, Required: true},
+		{Key: "cooperation_mode", Label: "合作模式", Options: []string{"联合投资", "联合体承接", "方案合作", "代理分销", "其他"}, Type: TypeText, Required: true},
+		{Key: "budget_text", Label: "预算说明（如\"面议\"）", Type: TypeText, MaxLen: 128},
+		{Key: "demander", Label: "需求方", Type: TypeText, MaxLen: 256},
+		{Key: "undertaker", Label: "承接方", Type: TypeText, MaxLen: 256},
+		{Key: "image_file_ids", Label: "项目图片（最多5张）", Type: TypeCodes, Required: true, MaxItems: 5},
+		{Key: "cooperation_demand", Label: "合作需求说明", Type: TypeText, MaxLen: 2000},
+		{Key: "amount_wan", Label: "预算金额（万元）", Type: TypeDecimal},
+		{Key: "stage", Label: "阶段", Type: TypeText},
+		{Key: "core_strength", Label: "项目核心优势", Type: TypeText, MaxLen: 500, Member: true},
+		{Key: "key_points", Label: "项目关键点描述", Type: TypeText, MaxLen: 500},
+		{Key: "intro", Label: "项目简介", Type: TypeText, MaxLen: 2000},
+		{Key: "target_customers", Label: "目标客户", Type: TypeText},
+		{Key: "target_channels", Label: "目标渠道", Type: TypeText},
+		{Key: "contact_phone", Label: "合作联系（手机号，会员可见）", Type: TypePhone, Member: true},
 	}
 }
 func (projectKind) CardFields() []string {
@@ -59,21 +59,21 @@ type productKind struct{}
 func (productKind) Name() string { return "product" }
 func (productKind) Fields() []FieldDef {
 	return []FieldDef{
-		{Key: "category", Type: TypeText, Required: true},
-		{Key: "brand", Type: TypeText, MaxLen: 128},
-		{Key: "spec", Type: TypeText, MaxLen: 128},
-		{Key: "unit_price_text", Type: TypeText, MaxLen: 128},
-		{Key: "supply_cycle", Type: TypeText, MaxLen: 64},
-		{Key: "carousel_file_ids", Type: TypeCodes, Required: true, MaxItems: 8},
-		{Key: "core_strength", Type: TypeText, MaxLen: 500, Required: true, Member: true},
-		{Key: "application_scenario", Type: TypeText, MaxLen: 2000},
-		{Key: "agency_policy", Type: TypeText, MaxLen: 2000},
-		{Key: "target_customers", Type: TypeText},
-		{Key: "target_channels", Type: TypeText},
-		{Key: "key_points", Type: TypeText, MaxLen: 500},
-		{Key: "intro", Type: TypeText, MaxLen: 2000},
-		{Key: "contact_phone", Type: TypePhone, Member: true},
-		{Key: "warehouse_status", Type: TypeInt},
+		{Key: "category", Label: "产品分类", Options: []string{"智能装备", "工业软件", "硬件终端", "耗材配件", "服务方案", "其他"}, Type: TypeText, Required: true},
+		{Key: "brand", Label: "品牌", Type: TypeText, MaxLen: 128},
+		{Key: "spec", Label: "规格型号", Type: TypeText, MaxLen: 128},
+		{Key: "unit_price_text", Label: "单价", Type: TypeText, MaxLen: 128},
+		{Key: "supply_cycle", Label: "供货周期", Type: TypeText, MaxLen: 64},
+		{Key: "carousel_file_ids", Label: "产品图片轮播（最多8张）", Type: TypeCodes, Required: true, MaxItems: 8},
+		{Key: "core_strength", Label: "产品核心优势", Type: TypeText, MaxLen: 500, Required: true, Member: true},
+		{Key: "application_scenario", Label: "应用场景", Type: TypeText, MaxLen: 2000},
+		{Key: "agency_policy", Label: "代理政策", Type: TypeText, MaxLen: 2000},
+		{Key: "target_customers", Label: "目标客户", Type: TypeText},
+		{Key: "target_channels", Label: "目标渠道", Type: TypeText},
+		{Key: "key_points", Label: "产品关键点描述", Type: TypeText, MaxLen: 500},
+		{Key: "intro", Label: "产品简介", Type: TypeText, MaxLen: 2000},
+		{Key: "contact_phone", Label: "合作联系（手机号，会员可见）", Type: TypePhone, Member: true},
+		{Key: "warehouse_status", Label: "warehouse_status", Type: TypeInt},
 	}
 }
 func (productKind) CardFields() []string {
@@ -105,18 +105,18 @@ type meetingKind struct{}
 func (meetingKind) Name() string { return "meeting" }
 func (meetingKind) Fields() []FieldDef {
 	return []FieldDef{
-		{Key: "theme", Type: TypeText, Required: true, MaxLen: 128},
-		{Key: "host", Type: TypeText, Required: true, MaxLen: 256},
-		{Key: "cover_file_id", Type: TypeInt},
-		{Key: "start_at", Type: TypeTime, Required: true},
-		{Key: "end_at", Type: TypeTime, Required: true},
-		{Key: "location", Type: TypeText, Required: true},
-		{Key: "signup_method", Type: TypeText, Required: true},
-		{Key: "participant_limit", Type: TypeInt},
-		{Key: "attendee_target", Type: TypeText, MaxLen: 256},
-		{Key: "agenda", Type: TypeText, MaxLen: 2000},
-		{Key: "venue_point", Type: TypeText},
-		{Key: "intro", Type: TypeText, MaxLen: 2000},
+		{Key: "theme", Label: "会议主题", Type: TypeText, Required: true, MaxLen: 128},
+		{Key: "host", Label: "主办单位", Type: TypeText, Required: true, MaxLen: 256},
+		{Key: "cover_file_id", Label: "会议封面", Type: TypeInt},
+		{Key: "start_at", Label: "开始时间", Type: TypeTime, Required: true},
+		{Key: "end_at", Label: "结束时间", Type: TypeTime, Required: true},
+		{Key: "location", Label: "地点", Type: TypeText, Required: true},
+		{Key: "signup_method", Label: "报名方式", Type: TypeText, Required: true},
+		{Key: "participant_limit", Label: "人数上限", Type: TypeInt},
+		{Key: "attendee_target", Label: "参会对象", Type: TypeText, MaxLen: 256},
+		{Key: "agenda", Label: "会议议程", Type: TypeText, MaxLen: 2000},
+		{Key: "venue_point", Label: "场馆点位", Type: TypeText},
+		{Key: "intro", Label: "会议简介", Type: TypeText, MaxLen: 2000},
 	}
 }
 func (meetingKind) CardFields() []string { return []string{"theme", "start_at", "location"} }
@@ -143,17 +143,17 @@ type eventKind struct{}
 func (eventKind) Name() string { return "event" }
 func (eventKind) Fields() []FieldDef {
 	return []FieldDef{
-		{Key: "event_type", Type: TypeText, Required: true, MaxLen: 64},
-		{Key: "host", Type: TypeText, Required: true, MaxLen: 256},
-		{Key: "poster_file_id", Type: TypeInt, Required: true},
-		{Key: "start_at", Type: TypeTime, Required: true},
-		{Key: "end_at", Type: TypeTime, Required: true},
-		{Key: "location", Type: TypeText, Required: true},
-		{Key: "signup_method", Type: TypeText, Required: true},
-		{Key: "participant_limit", Type: TypeInt},
-		{Key: "ticketing_plan", Type: TypeText, MaxLen: 2000},
-		{Key: "participant_count", Type: TypeInt},
-		{Key: "intro", Type: TypeText, MaxLen: 2000},
+		{Key: "event_type", Label: "活动类型", Options: []string{"行业峰会", "闭门对接", "展会展览", "培训沙龙", "其他"}, Type: TypeText, Required: true, MaxLen: 64},
+		{Key: "host", Label: "主办方", Type: TypeText, Required: true, MaxLen: 256},
+		{Key: "poster_file_id", Label: "活动海报", Type: TypeInt, Required: true},
+		{Key: "start_at", Label: "开始时间", Type: TypeTime, Required: true},
+		{Key: "end_at", Label: "结束时间", Type: TypeTime, Required: true},
+		{Key: "location", Label: "地点", Type: TypeText, Required: true},
+		{Key: "signup_method", Label: "报名方式", Type: TypeText, Required: true},
+		{Key: "participant_limit", Label: "人数上限", Type: TypeInt},
+		{Key: "ticketing_plan", Label: "票务方案", Type: TypeText, MaxLen: 2000},
+		{Key: "participant_count", Label: "已报名人数", Type: TypeInt},
+		{Key: "intro", Label: "活动简介", Type: TypeText, MaxLen: 2000},
 	}
 }
 func (eventKind) CardFields() []string {

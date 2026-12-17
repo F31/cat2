@@ -387,6 +387,9 @@ export default function ContentDetail() {
   const signupEnded = !!content && SIGNUP_KINDS.has(content.kind) && isPast(content.fields?.end_at)
   const isOwner = !!content && !!myUserId && detail.owner?.user_id === myUserId
   const fields = content?.fields ?? {}
+  const contentSchema = content ? schemas[content.kind] : undefined
+  const fieldLabel = (key: string) =>
+    contentSchema?.fields.find((f) => f.key === key)?.label || FIELD_LABELS[key] || key
   const ordered = content
     ? (KIND_SECTIONS[content.kind] ?? []).slice().sort((a, b) => {
         const order = schemas[content.kind]?.detail_fields ?? []
@@ -552,9 +555,9 @@ export default function ContentDetail() {
             </View>
           ) : null}
 
-          {ordered.map(([k, label]) =>
+          {ordered.map(([k]) =>
             fields[k] !== undefined && fields[k] !== '' && !MEDIA_KEYS.has(k) ? (
-              <Block key={k} title={label}>
+              <Block key={k} title={fieldLabel(k)}>
                 {formatField(k, fields[k])}
               </Block>
             ) : null,
@@ -569,7 +572,7 @@ export default function ContentDetail() {
                 (!SIGNUP_KINDS.has(content.kind) || !TIMED_KEYS.has(k)),
             )
             .map(([k, v]) => (
-              <Block key={k} title={FIELD_LABELS[k] ?? k}>
+              <Block key={k} title={fieldLabel(k)}>
                 {formatField(k, v)}
               </Block>
             ))}

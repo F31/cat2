@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +33,7 @@ import (
 	trustcontract "catcube/internal/modules/trust/contract"
 	verifycontract "catcube/internal/modules/verify/contract"
 	"catcube/internal/ports"
+	"catcube/internal/shared/cardview"
 	"catcube/internal/shared/entityref"
 )
 
@@ -365,39 +365,12 @@ func publicPersonalOrgs(entries []verifycontract.PersonalOrgEntry) []verifycontr
 // 完整公开资料需要分享链接里的令牌（见 guestCard）。
 // cardProjection defines the card fields exposed in each access scope.
 // All card views share one field registry; add new fields to the relevant scope.
-var cardProjection = map[string][]string{
-	"preview": {"UserID", "IdentityType", "Name", "AvatarFileID", "Intro"},
-	"guest": {
-		"UserID", "SubjectTypeCode", "OrgTypeCode", "IdentityType", "Name", "AvatarFileID",
-		"RegionCode", "IndustryCodes", "NeedCodes", "OfferCodes", "AdvantageField", "Background",
-		"TargetCustomers", "TargetChannels", "CoreStrength", "OrgHonor", "OrgDelivery",
-		"Company", "JobTitle", "Association", "IdentityTag", "Intro", "ProfileTier", "HasContact",
-		"VisibilitySettings",
-	},
-}
-
-func projectCard(card profilecontract.Card, scope string) profilecontract.Card {
-	out := profilecontract.Card{}
-	src := reflect.ValueOf(card)
-	dst := reflect.ValueOf(&out).Elem()
-	for _, fieldName := range cardProjection[scope] {
-		field := src.FieldByName(fieldName)
-		if !field.IsValid() {
-			panic("bff: invalid card projection field " + fieldName)
-		}
-		dst.FieldByName(fieldName).Set(field)
-	}
-	return out
-}
-
-// cardPreview shows only name and intro to guests without a share token.
 func cardPreview(card profilecontract.Card) profilecontract.Card {
-	return projectCard(card, "preview")
+	return cardview.Project(card, cardview.Preview, nil)
 }
 
-// guestCard exposes public card fields to guests; contact and private status stay hidden.
 func guestCard(card profilecontract.Card) profilecontract.Card {
-	return projectCard(card, "guest")
+	return cardview.Project(card, cardview.Guest, nil)
 }
 
 func withoutSelf(cards []discoverycontract.Card, uid int64) []discoverycontract.Card {

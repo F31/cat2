@@ -843,11 +843,13 @@ export interface SearchParams {
 
 export interface ContentKindField {
   key: string
+  label?: string
   type: string
   required: boolean
   max_len: number
   max_items: number
   member: boolean
+  options?: string[]
 }
 
 export interface ContentKindSchema {

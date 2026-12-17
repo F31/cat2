@@ -127,7 +127,13 @@ export default function Publish() {
 
   const defs = (FIELDS[kind] ?? []).map((d) => {
     const remote = schema[kind]?.fields.find((f) => f.key === d.key)
-    return remote ? { ...d, required: remote.required || d.required } : d
+    if (!remote) return d
+    return {
+      ...d,
+      label: remote.label || d.label,
+      options: remote.options && remote.options.length > 0 ? remote.options : d.options,
+      required: remote.required || d.required,
+    }
   })
   const setField = (k: string, v: string) => setFields((f) => ({ ...f, [k]: v }))
   const setImages = (k: string, ids: string[]) => setFields((f) => ({ ...f, [k]: ids }))
