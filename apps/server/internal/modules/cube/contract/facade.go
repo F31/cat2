@@ -15,6 +15,25 @@ const (
 	RoleCoBuild int16 = 4 // 共建成员（分摊成团）
 )
 
+// RoleCapability 立方内角色能力。能力矩阵集中定义，业务按能力判断而不是散落角色比较。
+type RoleCapability string
+
+const (
+	CapManage       RoleCapability = "manage"
+	CapInvite       RoleCapability = "invite"
+	CapRemoveMember RoleCapability = "remove_member"
+	CapChangeRole   RoleCapability = "change_role"
+)
+
+var roleCapabilities = map[int16]map[RoleCapability]bool{
+	RoleLeader: {CapManage: true, CapInvite: true, CapRemoveMember: true, CapChangeRole: true},
+	RoleHoney:  {CapManage: true, CapInvite: true, CapRemoveMember: true},
+}
+
+func RoleCan(role int16, capability RoleCapability) bool {
+	return roleCapabilities[role][capability]
+}
+
 // 立方状态（状态机 #5）。
 const (
 	CubeActive    int16 = 0

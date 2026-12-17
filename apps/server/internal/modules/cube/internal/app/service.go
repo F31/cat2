@@ -223,7 +223,7 @@ func (s *Service) Invite(ctx context.Context, cubeID, byUserID int64) (contract.
 	if c.Status != contract.CubeActive {
 		return contract.InviteTicket{}, domain.ErrNotFound
 	}
-	if err := s.requireRole(ctx, cubeID, byUserID, contract.RoleLeader, contract.RoleHoney); err != nil {
+	if err := s.requireCapability(ctx, cubeID, byUserID, contract.CapInvite); err != nil {
 		return contract.InviteTicket{}, err
 	}
 	code := inviteCode()
@@ -298,7 +298,7 @@ func (s *Service) JoinByCode(ctx context.Context, userID int64, code string) (co
 
 // RemoveMember 移除成员（猫王/猫蜜；被移除者不可自行重进）。
 func (s *Service) RemoveMember(ctx context.Context, cubeID, operatorID, targetID int64, reason string) error {
-	if err := s.requireRole(ctx, cubeID, operatorID, contract.RoleLeader, contract.RoleHoney); err != nil {
+	if err := s.requireCapability(ctx, cubeID, operatorID, contract.CapRemoveMember); err != nil {
 		return err
 	}
 	if operatorID == targetID {
@@ -736,17 +736,15 @@ func (s *Service) requireRealname(ctx context.Context, userID int64) error {
 	return nil
 }
 
-func (s *Service) requireRole(ctx context.Context, cubeID, userID int64, roles ...int16) error {
+func (s *Service) requireCapability(ctx context.Context, cubeID, userID int64, capability contract.RoleCapability) error {
 	role, err := s.RoleOf(ctx, cubeID, userID)
 	if err != nil {
 		return err
 	}
-	for _, r := range roles {
-		if role == r {
-			return nil
-		}
+	if !contract.RoleCan(role, capability) {
+		return domain.ErrNoPermission
 	}
-	return domain.ErrNoPermission
+	return nil
 }
 
 // Quota 用户创建/加入猫立方的独立统计（基础档配置）。

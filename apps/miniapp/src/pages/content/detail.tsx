@@ -391,14 +391,11 @@ export default function ContentDetail() {
   const fieldLabel = (key: string) =>
     contentSchema?.fields.find((f) => f.key === key)?.label || FIELD_LABELS[key] || key
   const ordered = content
-    ? (KIND_SECTIONS[content.kind] ?? []).slice().sort((a, b) => {
-        const order = schemas[content.kind]?.detail_fields ?? []
-        const ia = order.indexOf(a[0])
-        const ib = order.indexOf(b[0])
-        return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib)
-      })
+    ? contentSchema?.detail_fields?.length
+      ? contentSchema.detail_fields
+      : (KIND_SECTIONS[content.kind] ?? []).map(([k]) => k)
     : []
-  const orderedKeys = new Set(ordered.map(([k]) => k))
+  const orderedKeys = new Set(ordered)
 
   const typeGlyph = content ? (KIND_GLYPH[content.kind] ?? content.kind.slice(0, 1)) : '猫'
 
@@ -555,7 +552,7 @@ export default function ContentDetail() {
             </View>
           ) : null}
 
-          {ordered.map(([k]) =>
+          {ordered.map((k) =>
             fields[k] !== undefined && fields[k] !== '' && !MEDIA_KEYS.has(k) ? (
               <Block key={k} title={fieldLabel(k)}>
                 {formatField(k, fields[k])}

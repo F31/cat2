@@ -49,7 +49,7 @@ func (s *Service) canManage(ctx context.Context, cubeID, userID int64) (bool, er
 	if err != nil {
 		return false, err
 	}
-	return role == contract.RoleLeader || role == contract.RoleHoney, nil
+	return contract.RoleCan(role, contract.CapManage), nil
 }
 
 // ---- 项目 ----
